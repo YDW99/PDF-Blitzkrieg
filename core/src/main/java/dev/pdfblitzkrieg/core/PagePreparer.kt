@@ -1,0 +1,182 @@
+package dev.pdfblitzkrieg.core
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.text.SpannableString
+import android.text.StaticLayout
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.util.Base64
+
+/** Runs exclusively on the fixed preparer pool; never constructs or touches PdfDocument. */
+internal class PagePreparer(private val cancellation: CancellationToken) {
+
+    fun prepare(index: Int, content: PageContent, resources: Map<String, ImageResource>): PreparedChunk {
+        cancellation.throwIfCancelled()
+        val builder = LayoutBuilder(content, resources)
+        return try {
+            PreparedChunk(index, builder.build())
+        } catch (error: Throwable) {
+            builder.close()
+            throw error
+        }
+    }
+
+    private inner class LayoutBuilder(
+        private val content: PageContent,
+        private val resources: Map<String, ImageResource>,
+    ) {
+        private val pages = mutableListOf<PreparedPage>()
+        private var ops = mutableListOf<DrawOp>()
+        private var y = Style.MARGIN.toFloat()
+        private var estimatedBytes = 0L
+        private val fullHeight = Style.CONTENT_BOTTOM - Style.MARGIN
+
+        fun build(): List<PreparedPage> {
+            if (content.blocks.isEmpty()) {
+                addText(Block.Paragraph(listOf(TextRun(" ", size = 12f))))
+            } else {
+                content.blocks.forEach { block ->
+                    cancellation.throwIfCancelled()
+                    when (block) {
+                        is Block.Heading -> addText(Block.Paragraph(listOf(TextRun(
+                            block.text,
+                            bold = true,
+                            size = when (block.level) { 1 -> 28f; 2 -> 23f; 3 -> 19f; else -> 17f },
+                            color = "#0f172a",
+                        ))), spaceAfter = if (block.level <= 2) 16 else 11)
+                        is Block.Paragraph -> addText(block)
+                        is Block.Image -> addImage(block)
+                        is Block.Table -> addTable(block)
+                    }
+                }
+            }
+            finishPage()
+            return pages
+        }
+
+        private fun addText(paragraph: Block.Paragraph, spaceAfter: Int = 10) {
+            val layout = textLayout(paragraph.runs, Style.CONTENT_WIDTH)
+            var line = 0
+            while (line < layout.lineCount) {
+                cancellation.throwIfCancelled()
+                val firstLineHeight = layout.getLineBottom(line) - layout.getLineTop(line)
+                if (y + firstLineHeight > Style.CONTENT_BOTTOM && y > Style.MARGIN) newPage()
+                var end = line + 1
+                while (end < layout.lineCount && y + layout.getLineBottom(end) - layout.getLineTop(line) <= Style.CONTENT_BOTTOM) end++
+                val height = layout.getLineBottom(end - 1) - layout.getLineTop(line)
+                if (end == line + 1 && height > fullHeight) {
+                    // Defensive guard for pathological font metrics; ordinary text always takes this branch only once.
+                    end = line + 1
+                }
+                ops += TextSliceOp(layout, line, end, Style.MARGIN.toFloat(), y)
+                y += height
+                line = end
+                if (line < layout.lineCount) newPage()
+            }
+            y += spaceAfter
+        }
+
+        private fun addImage(block: Block.Image) {
+            val resource = resources.getValue(block.ref)
+            val bytes = Base64.decode(resource.data, Base64.DEFAULT)
+            if (bytes.size > Limits.IMAGE_BYTES) throw ImageLimitException(block.ref)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ContractException("Cannot decode image: ${block.ref}")
+            val targetWidth = minOf(block.widthHint, Style.CONTENT_WIDTH * 2, 2048)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= targetWidth && bounds.outHeight / (sample * 2) >= 1 && sample < 32) sample *= 2
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }) ?: throw ContractException("Cannot decode image: ${block.ref}")
+            try { cancellation.throwIfCancelled() } catch (error: Throwable) {
+                bitmap.recycle()
+                throw error
+            }
+
+            var width = minOf(block.widthHint.toFloat(), Style.CONTENT_WIDTH.toFloat())
+            var height = width * bitmap.height.toFloat() / bitmap.width.toFloat()
+            if (height > fullHeight) {
+                val ratio = fullHeight / height
+                width *= ratio
+                height *= ratio
+            }
+            if (y + height > Style.CONTENT_BOTTOM && y > Style.MARGIN) newPage()
+            val left = Style.MARGIN + (Style.CONTENT_WIDTH - width) / 2
+            ops += ImageOp(bitmap, left, y, width, height)
+            estimatedBytes += bitmap.allocationByteCount.toLong()
+            y += height + 12
+        }
+
+        private fun addTable(table: Block.Table) {
+            val columns = table.rows.first().size
+            val cellWidth = Style.CONTENT_WIDTH.toFloat() / columns
+            var headerOp: TableRowOp? = null
+            var headerHeight = 0f
+            table.rows.forEachIndexed { rowIndex, row ->
+                cancellation.throwIfCancelled()
+                val isHeader = table.headerRow && rowIndex == 0
+                val layouts = row.map { textLayout(listOf(TextRun(it, isHeader, 12f, "#0f172a")), (cellWidth - 14).toInt().coerceAtLeast(12)) }
+                val naturalHeight = layouts.maxOf { it.height }.toFloat() + 16
+                val rowHeight = naturalHeight.coerceAtMost(fullHeight.toFloat())
+                if (y + rowHeight > Style.CONTENT_BOTTOM && y > Style.MARGIN) {
+                    newPage()
+                    if (headerOp != null && !isHeader) {
+                        ops += headerOp!!
+                        y += headerHeight
+                    }
+                }
+                val op = TableRowOp(layouts, Style.MARGIN.toFloat(), y, Style.CONTENT_WIDTH.toFloat(), rowHeight, isHeader)
+                if (isHeader) {
+                    headerOp = TableRowOp(layouts, Style.MARGIN.toFloat(), Style.MARGIN.toFloat(), Style.CONTENT_WIDTH.toFloat(), rowHeight, true)
+                    headerHeight = rowHeight
+                }
+                ops += op
+                y += rowHeight
+            }
+            y += 12
+        }
+
+        private fun textLayout(runs: List<TextRun>, width: Int): StaticLayout {
+            val text = runs.joinToString("") { it.text }
+            val spans = SpannableString(text)
+            var offset = 0
+            runs.forEach { run ->
+                val end = offset + run.text.length
+                if (end > offset) {
+                    if (run.bold) spans.setSpan(StyleSpan(android.graphics.Typeface.BOLD), offset, end, 0)
+                    spans.setSpan(ForegroundColorSpan(Style.parseColor(run.color)), offset, end, 0)
+                    spans.setSpan(AbsoluteSizeSpan(run.size.toInt()), offset, end, 0)
+                }
+                offset = end
+            }
+            val baseSize = runs.maxOfOrNull { it.size } ?: 16f
+            return StaticLayout.Builder.obtain(spans, 0, spans.length, Style.paint(baseSize), width)
+                .setIncludePad(false)
+                .setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE)
+                .setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE)
+                .build()
+        }
+
+        private fun newPage() {
+            finishPage()
+            ops = mutableListOf()
+            y = Style.MARGIN.toFloat()
+            estimatedBytes = 0
+        }
+
+        private fun finishPage() {
+            if (ops.isEmpty() && pages.isNotEmpty()) return
+            pages += PreparedPage(ops, estimatedBytes + 256_000)
+            ops = mutableListOf()
+        }
+
+        fun close() {
+            PreparedPage(ops, estimatedBytes).close()
+            pages.forEach { it.close() }
+        }
+    }
+}
