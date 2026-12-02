@@ -1,65 +1,59 @@
 // ==UserScript==
-// @name         Blitzkrieg 全文提取器
-// @namespace    https://pdf-blitzkrieg.local/
+// @name         PDF Blitzkrieg Extractor
+// @namespace    dev.pdfblitzkrieg
 // @version      0.1.0
-// @description  将当前网页正文转换为结构化 Contract，通过本地 Android 桥生成 PDF
-// @match        http://*/*
-// @match        https://*/*
+// @description  Extract readable page content and generate PDF through the local Android bridge.
+// @match        *://*/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_notification
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
+// @connect      localhost
 // @connect      127.0.0.1
 // @connect      *
 // @run-at       document-idle
 // ==/UserScript==
 
-// Contract: pdf-blitzkrieg/page-content v1. Local loopback only; no telemetry.
+"use strict";
 (() => {
-  "use strict";
   var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __defProps = Object.defineProperties;
+  var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
+  var __getOwnPropSymbols = Object.getOwnPropertySymbols;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
+  var __propIsEnum = Object.prototype.propertyIsEnumerable;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __spreadValues = (a, b) => {
+    for (var prop in b || (b = {}))
+      if (__hasOwnProp.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    if (__getOwnPropSymbols)
+      for (var prop of __getOwnPropSymbols(b)) {
+        if (__propIsEnum.call(b, prop))
+          __defNormalProp(a, prop, b[prop]);
+      }
+    return a;
   };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+  var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
 
   // src/extractor.ts
-  var extractor_exports = {};
-  __export(extractor_exports, {
-    extractDocument: () => extractDocument,
-    selectArticle: () => selectArticle
-  });
-  var BLOCKED = "script,style,noscript,nav,header,footer,aside,form,button,input,textarea,select,svg,canvas,iframe";
-  function normalized(value) {
-    return value.replace(/\s+/g, " ").trim();
-  }
+  var ignored = "script,style,noscript,nav,form,aside,svg,canvas,iframe";
   function selectArticle(document2) {
-    const candidates = Array.from(document2.querySelectorAll("article, main, section, div, body"));
+    const candidates = Array.from(document2.querySelectorAll("article,main,section,div,body"));
     let best = document2.body;
-    let bestScore = 0;
+    let bestScore = -Infinity;
     for (const element of candidates) {
-      if (element.closest(BLOCKED)) continue;
-      const clone = element.cloneNode(true);
-      clone.querySelectorAll(BLOCKED).forEach((node) => node.remove());
-      const text = normalized(clone.textContent ?? "");
-      if (text.length < 40 && element.tagName !== "BODY") continue;
-      const paragraphs = clone.querySelectorAll("p").length;
-      const links = Array.from(clone.querySelectorAll("a")).reduce((sum, link) => sum + normalized(link.textContent ?? "").length, 0);
-      const linkRatio = text.length ? links / text.length : 1;
-      const score = text.length + paragraphs * 90 + clone.querySelectorAll("img,table,h1,h2,h3").length * 30 - text.length * linkRatio * 0.75;
+      const text = (element.textContent || "").trim();
+      if (text.length < 80 && element.tagName !== "BODY") continue;
+      const paragraphs = Array.from(element.querySelectorAll("p")).filter((p) => !p.closest(ignored));
+      const paragraphLength = paragraphs.reduce((sum, p) => sum + (p.textContent || "").trim().length, 0);
+      const marker = `${element.id} ${element.className}`;
+      let score = paragraphLength + Math.min(text.length, 2e4) * 0.15;
+      score += element.tagName === "ARTICLE" ? 500 : element.tagName === "MAIN" ? 250 : 0;
+      score += Math.min(element.querySelectorAll("h1,h2,h3").length, 12) * 12;
+      if (/comment|sidebar|footer|nav|menu|related|recommend/i.test(marker)) score -= 1e3;
+      if (/article|content|entry|post|story|main/i.test(marker)) score += 180;
       if (score > bestScore) {
         best = element;
         bestScore = score;
@@ -68,256 +62,283 @@
     return best;
   }
   function runsFor(element) {
+    const document2 = element.ownerDocument;
+    const walker = document2.createTreeWalker(
+      element,
+      4
+      /* NodeFilter.SHOW_TEXT */
+    );
     const runs = [];
-    const walk = (node, inherited) => {
-      if (node.nodeType === 3) {
-        const text = normalized(node.textContent ?? "");
-        if (text) runs.push({ text, ...inherited });
-        return;
+    let current = walker.nextNode();
+    while (current) {
+      const text = current.textContent || "";
+      const parent = current.parentElement;
+      if (text && !(parent == null ? void 0 : parent.closest(ignored))) {
+        runs.push({
+          text,
+          bold: Boolean(parent == null ? void 0 : parent.closest("strong,b")),
+          size: 16,
+          color: "#111111"
+        });
       }
-      if (!(node instanceof HTMLElement) || node.matches(BLOCKED) || node.tagName === "BR") return;
-      const tag = node.tagName.toLowerCase();
-      const bold = inherited.bold || tag === "strong" || tag === "b" || Number(node.style.fontWeight) >= 600 || node.style.fontWeight === "bold";
-      const italic = inherited.italic || tag === "em" || tag === "i" || node.style.fontStyle === "italic";
-      const style = { ...inherited };
-      if (bold) style.bold = true;
-      if (italic) style.italic = true;
-      if (tag === "code") style.monospace = true;
-      node.childNodes.forEach((child) => walk(child, style));
-    };
-    element.childNodes.forEach((node) => walk(node, {}));
-    return runs.slice(0, 500);
-  }
-  function imageResource(image, sourceUrl, resources, images) {
-    const raw = image.currentSrc || image.getAttribute("src") || "";
-    if (!raw || raw.startsWith("data:") || raw.startsWith("blob:")) return null;
-    let url;
-    try {
-      url = new URL(raw, sourceUrl).href;
-    } catch {
-      return null;
+      current = walker.nextNode();
     }
-    if (!/^https?:$/.test(new URL(url).protocol)) return null;
-    const existing = images.find((item) => item.url === url);
-    if (existing) return existing.ref;
-    if (images.length >= 200) return null;
-    const ref = `img://${images.length}`;
-    const width = Math.round(image.naturalWidth || Number(image.getAttribute("width")) || 0) || void 0;
-    const height = Math.round(image.naturalHeight || Number(image.getAttribute("height")) || 0) || void 0;
-    resources.push({ type: "image", ref, ...width ? { width } : {}, ...height ? { height } : {}, caption: normalized(image.alt).slice(0, 300) || void 0 });
-    images.push({ ref, url });
-    return ref;
-  }
-  function tableBlock(table) {
-    const rows = Array.from(table.querySelectorAll("tr")).slice(0, 100).map((row) => Array.from(row.children).filter((cell) => ["TD", "TH"].includes(cell.tagName)).map((cell) => normalized(cell.textContent ?? "").slice(0, 2e3)));
-    const widths = new Set(rows.map((row) => row.length));
-    if (!rows.length || rows[0].length === 0 || rows[0].length > 24 || widths.size !== 1) return null;
-    return { type: "table", header: rows[0], rows: rows.slice(1), columnWidths: Array(rows[0].length).fill(1 / rows[0].length) };
+    if (runs.length === 0) {
+      const text = (element.textContent || "").trim();
+      if (text) runs.push({ text, bold: false, size: 16, color: "#111111" });
+    }
+    return runs;
   }
   function extractDocument(document2, sourceUrl) {
+    var _a, _b, _c;
     const root = selectArticle(document2);
     const blocks = [];
-    const resources = [];
     const images = [];
-    const push = (block) => {
-      if (blocks.length < 2e3) blocks.push(block);
-    };
-    const visit = (element) => {
-      if (blocks.length >= 2e3 || element.matches(BLOCKED)) return;
-      const tag = element.tagName.toLowerCase();
-      if (/^h[1-6]$/.test(tag)) {
-        const text = normalized(element.textContent ?? "");
-        if (text) push({ type: "heading", text, level: Number(tag[1]) });
-        return;
-      }
-      if (tag === "p") {
+    const nodes = Array.from(root.querySelectorAll("h1,h2,h3,h4,h5,h6,p,table,img"));
+    for (const element of nodes) {
+      if (element.closest(ignored)) continue;
+      if (element.tagName !== "TABLE" && element.closest("table")) continue;
+      if (/^H[1-6]$/.test(element.tagName)) {
+        const text = (element.textContent || "").trim();
+        if (text) blocks.push({ type: "heading", level: Number(element.tagName[1]), text });
+      } else if (element.tagName === "P") {
         const runs = runsFor(element);
-        if (runs.length) push({ type: "rich_text", runs });
-        return;
+        if (runs.reduce((sum, run) => sum + String(run.text).trim().length, 0) > 0) {
+          blocks.push({ type: "paragraph", runs });
+        }
+      } else if (element.tagName === "TABLE") {
+        const rows = Array.from(element.querySelectorAll("tr")).map(
+          (row) => Array.from(row.querySelectorAll("th,td")).map((cell) => (cell.textContent || "").trim())
+        ).filter((row) => row.length > 0);
+        const width = ((_a = rows[0]) == null ? void 0 : _a.length) || 0;
+        const rectangular = rows.filter((row) => row.length === width);
+        if (width > 0 && width <= 24 && rectangular.length > 0) {
+          blocks.push({ type: "table", rows: rectangular, headerRow: element.querySelector("th") !== null });
+        }
+      } else if (element.tagName === "IMG") {
+        const image = element;
+        const source = image.currentSrc || image.src || image.getAttribute("data-src") || "";
+        if (!source) continue;
+        const ref = `img://${images.length}`;
+        let url = source;
+        try {
+          url = new URL(source, sourceUrl).href;
+        } catch (e) {
+        }
+        const widthHint = Math.min(Math.max(image.naturalWidth || image.width || 800, 16), 8192);
+        blocks.push({ type: "image", ref, widthHint });
+        images.push({ ref, url, widthHint });
       }
-      if (tag === "pre") {
-        const text = element.textContent?.trim();
-        if (text) push({ type: "rich_text", runs: [{ text: text.slice(0, 1e4), monospace: true }] });
-        return;
-      }
-      if (tag === "blockquote") {
-        const runs = runsFor(element);
-        if (runs.length) push({ type: "rich_text", runs, quote: true });
-        return;
-      }
-      if (tag === "img") {
-        const ref = imageResource(element, sourceUrl, resources, images);
-        if (ref) push({ type: "image", ref });
-        return;
-      }
-      if (tag === "table") {
-        const table2 = tableBlock(element);
-        if (table2) push(table2);
-        return;
-      }
-      if (tag === "ul" || tag === "ol") {
-        Array.from(element.children).filter((item) => item.tagName === "LI").forEach((item, index) => {
-          const runs = runsFor(item);
-          if (runs.length) {
-            const prefix = tag === "ol" ? `${index + 1}. ` : "\u2022 ";
-            push({ type: "rich_text", runs: [{ text: prefix }, ...runs] });
-          }
-        });
-        return;
-      }
-      const meaningfulChildren = Array.from(element.children).filter((child) => !child.matches(BLOCKED));
-      if (meaningfulChildren.length) {
-        meaningfulChildren.forEach(visit);
-      } else {
-        const runs = runsFor(element);
-        if (runs.length) push({ type: "rich_text", runs });
-      }
-    };
-    if (["P", "H1", "H2", "H3", "H4", "H5", "H6", "IMG", "TABLE", "PRE", "BLOCKQUOTE", "UL", "OL"].includes(root.tagName)) visit(root);
-    else Array.from(root.children).forEach(visit);
-    if (!blocks.length) {
-      const text = normalized(root.textContent ?? "");
-      if (text) push({ type: "text", text });
     }
-    const title = normalized(document2.querySelector('meta[property="og:title"]')?.getAttribute("content") || document2.title || "Webpage").slice(0, 300);
-    return { contract: { version: "pdf-blitzkrieg/page-content", meta: { title, source_url: sourceUrl, created_at: (/* @__PURE__ */ new Date()).toISOString() }, pages: [{ blocks }], resources }, images };
+    const title = ((_c = (_b = root.querySelector("h1")) == null ? void 0 : _b.textContent) == null ? void 0 : _c.trim()) || document2.title.trim() || "Untitled";
+    return {
+      contract: {
+        contract: "pdf-blitzkrieg/page-content",
+        version: 1,
+        meta: { title: title.slice(0, 300), sourceUrl, createdAt: (/* @__PURE__ */ new Date()).toISOString() },
+        pages: [{ blocks }],
+        resources: {}
+      },
+      images
+    };
   }
 
   // src/main.ts
-  var { extractDocument: extractDocument2 } = extractor_exports;
   var PORTS = Array.from({ length: 11 }, (_, index) => 47500 + index);
-  var BUTTON_ID = "pdf-blitzkrieg-generate-v1";
-  var busy = false;
-  function request(options) {
+  var MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+  var supportedMime = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp"]);
+  function rawRequest(options) {
     return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
-        ...options,
-        timeout: options.timeout ?? 15e3,
-        onload: resolve,
+      GM_xmlhttpRequest(__spreadProps(__spreadValues({}, options), {
+        onload: (response) => resolve(response),
         onerror: () => reject(new Error("NETWORK")),
-        ontimeout: () => reject(new Error("TIMEOUT")),
-        onabort: () => reject(new Error("ABORTED"))
-      });
+        ontimeout: () => reject(new Error("TIMEOUT"))
+      }));
     });
   }
-  async function findBridge(force = false) {
-    const cached = await GM_getValue("bridge_port", 0);
-    const ports = force || !PORTS.includes(cached) ? PORTS : [cached, ...PORTS.filter((port) => port !== cached)];
-    for (const port of ports) {
-      try {
-        const response = await request({ method: "GET", url: `http://127.0.0.1:${port}/v1/health`, responseType: "json", timeout: 1800 });
-        const health = response.response ?? JSON.parse(response.responseText);
-        if (response.status === 200 && health.status === "ok" && health.contract === "pdf-blitzkrieg/page-content") {
-          await GM_setValue("bridge_port", port);
-          return { port, token: String(health.token ?? ""), maxBodyBytes: Number(health.max_body_bytes ?? 52428800), maxImageBytes: Number(health.max_image_bytes ?? 5242880) };
-        }
-      } catch {
+  async function jsonRequest(port, method, path, token = "", body, timeout = 15e3) {
+    const started = Date.now();
+    const response = await rawRequest({
+      method,
+      url: `http://127.0.0.1:${port}${path}`,
+      headers: __spreadValues(__spreadValues({}, body ? { "Content-Type": "application/json" } : {}), token ? { "X-Blitzkrieg-Token": token } : {}),
+      data: body,
+      timeout
+    });
+    let json = {};
+    try {
+      json = JSON.parse(response.responseText || "{}");
+    } catch (e) {
+    }
+    return { status: response.status, body: json, durationMs: Date.now() - started };
+  }
+  async function healthy(port) {
+    try {
+      const result = await jsonRequest(port, "GET", "/v1/health", "", void 0, 900);
+      return result.status === 200 && result.body.ok === true && Array.isArray(result.body.contractVersions) && result.body.contractVersions.includes(1);
+    } catch (e) {
+      return false;
+    }
+  }
+  async function findBridge() {
+    const cached = Number(GM_getValue("bridgePort", 0));
+    if (cached >= 47500 && cached <= 47510 && await healthy(cached)) return cached;
+    for (const port of PORTS) {
+      if (port === cached) continue;
+      if (await healthy(port)) {
+        GM_setValue("bridgePort", port);
+        return port;
       }
     }
-    throw new Error("NO_BRIDGE");
+    return null;
   }
-  async function prepareImage(image, maxBytes) {
-    const response = await request({ method: "GET", url: image.url, responseType: "blob", timeout: 2e4 });
-    if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
-    if (response.response.size > maxBytes * 2) throw new Error("TOO_LARGE");
-    const bitmap = await createImageBitmap(response.response);
-    let scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
-    let quality = 0.88;
-    let blob;
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("CANVAS");
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-      if (!blob) throw new Error("CANVAS");
-      if (blob.size <= maxBytes) break;
-      quality = Math.max(0.55, quality - 0.1);
-      scale *= 0.8;
+  function askToken() {
+    const current = String(GM_getValue("bridgeToken", ""));
+    const value = window.prompt("\u8F93\u5165 Android App \u4E2D\u663E\u793A\u7684 PDF Blitzkrieg \u4EE4\u724C\uFF1A", current);
+    if (value == null ? void 0 : value.trim()) {
+      GM_setValue("bridgeToken", value.trim());
+      return value.trim();
     }
-    bitmap.close();
-    if (!blob || blob.size > maxBytes) throw new Error("TOO_LARGE");
-    return blob;
+    return current;
   }
-  function notify(title, text) {
+  function notify(text, title = "PDF Blitzkrieg") {
     GM_notification({ title, text, timeout: 6e3 });
   }
-  function messageFor(error) {
-    const value = error instanceof Error ? error.message : String(error);
-    const messages = {
-      NO_BRIDGE: "\u672A\u627E\u5230 Android \u6865\u3002\u8BF7\u6253\u5F00\u4F34\u751F App \u5E76\u542F\u52A8\u672C\u5730\u670D\u52A1\u3002",
-      UNAUTHORIZED: "\u672C\u5730\u6865\u4EE4\u724C\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u8BD5\u3002",
-      TOO_LARGE: "\u9875\u9762\u6216\u5355\u5F20\u56FE\u7247\u8D85\u8FC7\u9650\u5236\uFF08\u8BF7\u6C42 50 MiB / \u5355\u56FE 5 MiB\uFF09\u3002",
-      UPGRADE: "\u6CB9\u7334\u4E0E App \u534F\u8BAE\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u540C\u65F6\u66F4\u65B0\u3002",
-      TIMEOUT: "\u8FDE\u63A5\u6216\u56FE\u7247\u4E0B\u8F7D\u8D85\u65F6\u3002",
-      EMPTY: "\u6CA1\u6709\u63D0\u53D6\u5230\u53EF\u8F93\u51FA\u7684\u6B63\u6587\u3002",
-      NETWORK: "\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25\uFF1B\u8BF7\u68C0\u67E5 App \u4E0E\u6CB9\u7334\u6743\u9650\u3002"
-    };
-    return messages[value] ?? `\u751F\u6210\u5931\u8D25\uFF1A${value}`;
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+      reader.onerror = () => reject(new Error("IMAGE_READ"));
+      reader.readAsDataURL(blob);
+    });
   }
-  async function generate() {
-    if (busy) return;
-    busy = true;
-    updateButton("\u6B63\u5728\u63D0\u53D6\u2026", true);
+  function decodeImage(blob) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const image = new Image();
+      image.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(image);
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("IMAGE_DECODE"));
+      };
+      image.src = url;
+    });
+  }
+  async function compressImage(blob) {
+    const image = await decodeImage(blob);
+    for (const [maxDimension, quality] of [[1600, 0.82], [1200, 0.72], [900, 0.62]]) {
+      const ratio = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("CANVAS");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const compressed = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      canvas.width = canvas.height = 1;
+      if (compressed && compressed.size <= MAX_IMAGE_BYTES) return compressed;
+    }
+    throw new Error("IMAGE_TOO_LARGE");
+  }
+  async function imageResource(image) {
+    const response = await rawRequest({ method: "GET", url: image.url, responseType: "blob", timeout: 2e4 });
+    if (response.status < 200 || response.status >= 300 || !(response.response instanceof Blob)) throw new Error("IMAGE_FETCH");
+    let blob = response.response;
+    if (!supportedMime.has(blob.type) || blob.size > MAX_IMAGE_BYTES) blob = await compressImage(blob);
+    return { mime: blob.type, data: await blobToBase64(blob) };
+  }
+  async function pollJob(port, token, id) {
+    const deadline = Date.now() + 10 * 6e4;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const result = await jsonRequest(port, "GET", `/v1/jobs/${id}`, token);
+      if (result.status === 200 && result.body.state === "complete") return result.body;
+      if (result.status === 500 || result.body.state === "failed") throw new Error(result.body.reason || "GENERATION");
+    }
+    throw new Error("TIMEOUT");
+  }
+  async function generate(button2) {
+    button2.disabled = true;
+    button2.textContent = "\u5BFB\u627E\u672C\u5730\u6865\u2026";
+    const warnings = [];
     try {
-      const extracted = extractDocument2(document, location.href);
-      if (!extracted.contract.pages.some((page) => page.blocks.length)) throw new Error("EMPTY");
-      const bridge = await findBridge();
-      const files = {};
+      const port = await findBridge();
+      if (!port) throw new Error("NO_BRIDGE");
+      let token = String(GM_getValue("bridgeToken", ""));
+      if (!token) token = askToken();
+      if (!token) throw new Error("TOKEN_REQUIRED");
+      button2.textContent = "\u63D0\u53D6\u6B63\u6587\u2026";
+      const extracted = extractDocument(document, location.href);
+      if (extracted.contract.pages[0].blocks.length === 0) throw new Error("EMPTY");
       for (let index = 0; index < extracted.images.length; index++) {
-        updateButton(`\u5904\u7406\u56FE\u7247 ${index + 1}/${extracted.images.length}`, true);
         const image = extracted.images[index];
-        const blob = await prepareImage(image, bridge.maxImageBytes);
-        const name = `${image.ref.slice(6)}.jpg`;
-        const descriptor = extracted.contract.resources.find((item) => item.ref === image.ref);
-        if (descriptor) descriptor.path = `files/${name}`;
-        files[name] = { data: blob, type: "image/jpeg" };
+        button2.textContent = `\u5904\u7406\u56FE\u7247 ${index + 1}/${extracted.images.length}\u2026`;
+        try {
+          extracted.contract.resources[image.ref] = await imageResource(image);
+        } catch (e) {
+          warnings.push(`\u5DF2\u8DF3\u8FC7\u56FE\u7247 ${image.ref}`);
+          extracted.contract.pages[0].blocks = extracted.contract.pages[0].blocks.filter((block) => block.ref !== image.ref);
+        }
       }
-      const form = new FormData();
-      form.append("contract", new Blob([JSON.stringify(extracted.contract)], { type: "application/json" }));
-      Object.entries(files).forEach(([name, file]) => form.append(`file:${name}`, file.data, name));
-      updateButton("\u6B63\u5728\u751F\u6210 PDF\u2026", true);
-      const response = await request({ method: "POST", url: `http://127.0.0.1:${bridge.port}/v1/generate`, headers: { Authorization: `Bearer ${bridge.token}` }, data: form, responseType: "json", timeout: 12e4 });
-      const payload = response.response ?? JSON.parse(response.responseText);
-      if (response.status === 401) {
-        await GM_setValue("bridge_port", 0);
-        throw new Error("UNAUTHORIZED");
-      }
-      if (response.status === 413) throw new Error("TOO_LARGE");
-      if (response.status === 426) throw new Error("UPGRADE");
-      if (response.status !== 202 || !payload.job_id) throw new Error(payload.error ?? `HTTP_${response.status}`);
-      notify("Blitzkrieg", `PDF \u4EFB\u52A1\u5DF2\u63D0\u4EA4\uFF08${payload.job_id}\uFF09\uFF0C\u8BF7\u5728 Android \u901A\u77E5\u4E2D\u67E5\u770B\u7ED3\u679C\u3002`);
-      updateButton("\u5DF2\u63D0\u4EA4\uFF0C\u67E5\u770B\u624B\u673A\u901A\u77E5", false);
+      button2.textContent = "\u7AEF\u4E0A\u751F\u6210\u4E2D\u2026";
+      const result = await jsonRequest(port, "POST", "/v1/generate", token, JSON.stringify(extracted.contract), 13e4);
+      if (result.status === 401) throw new Error("UNAUTHORIZED");
+      if (result.status === 413) throw new Error("TOO_LARGE");
+      if (result.status === 415) throw new Error("UPGRADE");
+      if (result.status === 202) {
+        const completed = await pollJob(port, token, String(result.body.jobId));
+        notify(`PDF \u5DF2\u751F\u6210\uFF1A${completed.pages || "?"} \u9875\uFF0C\u5DF2\u4FDD\u5B58\u5230\u4E0B\u8F7D\u76EE\u5F55`);
+      } else if (result.status === 200) {
+        notify(`PDF \u5DF2\u751F\u6210\uFF1A${result.body.pages || "?"} \u9875\uFF0C\u5DF2\u4FDD\u5B58\u5230\u4E0B\u8F7D\u76EE\u5F55${warnings.length ? `\uFF1B${warnings.join("\u3001")}` : ""}`);
+      } else throw new Error(result.body.error || `HTTP_${result.status}`);
     } catch (error) {
-      const message = messageFor(error);
-      notify("Blitzkrieg \u751F\u6210\u5931\u8D25", message);
-      updateButton(message, false);
+      const code = error instanceof Error ? error.message : "UNKNOWN";
+      const messages = {
+        NO_BRIDGE: "\u672A\u53D1\u73B0\u672C\u5730\u6865\u3002\u8BF7\u5148\u542F\u52A8 PDF Blitzkrieg\uFF1B\u82E5\u6D4F\u89C8\u5668\u63D0\u793A\u672C\u5730\u7F51\u7EDC\u8BBF\u95EE\uFF0C\u8BF7\u5141\u8BB8\u3002",
+        TOKEN_REQUIRED: "\u9700\u8981 App \u4E2D\u663E\u793A\u7684\u8BBF\u95EE\u4EE4\u724C\u3002",
+        UNAUTHORIZED: "\u4EE4\u724C\u4E0D\u6B63\u786E\uFF0C\u8BF7\u91CD\u65B0\u4ECE App \u590D\u5236\u3002",
+        TOO_LARGE: "\u5185\u5BB9\u8D85\u8FC7 50 MiB \u6216\u5355\u56FE\u8D85\u8FC7 5 MiB\uFF0C\u8BF7\u51CF\u5C11\u5185\u5BB9\u540E\u91CD\u8BD5\u3002",
+        UPGRADE: "\u811A\u672C\u4E0E App \u5951\u7EA6\u7248\u672C\u4E0D\u517C\u5BB9\uFF0C\u8BF7\u5347\u7EA7 App\u3002",
+        TIMEOUT: "\u751F\u6210\u8D85\u65F6\u3002\u8BF7\u56DE\u5230 App \u68C0\u67E5\u4EFB\u52A1\u72B6\u6001\u3002",
+        EMPTY: "\u672A\u8BC6\u522B\u5230\u53EF\u751F\u6210\u7684\u6B63\u6587\uFF0C\u53EF\u6539\u7528\u7CFB\u7EDF\u5206\u4EAB\u3002",
+        NETWORK: "\u6865\u8FDE\u63A5\u4E2D\u65AD\u3002\u8BF7\u786E\u8BA4 App \u4ECD\u5728\u8FD0\u884C\u3002"
+      };
+      notify(messages[code] || `\u751F\u6210\u5931\u8D25\uFF1A${code}\u3002\u53EF\u6539\u7528\u7CFB\u7EDF\u5206\u4EAB\u3002`);
+      if (code === "UNAUTHORIZED") askToken();
     } finally {
-      busy = false;
-      window.setTimeout(() => updateButton("\u751F\u6210 PDF", false), 8e3);
+      button2.disabled = false;
+      button2.textContent = "\u751F\u6210 PDF";
     }
   }
-  function updateButton(label, disabled) {
-    const button = document.getElementById(BUTTON_ID);
-    if (button) {
-      button.textContent = label;
-      button.disabled = disabled;
-      button.style.opacity = disabled ? "0.72" : "1";
-    }
-  }
-  function installButton() {
-    if (!document.body || document.getElementById(BUTTON_ID)) return;
-    const button = document.createElement("button");
-    button.id = BUTTON_ID;
-    button.type = "button";
-    button.textContent = "\u751F\u6210 PDF";
-    button.setAttribute("aria-label", "\u4F7F\u7528 Blitzkrieg \u5C06\u5F53\u524D\u7F51\u9875\u751F\u6210 PDF");
-    button.style.cssText = "position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(20px,env(safe-area-inset-bottom));z-index:2147483646;min-height:48px;padding:0 18px;border:0;border-radius:24px;background:#172554;color:#fff;font:600 15px/1.2 system-ui;box-shadow:0 4px 18px #0005;cursor:pointer";
-    button.addEventListener("click", () => void generate());
-    document.body.appendChild(button);
-  }
-  GM_registerMenuCommand("\u751F\u6210 PDF\uFF08\u5F53\u524D\u9875\uFF09", () => void generate());
-  installButton();
+  var button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "\u751F\u6210 PDF";
+  button.setAttribute("aria-label", "\u4F7F\u7528 PDF Blitzkrieg \u751F\u6210 PDF");
+  button.style.cssText = [
+    "position:fixed",
+    "right:calc(16px + env(safe-area-inset-right, 0px))",
+    "bottom:calc(16px + env(safe-area-inset-bottom, 0px))",
+    "z-index:2147483646",
+    "min-width:112px",
+    "min-height:48px",
+    "padding:12px 18px",
+    "border:1px solid #2a3a52",
+    "border-radius:14px",
+    "background:#fbbf24",
+    "color:#08101c",
+    "font:600 15px sans-serif",
+    "box-shadow:0 8px 24px rgba(0,0,0,.24)",
+    "touch-action:manipulation",
+    "cursor:pointer"
+  ].join(";");
+  button.addEventListener("click", () => {
+    void generate(button);
+  });
+  (document.body || document.documentElement).appendChild(button);
+  GM_registerMenuCommand("\u8BBE\u7F6E PDF Blitzkrieg \u4EE4\u724C", askToken);
 })();

@@ -24,24 +24,22 @@ __export(extractor_exports, {
   selectArticle: () => selectArticle
 });
 module.exports = __toCommonJS(extractor_exports);
-var BLOCKED = "script,style,noscript,nav,header,footer,aside,form,button,input,textarea,select,svg,canvas,iframe";
-function normalized(value) {
-  return value.replace(/\s+/g, " ").trim();
-}
-function selectArticle(document2) {
-  const candidates = Array.from(document2.querySelectorAll("article, main, section, div, body"));
-  let best = document2.body;
-  let bestScore = 0;
+var ignored = "script,style,noscript,nav,form,aside,svg,canvas,iframe";
+function selectArticle(document) {
+  const candidates = Array.from(document.querySelectorAll("article,main,section,div,body"));
+  let best = document.body;
+  let bestScore = -Infinity;
   for (const element of candidates) {
-    if (element.closest(BLOCKED)) continue;
-    const clone = element.cloneNode(true);
-    clone.querySelectorAll(BLOCKED).forEach((node) => node.remove());
-    const text = normalized(clone.textContent ?? "");
-    if (text.length < 40 && element.tagName !== "BODY") continue;
-    const paragraphs = clone.querySelectorAll("p").length;
-    const links = Array.from(clone.querySelectorAll("a")).reduce((sum, link) => sum + normalized(link.textContent ?? "").length, 0);
-    const linkRatio = text.length ? links / text.length : 1;
-    const score = text.length + paragraphs * 90 + clone.querySelectorAll("img,table,h1,h2,h3").length * 30 - text.length * linkRatio * 0.75;
+    const text = (element.textContent || "").trim();
+    if (text.length < 80 && element.tagName !== "BODY") continue;
+    const paragraphs = Array.from(element.querySelectorAll("p")).filter((p) => !p.closest(ignored));
+    const paragraphLength = paragraphs.reduce((sum, p) => sum + (p.textContent || "").trim().length, 0);
+    const marker = `${element.id} ${element.className}`;
+    let score = paragraphLength + Math.min(text.length, 2e4) * 0.15;
+    score += element.tagName === "ARTICLE" ? 500 : element.tagName === "MAIN" ? 250 : 0;
+    score += Math.min(element.querySelectorAll("h1,h2,h3").length, 12) * 12;
+    if (/comment|sidebar|footer|nav|menu|related|recommend/i.test(marker)) score -= 1e3;
+    if (/article|content|entry|post|story|main/i.test(marker)) score += 180;
     if (score > bestScore) {
       best = element;
       bestScore = score;
@@ -50,119 +48,85 @@ function selectArticle(document2) {
   return best;
 }
 function runsFor(element) {
+  const document = element.ownerDocument;
+  const walker = document.createTreeWalker(
+    element,
+    4
+    /* NodeFilter.SHOW_TEXT */
+  );
   const runs = [];
-  const walk = (node, inherited) => {
-    if (node.nodeType === 3) {
-      const text = normalized(node.textContent ?? "");
-      if (text) runs.push({ text, ...inherited });
-      return;
-    }
-    if (!(node instanceof HTMLElement) || node.matches(BLOCKED) || node.tagName === "BR") return;
-    const tag = node.tagName.toLowerCase();
-    const bold = inherited.bold || tag === "strong" || tag === "b" || Number(node.style.fontWeight) >= 600 || node.style.fontWeight === "bold";
-    const italic = inherited.italic || tag === "em" || tag === "i" || node.style.fontStyle === "italic";
-    const style = { ...inherited };
-    if (bold) style.bold = true;
-    if (italic) style.italic = true;
-    if (tag === "code") style.monospace = true;
-    node.childNodes.forEach((child) => walk(child, style));
-  };
-  element.childNodes.forEach((node) => walk(node, {}));
-  return runs.slice(0, 500);
-}
-function imageResource(image, sourceUrl, resources, images) {
-  const raw = image.currentSrc || image.getAttribute("src") || "";
-  if (!raw || raw.startsWith("data:") || raw.startsWith("blob:")) return null;
-  let url;
-  try {
-    url = new URL(raw, sourceUrl).href;
-  } catch {
-    return null;
-  }
-  if (!/^https?:$/.test(new URL(url).protocol)) return null;
-  const existing = images.find((item) => item.url === url);
-  if (existing) return existing.ref;
-  if (images.length >= 200) return null;
-  const ref = `img://${images.length}`;
-  const width = Math.round(image.naturalWidth || Number(image.getAttribute("width")) || 0) || void 0;
-  const height = Math.round(image.naturalHeight || Number(image.getAttribute("height")) || 0) || void 0;
-  resources.push({ type: "image", ref, ...width ? { width } : {}, ...height ? { height } : {}, caption: normalized(image.alt).slice(0, 300) || void 0 });
-  images.push({ ref, url });
-  return ref;
-}
-function tableBlock(table) {
-  const rows = Array.from(table.querySelectorAll("tr")).slice(0, 100).map((row) => Array.from(row.children).filter((cell) => ["TD", "TH"].includes(cell.tagName)).map((cell) => normalized(cell.textContent ?? "").slice(0, 2e3)));
-  const widths = new Set(rows.map((row) => row.length));
-  if (!rows.length || rows[0].length === 0 || rows[0].length > 24 || widths.size !== 1) return null;
-  return { type: "table", header: rows[0], rows: rows.slice(1), columnWidths: Array(rows[0].length).fill(1 / rows[0].length) };
-}
-function extractDocument(document2, sourceUrl) {
-  const root = selectArticle(document2);
-  const blocks = [];
-  const resources = [];
-  const images = [];
-  const push = (block) => {
-    if (blocks.length < 2e3) blocks.push(block);
-  };
-  const visit = (element) => {
-    if (blocks.length >= 2e3 || element.matches(BLOCKED)) return;
-    const tag = element.tagName.toLowerCase();
-    if (/^h[1-6]$/.test(tag)) {
-      const text = normalized(element.textContent ?? "");
-      if (text) push({ type: "heading", text, level: Number(tag[1]) });
-      return;
-    }
-    if (tag === "p") {
-      const runs = runsFor(element);
-      if (runs.length) push({ type: "rich_text", runs });
-      return;
-    }
-    if (tag === "pre") {
-      const text = element.textContent?.trim();
-      if (text) push({ type: "rich_text", runs: [{ text: text.slice(0, 1e4), monospace: true }] });
-      return;
-    }
-    if (tag === "blockquote") {
-      const runs = runsFor(element);
-      if (runs.length) push({ type: "rich_text", runs, quote: true });
-      return;
-    }
-    if (tag === "img") {
-      const ref = imageResource(element, sourceUrl, resources, images);
-      if (ref) push({ type: "image", ref });
-      return;
-    }
-    if (tag === "table") {
-      const table2 = tableBlock(element);
-      if (table2) push(table2);
-      return;
-    }
-    if (tag === "ul" || tag === "ol") {
-      Array.from(element.children).filter((item) => item.tagName === "LI").forEach((item, index) => {
-        const runs = runsFor(item);
-        if (runs.length) {
-          const prefix = tag === "ol" ? `${index + 1}. ` : "\u2022 ";
-          push({ type: "rich_text", runs: [{ text: prefix }, ...runs] });
-        }
+  let current = walker.nextNode();
+  while (current) {
+    const text = current.textContent || "";
+    const parent = current.parentElement;
+    if (text && !(parent == null ? void 0 : parent.closest(ignored))) {
+      runs.push({
+        text,
+        bold: Boolean(parent == null ? void 0 : parent.closest("strong,b")),
+        size: 16,
+        color: "#111111"
       });
-      return;
     }
-    const meaningfulChildren = Array.from(element.children).filter((child) => !child.matches(BLOCKED));
-    if (meaningfulChildren.length) {
-      meaningfulChildren.forEach(visit);
-    } else {
-      const runs = runsFor(element);
-      if (runs.length) push({ type: "rich_text", runs });
-    }
-  };
-  if (["P", "H1", "H2", "H3", "H4", "H5", "H6", "IMG", "TABLE", "PRE", "BLOCKQUOTE", "UL", "OL"].includes(root.tagName)) visit(root);
-  else Array.from(root.children).forEach(visit);
-  if (!blocks.length) {
-    const text = normalized(root.textContent ?? "");
-    if (text) push({ type: "text", text });
+    current = walker.nextNode();
   }
-  const title = normalized(document2.querySelector('meta[property="og:title"]')?.getAttribute("content") || document2.title || "Webpage").slice(0, 300);
-  return { contract: { version: "pdf-blitzkrieg/page-content", meta: { title, source_url: sourceUrl, created_at: (/* @__PURE__ */ new Date()).toISOString() }, pages: [{ blocks }], resources }, images };
+  if (runs.length === 0) {
+    const text = (element.textContent || "").trim();
+    if (text) runs.push({ text, bold: false, size: 16, color: "#111111" });
+  }
+  return runs;
+}
+function extractDocument(document, sourceUrl) {
+  var _a, _b, _c;
+  const root = selectArticle(document);
+  const blocks = [];
+  const images = [];
+  const nodes = Array.from(root.querySelectorAll("h1,h2,h3,h4,h5,h6,p,table,img"));
+  for (const element of nodes) {
+    if (element.closest(ignored)) continue;
+    if (element.tagName !== "TABLE" && element.closest("table")) continue;
+    if (/^H[1-6]$/.test(element.tagName)) {
+      const text = (element.textContent || "").trim();
+      if (text) blocks.push({ type: "heading", level: Number(element.tagName[1]), text });
+    } else if (element.tagName === "P") {
+      const runs = runsFor(element);
+      if (runs.reduce((sum, run) => sum + String(run.text).trim().length, 0) > 0) {
+        blocks.push({ type: "paragraph", runs });
+      }
+    } else if (element.tagName === "TABLE") {
+      const rows = Array.from(element.querySelectorAll("tr")).map(
+        (row) => Array.from(row.querySelectorAll("th,td")).map((cell) => (cell.textContent || "").trim())
+      ).filter((row) => row.length > 0);
+      const width = ((_a = rows[0]) == null ? void 0 : _a.length) || 0;
+      const rectangular = rows.filter((row) => row.length === width);
+      if (width > 0 && width <= 24 && rectangular.length > 0) {
+        blocks.push({ type: "table", rows: rectangular, headerRow: element.querySelector("th") !== null });
+      }
+    } else if (element.tagName === "IMG") {
+      const image = element;
+      const source = image.currentSrc || image.src || image.getAttribute("data-src") || "";
+      if (!source) continue;
+      const ref = `img://${images.length}`;
+      let url = source;
+      try {
+        url = new URL(source, sourceUrl).href;
+      } catch (e) {
+      }
+      const widthHint = Math.min(Math.max(image.naturalWidth || image.width || 800, 16), 8192);
+      blocks.push({ type: "image", ref, widthHint });
+      images.push({ ref, url, widthHint });
+    }
+  }
+  const title = ((_c = (_b = root.querySelector("h1")) == null ? void 0 : _b.textContent) == null ? void 0 : _c.trim()) || document.title.trim() || "Untitled";
+  return {
+    contract: {
+      contract: "pdf-blitzkrieg/page-content",
+      version: 1,
+      meta: { title: title.slice(0, 300), sourceUrl, createdAt: (/* @__PURE__ */ new Date()).toISOString() },
+      pages: [{ blocks }],
+      resources: {}
+    },
+    images
+  };
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
