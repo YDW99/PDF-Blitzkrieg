@@ -1,0 +1,29 @@
+# Local machine configuration
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Gradle and Android build outputs
+.gradle/
+.kotlin/
+**/build/
+captures/
+*.apk
+*.aab
+
+# Signing credentials must never be committed
+*.keystore
+*.jks
+*.p12
+
+# JavaScript dependencies and transient test output
+node_modules/
+userscript/test/.build/
+
+# Benchmark PDFs are reproducible; retain JSON/CSV measurements
+benchmark/results/**/*.pdf
+
+# Device evidence may contain large binaries or ephemeral UI tokens
+verifier/runs/*.png
+verifier/runs/*.pdf
