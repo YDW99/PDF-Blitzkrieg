@@ -29,6 +29,7 @@ import dev.pdfblitzkrieg.core.Meta
 import dev.pdfblitzkrieg.core.PageContent
 import dev.pdfblitzkrieg.core.PageContentContract
 import dev.pdfblitzkrieg.core.PdfForge
+import dev.pdfblitzkrieg.core.RenderTask
 import dev.pdfblitzkrieg.core.TextRun
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -47,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var sharedPreview: TextView
     private var sharedPayload: SharedPayload? = null
     private var lastUri: Uri? = null
+    private var directTask: RenderTask? = null
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -61,6 +63,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(8, 15, 28)
         setContentView(buildContent())
         handleIntent(intent)
+        if (!BridgeForegroundService.running) BridgeForegroundService.start(this)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
@@ -72,6 +75,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (!BridgeForegroundService.running && !BridgeForegroundService.manuallyStopped) BridgeForegroundService.start(this)
         handler.removeCallbacks(refresh)
         handler.post(refresh)
     }
@@ -82,6 +86,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        directTask?.cancel()
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -161,7 +166,7 @@ class MainActivity : Activity() {
 
         val browser = card()
         browser += text("浏览器接入", 17, INK, true)
-        browser += text("1. 安装并启用油猴脚本。\n2. 复制上方令牌，在脚本菜单中设置。\n3. 回到网页，点击右下角「生成 PDF」。\n\nChrome Android 不支持扩展时，直接使用系统「分享 → PDF Blitzkrieg」。若浏览器要求本地网络访问（LNA），请仅允许本机回环连接。", 14, MUTED).apply { setLineSpacing(0f, 1.3f) }
+        browser += text("1. 安装并启用油猴脚本；打开本 App 会自动启动本地桥。\n2. 复制上方令牌，在脚本菜单中设置。\n3. 回到网页，点击右下角「生成 PDF」。\n\n浏览器必须与 App 位于同一台 Android 设备；电脑浏览器不能用 127.0.0.1 访问手机。Chrome Android 不支持扩展时，直接使用系统「分享 → PDF Blitzkrieg」。若浏览器要求本地网络访问（LNA），请仅允许本机回环连接。", 14, MUTED).apply { setLineSpacing(0f, 1.3f) }
         browser += action("分享油猴脚本", false) { shareUserscript() }
         content += browser
 
@@ -181,8 +186,12 @@ class MainActivity : Activity() {
             toast("已接收内容，请确认后生成")
         }
         if (DeepLinkInlet.isGenerate(intent)) {
+            DeepLinkInlet.token(intent)?.let {
+                tokens.adopt(it)
+                tokenValue.text = it
+            }
             BridgeForegroundService.start(this)
-            toast("本地桥已启动，请回到浏览器重新生成")
+            toast("本地桥已启动，正在等待浏览器自动重连")
         }
     }
 
@@ -200,15 +209,25 @@ class MainActivity : Activity() {
     }
 
     private fun generate(contract: PageContentContract, button: Button) {
+        if (directTask != null) {
+            toast("已有 PDF 正在生成")
+            return
+        }
+        val task = RenderTask()
+        directTask = task
         button.isEnabled = false
         outputValue.text = "正在准备页面并串行写入…"
         worker.execute {
             var transaction: OutputTransaction? = null
+            var committed = false
             try {
+                task.cancellation.throwIfCancelled()
                 val activeTransaction = OutputStore(applicationContext).create(contract.meta.title)
                 transaction = activeTransaction
-                val stats = activeTransaction.outputStream.use { PdfForge.generate(contract, it) }
+                val stats = activeTransaction.outputStream.use { PdfForge.generate(contract, it, task = task) }
+                task.cancellation.throwIfCancelled()
                 val result = activeTransaction.commit(stats)
+                committed = true
                 lastUri = Uri.parse(result.uri)
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
@@ -218,12 +237,14 @@ class MainActivity : Activity() {
                     toast("PDF 已写入下载目录")
                 }
             } catch (error: Throwable) {
-                try { transaction?.abort() } catch (_: Throwable) { }
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
-                    outputValue.text = "生成失败：${error.message ?: error.javaClass.simpleName}"
+                    outputValue.text = if (task.isCancellationRequested) "已取消，未完成文件已清理" else "生成失败：${error.message ?: error.javaClass.simpleName}"
                     button.isEnabled = true
                 }
+            } finally {
+                if (!committed) try { transaction?.abort() } catch (_: Throwable) { }
+                directTask = null
             }
         }
     }
