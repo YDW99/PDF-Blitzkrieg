@@ -1,0 +1,2 @@
+timestamp,device,androidVersion,sdk,pages,path,temperature,forcedGc,durationMs,rssPeakKb,success,status,transferMs,sizeBytes,error
+"2026-12-02T19:15:58.796Z","Android SDK built for x86_64","10","29","10","printmanager","cold","on","","","false","not_run","","","PrintManager requires the system print UI and user confirmation; no automated timing claimed"
