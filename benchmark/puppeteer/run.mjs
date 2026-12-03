@@ -1,72 +1,122 @@
-import { launch } from 'puppeteer-core';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
 
-const output = process.argv[2];
-if (!output) throw new Error('Usage: node run.mjs OUTPUT_DIRECTORY');
-await mkdir(output, { recursive: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const runId = new Date().toISOString().replaceAll(':', '').replaceAll('.', '').replaceAll('-', '');
+const outDir = process.env.BENCHMARK_OUTPUT || path.join(root, 'results', `${runId}-puppeteer`);
+fs.mkdirSync(outDir, { recursive: true });
 const executablePath = process.env.CHROMIUM_PATH || '/usr/bin/chromium';
-const runId = new Date().toISOString().replaceAll(/[-:.]/g, '');
+const pageSizes = (process.env.BENCHMARK_PAGES || '1,10,50').split(',').map(Number);
 const records = [];
 
-function rss(pid) {
-  try {
-    const children = execFileSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).trim().split(/\s+/).filter(Boolean);
-    return Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim() || 0) + children.reduce((sum, child) => sum + rss(Number(child)), 0);
-  } catch { return 0; }
-}
-
-async function sample(pid, stop) {
-  let peak = 0;
-  while (!stop.stopped) {
-    peak = Math.max(peak, rss(pid));
-    await new Promise(resolve => setTimeout(resolve, 15));
-  }
-  return Math.max(peak, rss(pid));
-}
-
 function html(pages) {
-  const content = Array.from({ length: pages }, (_, index) => `<section style="break-after:page"><h1>Source page ${index + 1}</h1><p>${'Bounded native rendering reference. '.repeat(24)}</p></section>`).join('');
-  return `<!doctype html><meta charset="utf-8"><style>@page{size:A4;margin:18mm}body{font:12px sans-serif}</style>${content}`;
+  const body = Array.from({ length: pages }, (_, index) => `<section class="page">
+    <h1>Puppeteer reference ${index + 1}</h1>
+    <p>Parallel preparation and serial writing are Android implementation details; this desktop reference measures Chromium page.pdf only.</p>
+    <table><tr><th>Page</th><th>Path</th></tr><tr><td>${index + 1}</td><td>Puppeteer</td></tr></table>
+  </section>`).join('');
+  return `<!doctype html><meta charset="utf-8"><style>
+    @page { size: A4; margin: 0; }
+    * { box-sizing: border-box; } body { margin: 0; font-family: sans-serif; color: #172033; }
+    .page { width: 210mm; height: 297mm; padding: 17mm; break-after: page; overflow: hidden; }
+    .page:last-child { break-after: auto; } h1 { font-size: 24pt; } p { font-size: 12pt; line-height: 1.6; }
+    table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #64748b; padding: 8px; text-align: left; }
+  </style>${body}`;
 }
 
-let failed = false;
-for (const pages of [100, 300, 500]) {
+function processRows() {
+  const rows = [];
+  for (const entry of fs.readdirSync('/proc')) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const status = fs.readFileSync(`/proc/${entry}/status`, 'utf8');
+      const pid = Number(entry);
+      const ppid = Number(status.match(/^PPid:\s+(\d+)$/m)?.[1]);
+      const rss = Number(status.match(/^VmRSS:\s+(\d+)\s+kB$/m)?.[1] || 0);
+      rows.push({ pid, ppid, rss });
+    } catch { /* process exited */ }
+  }
+  return rows;
+}
+function treeRss(rootPid) {
+  if (!rootPid) return 0;
+  const rows = processRows();
+  const selected = new Set([rootPid]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const row of rows) if (!selected.has(row.pid) && selected.has(row.ppid)) { selected.add(row.pid); changed = true; }
+  }
+  return rows.filter(row => selected.has(row.pid)).reduce((sum, row) => sum + row.rss, 0);
+}
+
+async function generate(browser, pages, forcedGc, suffix) {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(html(pages), { waitUntil: 'load' });
+    if (forcedGc) await page.evaluate(() => { if (typeof window.gc === 'function') window.gc(); });
+    const target = path.join(outDir, `puppeteer-${pages}-${suffix}.pdf`);
+    const bytes = await page.pdf({ path: target, printBackground: true, preferCSSPageSize: true });
+    if (Buffer.from(bytes).subarray(0, 4).toString('ascii') !== '%PDF') throw new Error('Puppeteer output lacks PDF header');
+    return bytes.length;
+  } finally { await page.close(); }
+}
+
+for (const pages of pageSizes) {
   for (const temperature of ['cold', 'warm']) {
-    for (let repetition = 1; repetition <= 2; repetition++) {
-      const startedWall = new Date().toISOString();
+    for (const gc of ['off', 'on']) {
+      const forcedGc = gc === 'on';
       let browser;
-      let duration = 0;
-      let bytes = 0;
-      let peak = 0;
-      let error = '';
-      const stop = { stopped: false };
-      let sampler;
+      let interval;
+      let rssPeakKb = 0;
+      let durationMs;
+      let sizeBytes;
+      let status = 'passed';
+      let error = null;
+      const startedAt = new Date().toISOString();
       try {
-        browser = await launch({ executablePath, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
-        sampler = sample(browser.process().pid, stop);
-        const page = await browser.newPage();
-        await page.setContent(html(pages), { waitUntil: 'load' });
-        if (temperature === 'warm') await page.pdf({ format: 'A4', printBackground: true });
-        const started = process.hrtime.bigint();
-        const pdf = await page.pdf({ format: 'A4', printBackground: true });
-        duration = Number(process.hrtime.bigint() - started) / 1e6;
-        if (pdf.subarray(0, 5).toString() !== '%PDF-') throw new Error('Invalid PDF header');
-        bytes = pdf.length;
+        browser = await puppeteer.launch({ executablePath, headless: true,
+          args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--js-flags=--expose-gc'] });
+        if (temperature === 'warm') await generate(browser, pages, false, 'warmup');
+        const pid = browser.process()?.pid;
+        rssPeakKb = treeRss(pid);
+        interval = setInterval(() => { rssPeakKb = Math.max(rssPeakKb, treeRss(pid)); }, 25);
+        const started = performance.now();
+        sizeBytes = await generate(browser, pages, forcedGc, `${temperature}-gc-${gc}`);
+        durationMs = Math.round(performance.now() - started);
+        rssPeakKb = Math.max(rssPeakKb, treeRss(pid));
       } catch (caught) {
-        error = caught.stack || String(caught);
-        failed = true;
+        status = 'failed';
+        error = String(caught?.stack || caught).slice(0, 2000);
       } finally {
-        stop.stopped = true;
-        if (sampler) peak = await sampler;
-        if (browser) await browser.close();
+        if (interval) clearInterval(interval);
+        if (browser) await browser.close().catch(() => {});
       }
-      records.push({ timestamp: startedWall, run_id: runId, path: 'puppeteer', pages, temperature, repetition, device: process.platform + '-' + process.arch, duration_ms: Math.round(duration), rss_peak_kb: peak, output_bytes: bytes, upload_ms: 0, status: error ? 'failed' : 'passed', error, cold_definition: 'new Chromium process; no warm-up', warm_definition: 'same Chromium after one unmeasured page.pdf', rss_definition: 'peak periodically sampled Chromium process-tree RSS; not exact instantaneous peak' });
+      records.push({ metadata: { timestamp: startedAt, device: `${os.type()} ${os.arch()} ${os.hostname()}`,
+        androidVersion: null, sdk: null, coldDefinition: 'fresh Chromium process; no warm-up',
+        warmDefinition: 'one unmeasured page.pdf before the measured page.pdf',
+        rssDefinition: 'observed sum of Chromium process-tree VmRSS sampled every 25 ms',
+        transferDefinition: null, userscriptExtractionIncluded: false },
+        record: { path: 'puppeteer', pages, temperature, forcedGc, durationMs: durationMs ?? null,
+          rssPeakKb: rssPeakKb || null, success: status === 'passed', status,
+          transferMs: null, sizeBytes: sizeBytes ?? null, error } });
+      console.log(`puppeteer pages=${pages} ${temperature} gc=${gc}: ${status}${durationMs == null ? '' : ` ${durationMs} ms`}`);
     }
   }
 }
-await writeFile(path.join(output, 'results.json'), JSON.stringify(records, null, 2));
-const keys = Object.keys(records[0]);
-await writeFile(path.join(output, 'results.csv'), keys.join(',') + '\n' + records.map(record => keys.map(key => JSON.stringify(record[key] ?? '')).join(',')).join('\n') + '\n');
-if (failed) process.exitCode = 1;
+
+fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ schemaVersion: 1, records }, null, 2));
+const fields = ['timestamp', 'device', 'androidVersion', 'sdk', 'pages', 'path', 'temperature', 'forcedGc', 'durationMs', 'rssPeakKb', 'success', 'status', 'transferMs', 'sizeBytes', 'error'];
+const quote = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
+const rows = records.map(({ metadata, record }) => fields.map(field => {
+  if (field === 'timestamp') return quote(metadata.timestamp);
+  if (['device', 'androidVersion', 'sdk'].includes(field)) return quote(metadata[field]);
+  return quote(record[field]);
+}).join(','));
+fs.writeFileSync(path.join(outDir, 'results.csv'), `${fields.join(',')}\n${rows.join('\n')}\n`);
+console.log(`Puppeteer benchmark records: ${outDir}`);
+if (records.some(item => item.record.status === 'failed')) process.exitCode = 1;

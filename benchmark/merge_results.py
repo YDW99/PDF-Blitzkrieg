@@ -1,24 +1,35 @@
 #!/usr/bin/env python3
+"""Merge per-cell benchmark JSON without inventing missing or failed measurements."""
 import csv
 import json
 import pathlib
 import sys
 
-root = pathlib.Path(sys.argv[1])
-records = []
-for file in sorted(root.glob('device-records/*.json')):
-    record = json.loads(file.read_text())
-    # PrintManager opens a user-driven system UI; it must never be reported as a completed measurement.
-    if record['path'] == 'printmanager' and 'requires the system print UI' in record.get('error', ''):
-        record['status'] = 'not_run'
-        record['duration_ms'] = 0
-        record['output_bytes'] = 0
-        record['rss_peak_kb'] = 0
-    records.append(record)
-keys = ['timestamp', 'run_id', 'path', 'pages', 'temperature', 'repetition', 'device', 'android_release', 'sdk', 'app_version', 'duration_ms', 'rss_peak_kb', 'output_bytes', 'upload_ms', 'status', 'error', 'cold_definition', 'warm_definition', 'rss_definition']
-(root / 'results.json').write_text(json.dumps(records, ensure_ascii=False, indent=2) + '\n')
-with (root / 'results.csv').open('w', newline='') as stream:
-    writer = csv.DictWriter(stream, fieldnames=keys, extrasaction='ignore')
+source = pathlib.Path(sys.argv[1])
+out = pathlib.Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+fields = ["timestamp", "device", "androidVersion", "sdk", "pages", "path", "temperature",
+          "forcedGc", "durationMs", "rssPeakKb", "success", "status", "transferMs", "sizeBytes", "error"]
+rows = []
+documents = []
+for path in sorted(source.rglob("*.json")):
+    data = json.loads(path.read_text())
+    meta = data["metadata"]
+    record = data["record"]
+    row = {key: record.get(key) for key in fields}
+    for key in ("device", "androidVersion", "sdk"):
+        row[key] = meta.get(key)
+    row["timestamp"] = meta.get("timestamp")
+    row["sourceFile"] = str(path)
+    rows.append(row)
+    documents.append(data)
+
+with (out / "results.json").open("w") as handle:
+    json.dump({"schemaVersion": 1, "records": documents}, handle, ensure_ascii=False, indent=2)
+with (out / "results.csv").open("w", newline="") as handle:
+    writer = csv.DictWriter(handle, fieldnames=fields + ["sourceFile"])
     writer.writeheader()
-    writer.writerows(records)
-print(json.dumps({'records': len(records), 'passed': sum(r['status'] == 'passed' for r in records), 'failed': sum(r['status'] == 'failed' for r in records), 'not_run': sum(r['status'] == 'not_run' for r in records)}))
+    writer.writerows(rows)
+print(json.dumps({"merged": len(rows), "passed": sum(r["status"] == "passed" for r in rows),
+                  "failed": sum(r["status"] == "failed" for r in rows),
+                  "notRun": sum(r["status"] == "not_run" for r in rows)}, ensure_ascii=False))
