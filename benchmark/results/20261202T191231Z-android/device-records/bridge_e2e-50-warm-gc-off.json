@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "schemaVersion": 1,
+    "timestamp": "2026-12-02T19:17:52.217Z",
+    "device": "Android SDK built for x86_64",
+    "androidVersion": "10",
+    "sdk": 29,
+    "appVersion": "0.1.0",
+    "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+    "warmDefinition": "one unmeasured execution before the measured execution",
+    "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+    "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+    "userscriptExtractionIncluded": false
+  },
+  "record": {
+    "path": "bridge_e2e",
+    "pages": 50,
+    "temperature": "warm",
+    "forcedGc": false,
+    "status": "passed",
+    "success": true,
+    "durationMs": 9384,
+    "rssPeakKb": 119864,
+    "transferMs": 135,
+    "sizeBytes": 417737,
+    "error": null
+  }
+}
