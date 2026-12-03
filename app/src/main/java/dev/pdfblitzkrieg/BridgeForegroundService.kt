@@ -23,12 +23,15 @@ class BridgeForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            manuallyStopped = true
             stopSelf()
             return START_NOT_STICKY
         }
         if (server?.isRunning == true) return START_STICKY
+        manuallyStopped = false
         lastError = null
         return try {
+            OutputStore.cleanupOrphans(applicationContext)
             val tokens = TokenStore(this)
             val bridge = BridgeServer(BuildConfig.VERSION_NAME, tokens::token, OutputStore(applicationContext))
             bridge.start()
@@ -75,6 +78,7 @@ class BridgeForegroundService : Service() {
         private const val ID = 47001
         @Volatile var activeServer: BridgeServer? = null; private set
         @Volatile var lastError: String? = null; private set
+        @Volatile var manuallyStopped: Boolean = false; private set
         val port: Int? get() = activeServer?.boundPort
         val running: Boolean get() = activeServer?.isRunning == true
 
