@@ -2,22 +2,32 @@ package dev.pdfblitzkrieg.bridge
 
 import dev.pdfblitzkrieg.core.PageContentContract
 import dev.pdfblitzkrieg.core.PdfForge
+import dev.pdfblitzkrieg.core.RenderTask
 import org.json.JSONObject
+import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
+class JobBusyException : IllegalStateException("Another PDF generation is already active")
+
 class JobStore(
     private val outputProvider: OutputProvider,
-    private val executor: ExecutorService = Executors.newCachedThreadPool { runnable ->
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "PDF-Blitzkrieg-Job").apply { isDaemon = true }
     },
+    private val jobTimeoutMs: Long = 6 * 60_000,
+    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "PDF-Blitzkrieg-Timeout").apply { isDaemon = true }
+    },
 ) {
-    enum class State { QUEUED, RUNNING, COMPLETE, FAILED }
+    enum class State { QUEUED, RUNNING, COMPLETE, FAILED, CANCELLED }
 
     class Job(val id: String) {
         @Volatile var state = State.QUEUED
@@ -28,74 +38,164 @@ class JobStore(
         @Volatile var createdAt = System.currentTimeMillis()
         internal val settled = CountDownLatch(1)
         internal val contract = AtomicReference<PageContentContract?>()
+        internal val renderTask = RenderTask(id)
+        internal var timeout: ScheduledFuture<*>? = null
+        internal val terminal: Boolean get() = state == State.COMPLETE || state == State.FAILED || state == State.CANCELLED
     }
 
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val active = AtomicReference<String?>(null)
+    private val submitLock = Any()
+    @Volatile private var closed = false
+    internal var generator: (PageContentContract, OutputStream, (Int, Int) -> Unit, RenderTask) -> dev.pdfblitzkrieg.core.GenerationStats =
+        { contract, stream, progress, task -> PdfForge.generate(contract, stream, progress = progress, task = task) }
 
     fun submit(contract: PageContentContract): String {
         prune()
-        val job = Job(UUID.randomUUID().toString())
-        job.contract.set(contract)
-        job.totalPages = contract.pages.size
-        jobs[job.id] = job
-        executor.execute { run(job) }
-        return job.id
+        synchronized(submitLock) {
+            if (closed) throw IllegalStateException("Job store is closed")
+            active.get()?.let { id ->
+                val existing = jobs[id]
+                if (existing != null && !existing.terminal) throw JobBusyException()
+                active.compareAndSet(id, null)
+            }
+            val job = Job(UUID.randomUUID().toString())
+            job.contract.set(contract)
+            job.totalPages = contract.pages.size
+            jobs[job.id] = job
+            active.set(job.id)
+            job.timeout = scheduler.schedule({ cancel(job.id, "Generation exceeded ${jobTimeoutMs} ms") }, jobTimeoutMs, TimeUnit.MILLISECONDS)
+            try { executor.execute { run(job) } }
+            catch (error: Throwable) {
+                active.compareAndSet(job.id, null)
+                job.timeout?.cancel(false)
+                job.contract.set(null)
+                job.state = State.FAILED
+                job.reason = error.message
+                job.settled.countDown()
+                throw error
+            }
+            return job.id
+        }
     }
 
     private fun run(job: Job) {
+        if (job.terminal) return
+        if (job.renderTask.cancellation.isCancelled) {
+            settleCancelled(job, "PDF generation cancelled")
+            return
+        }
         job.state = State.RUNNING
         var transaction: OutputTransaction? = null
+        var committed = false
         try {
             val contract = job.contract.get() ?: throw IllegalStateException("Missing job contract")
+            job.renderTask.cancellation.throwIfCancelled()
             transaction = outputProvider.create(contract.meta.title)
             val stats = transaction.outputStream.use { stream ->
-                PdfForge.generate(contract, stream, progress = { prepared, total ->
+                generator(contract, stream, { prepared, total ->
                     job.preparedPages = prepared
                     job.totalPages = total
-                })
+                }, job.renderTask)
             }
-            job.result = transaction.commit(stats)
-            job.state = State.COMPLETE
+            job.renderTask.cancellation.throwIfCancelled()
+            // Cancellation and commit are linearized: once commit wins, cancellation must not
+            // delete a user-visible PDF. Otherwise cancellation wins and the transaction aborts.
+            synchronized(job) {
+                job.renderTask.cancellation.throwIfCancelled()
+                job.result = transaction.commit(stats)
+                committed = true
+                job.state = State.COMPLETE
+            }
         } catch (error: Throwable) {
-            try { transaction?.abort() } catch (_: Throwable) { }
-            job.reason = (error.message ?: error.javaClass.simpleName).take(500)
-            job.state = State.FAILED
+            if (job.reason == null || !job.renderTask.isCancellationRequested) {
+                job.reason = (error.message ?: error.javaClass.simpleName).take(500)
+            }
+            job.state = if (job.renderTask.isCancellationRequested) State.CANCELLED else State.FAILED
         } finally {
+            if (!committed) try { transaction?.abort() } catch (_: Throwable) { }
             job.contract.set(null)
+            job.timeout?.cancel(false)
+            active.compareAndSet(job.id, null)
             job.settled.countDown()
         }
     }
 
+    private fun settleCancelled(job: Job, reason: String) {
+        job.reason = reason
+        job.state = State.CANCELLED
+        job.contract.set(null)
+        job.timeout?.cancel(false)
+        active.compareAndSet(job.id, null)
+        job.settled.countDown()
+    }
+
+    fun cancel(id: String, reason: String = "PDF generation cancelled"): Job? {
+        val actualId = if (id == "active") active.get() ?: return null else id
+        val job = jobs[actualId] ?: return null
+        synchronized(job) {
+            if (job.terminal) return job
+            job.reason = reason
+            job.renderTask.cancel()
+            if (job.state == State.QUEUED) {
+                job.state = State.CANCELLED
+                job.contract.set(null)
+                job.timeout?.cancel(false)
+                active.compareAndSet(job.id, null)
+                job.settled.countDown()
+            }
+        }
+        return job
+    }
+
     fun await(id: String, timeoutMs: Long): Job? {
         val job = jobs[id] ?: return null
-        if (job.state == State.COMPLETE || job.state == State.FAILED) return job
+        if (job.terminal) return job
         job.settled.await(timeoutMs, TimeUnit.MILLISECONDS)
         return job
     }
 
     fun get(id: String): Job? = jobs[id]
+    fun snapshot(): List<Job> = jobs.values.sortedByDescending { it.createdAt }
 
     fun json(job: Job): JSONObject = JSONObject()
         .put("jobId", job.id)
-        .put("state", job.state.name.lowercase())
+        .put("id", job.id)
+        .put("state", job.state.name)
         .put("preparedPages", job.preparedPages)
+        .put("completedPages", job.preparedPages)
         .put("totalPages", job.totalPages)
+        .put("createdAt", job.createdAt)
         .also { json ->
             job.result?.let { result ->
                 json.put("uri", result.uri)
+                json.put("outputUri", result.uri)
                 json.put("sizeBytes", result.sizeBytes)
                 json.put("durationMs", result.durationMs)
                 json.put("pages", result.pages)
             }
-            job.reason?.let { json.put("reason", it) }
+            job.reason?.let {
+                json.put("reason", it)
+                json.put("error", it)
+            }
+            json.put("warnings", org.json.JSONArray())
         }
 
     private fun prune() {
         if (jobs.size < 32) return
         jobs.entries.sortedBy { it.value.createdAt }.take(jobs.size - 31).forEach { (id, job) ->
-            if (job.state == State.COMPLETE || job.state == State.FAILED) jobs.remove(id, job)
+            if (job.terminal) jobs.remove(id, job)
         }
     }
 
-    fun close() { executor.shutdownNow() }
+    fun close() {
+        if (closed) return
+        closed = true
+        val running = active.get()?.let { id -> cancel(id, "Local bridge stopped") }
+        scheduler.shutdownNow()
+        executor.shutdownNow()
+        // PdfForge checks cancellation at 100 ms boundaries. A short bounded wait prevents an
+        // old writer from overlapping a replacement service while still avoiding an ANR.
+        if (running != null && !running.terminal) running.settled.await(1_500, TimeUnit.MILLISECONDS)
+    }
 }

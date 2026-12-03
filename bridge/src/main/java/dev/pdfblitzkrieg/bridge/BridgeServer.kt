@@ -14,9 +14,10 @@ class BridgeServer(
     tokenProvider: () -> String,
     outputProvider: OutputProvider,
     private val syncTimeoutMs: Long = 120_000,
+    jobStore: JobStore? = null,
 ) {
     private val auth = BridgeAuth(tokenProvider)
-    private val jobs = JobStore(outputProvider)
+    private val jobs = jobStore ?: JobStore(outputProvider)
     private val handler = RequestHandler(appVersion, auth, jobs, syncTimeoutMs)
     private var server: Httpd? = null
     @Volatile var boundPort: Int? = null; private set
@@ -67,6 +68,11 @@ class BridgeServer(
                         .put("contractVersions", JSONArray(ContractValidator.supportedVersions)))
                     !auth.isAuthorized(session) -> error(401, "Invalid or missing token")
                     session.method == NanoHTTPD.Method.POST && session.uri == "/v1/generate" -> generate(session)
+                    session.method == NanoHTTPD.Method.GET && session.uri == "/v1/jobs" -> json(200, JSONObject()
+                        .put("ok", true)
+                        .put("jobs", JSONArray().apply { jobs.snapshot().forEach { put(jobs.json(it)) } }))
+                    session.method == NanoHTTPD.Method.POST && session.uri.startsWith("/v1/jobs/") && session.uri.endsWith("/cancel") ->
+                        cancel(session.uri.removePrefix("/v1/jobs/").removeSuffix("/cancel"))
                     session.method == NanoHTTPD.Method.GET && session.uri.startsWith("/v1/jobs/") -> job(session.uri.removePrefix("/v1/jobs/"))
                     else -> error(404, "Not found")
                 }
@@ -93,18 +99,26 @@ class BridgeServer(
                     else -> throw error
                 }
             }
-            val id = jobs.submit(contract)
-            val job = jobs.await(id, syncTimeoutMs)!!
-            if (job.state != JobStore.State.COMPLETE && job.state != JobStore.State.FAILED) {
-                return json(202, jobs.json(job))
+            val id = try { jobs.submit(contract) } catch (error: JobBusyException) {
+                return error(409, error.message ?: "Another PDF generation is active")
             }
-            return if (job.state == JobStore.State.COMPLETE) json(200, jobs.json(job))
-            else error(500, job.reason ?: "Generation failed")
+            val job = jobs.await(id, syncTimeoutMs)!!
+            if (!job.terminal) return json(202, jobs.json(job))
+            return when (job.state) {
+                JobStore.State.COMPLETE -> json(200, jobs.json(job))
+                JobStore.State.CANCELLED -> json(200, jobs.json(job))
+                else -> error(500, job.reason ?: "Generation failed")
+            }
+        }
+
+        private fun cancel(id: String): NanoHTTPD.Response {
+            val job = jobs.cancel(id) ?: return error(404, "Unknown job")
+            return json(200, jobs.json(job))
         }
 
         private fun job(id: String): NanoHTTPD.Response {
             val job = jobs.get(id) ?: return error(404, "Unknown job")
-            return json(if (job.state == JobStore.State.FAILED) 500 else 200, jobs.json(job))
+            return json(200, jobs.json(job))
         }
 
         private fun header(session: NanoHTTPD.IHTTPSession, name: String): String? =
