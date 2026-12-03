@@ -20,5 +20,11 @@ class TokenStore(context: Context) {
         return token()
     }
 
+    @Synchronized fun adopt(token: String): String {
+        require(token.length in 32..128 && token.all { it.isLetterOrDigit() || it in "-_" }) { "Invalid bridge token" }
+        preferences.edit().putString(KEY, token).commit()
+        return token
+    }
+
     private companion object { const val KEY = "token" }
 }

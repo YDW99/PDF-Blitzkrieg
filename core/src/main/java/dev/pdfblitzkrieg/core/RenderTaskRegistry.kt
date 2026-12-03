@@ -15,7 +15,12 @@ class CancellationToken {
 /** A strong, inspectable handle spanning asynchronous/native callback boundaries. */
 class RenderTask(val id: String = UUID.randomUUID().toString()) {
     val cancellation = CancellationToken()
-    fun cancel() = cancellation.cancel()
+    private val externallyCancelled = AtomicBoolean(false)
+    val isCancellationRequested: Boolean get() = externallyCancelled.get()
+    fun cancel() {
+        externallyCancelled.set(true)
+        cancellation.cancel()
+    }
 }
 
 object RenderTaskRegistry {

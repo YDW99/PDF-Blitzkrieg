@@ -11,7 +11,7 @@ import dev.pdfblitzkrieg.core.TextRun
 data class SharedPayload(val title: String, val text: String) {
     fun toContract(): PageContentContract {
         val blocks = mutableListOf<Block>(Block.Heading(1, title))
-        text.split(Regex("\\n\\s*\\n"))
+        text.split(Regex("\n\s*\n"))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .forEach { blocks += Block.Paragraph(listOf(TextRun(it))) }
@@ -38,6 +38,13 @@ object ShareInlet {
 }
 
 object DeepLinkInlet {
-    fun isGenerate(intent: Intent): Boolean = intent.action == Intent.ACTION_VIEW &&
-        intent.data?.scheme == "blitzkrieg" && intent.data?.host == "generate"
+    fun isGenerate(intent: Intent): Boolean {
+        if (intent.action != Intent.ACTION_VIEW) return false
+        val uri = intent.data ?: return false
+        return (uri.scheme == "blitzkrieg" && uri.host == "generate") ||
+            (uri.scheme == "pdfblitzkrieg" && uri.host == "connect")
+    }
+
+    fun token(intent: Intent): String? = intent.data?.getQueryParameter("token")
+        ?.takeIf { it.length in 32..128 && it.all { char -> char.isLetterOrDigit() || char in "-_" } }
 }
