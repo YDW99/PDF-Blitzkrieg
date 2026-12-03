@@ -16,7 +16,7 @@ class BridgeContractTest {
     private val token = "test-token"
 
     @Before fun start() {
-        server = BridgeServer("0.1.0-test", { token }, memoryOutput(), syncTimeoutMs = 5_000)
+        server = BridgeServer("0.1.0-test", { token }, memoryOutput(), syncTimeoutMs = 5_000, jobStore = controlledJobs(memoryOutput()))
         server.start()
     }
 
@@ -50,10 +50,27 @@ class BridgeContractTest {
         assertEquals(400, response.status)
     }
 
-    @Test fun generationFailureSettlesAs500() {
+    @Test fun generationReturnsTerminalSnapshotWithStableFieldNames() {
         val response = request("POST", "/v1/generate", body = contract(), token = token)
-        assertEquals(500, response.status)
-        assertTrue(response.body.contains("error"))
+        assertEquals(response.body, 200, response.status)
+        assertTrue(response.body, response.body.contains("\"state\":\"COMPLETE\""))
+        assertTrue(response.body, response.body.contains("\"outputUri\":\"memory://test\""))
+        val jobs = request("GET", "/v1/jobs", token = token)
+        assertEquals(200, jobs.status)
+        assertTrue(jobs.body.contains("\"jobs\""))
+    }
+
+    @Test fun generationFailureSettlesAs500() {
+        server.stop()
+        server = BridgeServer("0.1.0-test", { token }, memoryOutput(), syncTimeoutMs = 5_000, jobStore = controlledJobs(memoryOutput(), failRender = true))
+        server.start()
+        val response = request("POST", "/v1/generate", body = contract(), token = token)
+        assertEquals(response.body, 500, response.status)
+        assertTrue(response.body, response.body.contains("error"))
+    }
+
+    @Test fun unknownCancellationIs404() {
+        assertEquals(404, request("POST", "/v1/jobs/not-a-job/cancel", body = "{}", token = token).status)
     }
 
     private fun contract(version: Int = 1) = """
@@ -87,6 +104,14 @@ class BridgeContractTest {
             override val outputStream: OutputStream = bytes
             override fun commit(stats: GenerationStats) = OutputResult("memory://test", stats.sizeBytes, stats.durationMs, stats.pages)
             override fun abort() = Unit
+        }
+    }
+
+    private fun controlledJobs(output: OutputProvider, failRender: Boolean = false) = JobStore(output).apply {
+        generator = { contract, _, progress, _ ->
+            if (failRender) throw IllegalStateException("injected render failure")
+            progress(contract.pages.size, contract.pages.size)
+            GenerationStats(contract.pages.size, 10, 1, "test-writer")
         }
     }
 }
