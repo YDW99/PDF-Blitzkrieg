@@ -11,7 +11,7 @@ import dev.pdfblitzkrieg.core.TextRun
 data class SharedPayload(val title: String, val text: String) {
     fun toContract(): PageContentContract {
         val blocks = mutableListOf<Block>(Block.Heading(1, title))
-        text.split(Regex("\n\s*\n"))
+        text.split(Regex("\\n\\s*\\n"))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .forEach { blocks += Block.Paragraph(listOf(TextRun(it))) }
