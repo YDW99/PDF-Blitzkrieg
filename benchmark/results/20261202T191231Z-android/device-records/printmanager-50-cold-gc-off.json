@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "schemaVersion": 1,
+    "timestamp": "2026-12-02T19:18:18.426Z",
+    "device": "Android SDK built for x86_64",
+    "androidVersion": "10",
+    "sdk": 29,
+    "appVersion": "0.1.0",
+    "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+    "warmDefinition": "one unmeasured execution before the measured execution",
+    "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+    "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+    "userscriptExtractionIncluded": false
+  },
+  "record": {
+    "path": "printmanager",
+    "pages": 50,
+    "temperature": "cold",
+    "forcedGc": false,
+    "status": "not_run",
+    "success": false,
+    "durationMs": null,
+    "rssPeakKb": null,
+    "transferMs": null,
+    "sizeBytes": null,
+    "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+  }
+}
