@@ -1,0 +1,1013 @@
+{
+  "schemaVersion": 1,
+  "records": [
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:13:18.265Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 1,
+        "temperature": "cold",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 2912,
+        "rssPeakKb": 160692,
+        "transferMs": 42,
+        "sizeBytes": 369401,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:13:29.366Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 1,
+        "temperature": "cold",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 4278,
+        "rssPeakKb": 112520,
+        "transferMs": 34,
+        "sizeBytes": 369401,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:13:41.831Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 1,
+        "temperature": "warm",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 2114,
+        "rssPeakKb": 113236,
+        "transferMs": 45,
+        "sizeBytes": 369401,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:13:56.697Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 1,
+        "temperature": "warm",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 3545,
+        "rssPeakKb": 112068,
+        "transferMs": 27,
+        "sizeBytes": 369401,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:15:10.148Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 10,
+        "temperature": "cold",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 5920,
+        "rssPeakKb": 173232,
+        "transferMs": 24,
+        "sizeBytes": 378267,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:15:20.086Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 10,
+        "temperature": "cold",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 2940,
+        "rssPeakKb": 113240,
+        "transferMs": 39,
+        "sizeBytes": 378267,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:15:33.037Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 10,
+        "temperature": "warm",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 2988,
+        "rssPeakKb": 114036,
+        "transferMs": 65,
+        "sizeBytes": 378267,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:15:45.090Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 10,
+        "temperature": "warm",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 3042,
+        "rssPeakKb": 116612,
+        "transferMs": 25,
+        "sizeBytes": 378267,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:17:18.562Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 50,
+        "temperature": "cold",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 8879,
+        "rssPeakKb": 112944,
+        "transferMs": 36,
+        "sizeBytes": 417737,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:17:32.750Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 50,
+        "temperature": "cold",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 9279,
+        "rssPeakKb": 188924,
+        "transferMs": 65,
+        "sizeBytes": 417737,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:17:52.217Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 50,
+        "temperature": "warm",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 9384,
+        "rssPeakKb": 119864,
+        "transferMs": 135,
+        "sizeBytes": 417737,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:18:11.848Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "bridge_e2e",
+        "pages": 50,
+        "temperature": "warm",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 7731,
+        "rssPeakKb": 123400,
+        "transferMs": 42,
+        "sizeBytes": 417737,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:12:46.013Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 1,
+        "temperature": "cold",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 1585,
+        "rssPeakKb": 107428,
+        "transferMs": null,
+        "sizeBytes": 369401,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:12:54.192Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 1,
+        "temperature": "cold",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 786,
+        "rssPeakKb": 104116,
+        "transferMs": null,
+        "sizeBytes": 369401,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:13:01.801Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 1,
+        "temperature": "warm",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 548,
+        "rssPeakKb": 105284,
+        "transferMs": null,
+        "sizeBytes": 369401,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:13:09.482Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 1,
+        "temperature": "warm",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 485,
+        "rssPeakKb": 104688,
+        "transferMs": null,
+        "sizeBytes": 369401,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:14:32.206Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 10,
+        "temperature": "cold",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 2583,
+        "rssPeakKb": 107560,
+        "transferMs": null,
+        "sizeBytes": 378267,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:14:39.730Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 10,
+        "temperature": "cold",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 1350,
+        "rssPeakKb": 105448,
+        "transferMs": null,
+        "sizeBytes": 378267,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:14:51.269Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 10,
+        "temperature": "warm",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 1343,
+        "rssPeakKb": 104876,
+        "transferMs": null,
+        "sizeBytes": 378267,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:14:59.502Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 10,
+        "temperature": "warm",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 1107,
+        "rssPeakKb": 106856,
+        "transferMs": null,
+        "sizeBytes": 378267,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:16:21.863Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 50,
+        "temperature": "cold",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 4217,
+        "rssPeakKb": 111704,
+        "transferMs": null,
+        "sizeBytes": 417737,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:16:33.422Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 50,
+        "temperature": "cold",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 5662,
+        "rssPeakKb": 116608,
+        "transferMs": null,
+        "sizeBytes": 417737,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:16:49.398Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 50,
+        "temperature": "warm",
+        "forcedGc": false,
+        "status": "passed",
+        "success": true,
+        "durationMs": 7239,
+        "rssPeakKb": 117268,
+        "transferMs": null,
+        "sizeBytes": 417737,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:17:03.571Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "core",
+        "pages": 50,
+        "temperature": "warm",
+        "forcedGc": true,
+        "status": "passed",
+        "success": true,
+        "durationMs": 3499,
+        "rssPeakKb": 116588,
+        "transferMs": null,
+        "sizeBytes": 417737,
+        "error": null
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:14:02.444Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 1,
+        "temperature": "cold",
+        "forcedGc": false,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:14:12.554Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 1,
+        "temperature": "cold",
+        "forcedGc": true,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:14:18.294Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 1,
+        "temperature": "warm",
+        "forcedGc": false,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:14:22.977Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 1,
+        "temperature": "warm",
+        "forcedGc": true,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:15:53.044Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 10,
+        "temperature": "cold",
+        "forcedGc": false,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:15:58.778Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 10,
+        "temperature": "cold",
+        "forcedGc": true,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:16:04.182Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 10,
+        "temperature": "warm",
+        "forcedGc": false,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:16:11.390Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 10,
+        "temperature": "warm",
+        "forcedGc": true,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:18:18.426Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 50,
+        "temperature": "cold",
+        "forcedGc": false,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:18:23.396Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 50,
+        "temperature": "cold",
+        "forcedGc": true,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:18:30.962Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 50,
+        "temperature": "warm",
+        "forcedGc": false,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    },
+    {
+      "metadata": {
+        "schemaVersion": 1,
+        "timestamp": "2026-12-02T19:18:37.399Z",
+        "device": "Android SDK built for x86_64",
+        "androidVersion": "10",
+        "sdk": 29,
+        "appVersion": "0.1.0",
+        "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+        "warmDefinition": "one unmeasured execution before the measured execution",
+        "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+        "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+        "userscriptExtractionIncluded": false
+      },
+      "record": {
+        "path": "printmanager",
+        "pages": 50,
+        "temperature": "warm",
+        "forcedGc": true,
+        "status": "not_run",
+        "success": false,
+        "durationMs": null,
+        "rssPeakKb": null,
+        "transferMs": null,
+        "sizeBytes": null,
+        "error": "PrintManager requires the system print UI and user confirmation; no automated timing claimed"
+      }
+    }
+  ]
+}
