@@ -12,10 +12,15 @@ captures/
 *.apk
 *.aab
 
-# Signing credentials must never be committed
+# Signing credentials and local secrets must never be committed
 *.keystore
 *.jks
 *.p12
+*.key
+*.pem
+.env
+.env.*
+!.env.example
 
 # JavaScript dependencies and transient test output
 node_modules/

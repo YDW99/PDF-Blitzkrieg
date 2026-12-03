@@ -5,9 +5,9 @@
 ## v0.1 范围
 
 - `:core`：Contract v1、富文本/图片/简单表格布局、固定 preparer 池、有界滑动窗口、唯一 `PdfDocument` writer、GC 强引用注册表。
-- `:bridge`：仅 `127.0.0.1` 的 HTTP 桥、token 鉴权、50 MiB 请求限制、5 MiB 单图限制、同步/异步任务查询。
-- `:app`：前台服务、MediaStore Downloads / FileProvider 输出、测试 PDF、系统分享与 `blitzkrieg://generate` 深链。
-- `userscript/`：Tampermonkey 兼容提取器；桥和跨域图片均经 `GM_xmlhttpRequest`，不使用页面 `fetch` 直连本地端口。
+- `:bridge`：仅 `127.0.0.1` 的 HTTP 桥、token 鉴权、50 MiB 请求限制、5 MiB 单图限制、单活动任务、超时取消与任务查询。
+- `:app`：前台服务、MediaStore Downloads / FileProvider 输出、测试 PDF、系统分享、`pdfblitzkrieg://connect` 与旧 `blitzkrieg://generate` 深链；失败、取消和超时会回滚未完成输出。
+- `userscript/`：Tampermonkey 兼容提取器，兼容旧式 `GM_xmlhttpRequest` 与新式 `GM.xmlHttpRequest`；有界页面展开、常见懒加载正文/图片提取、4 路图片并发和桥自动重连。
 - `benchmark/`：core、桥 E2E、PrintManager 和 Puppeteer 四路 harness，以及独立 PDFBox 检查器。
 
 阶段 5 的 WebView 长图切片保留为 v0.2 可选路径。其分页、字体和样式保真必须另行人工视觉验收，不属于本版交付。
@@ -34,14 +34,21 @@ gradle :app:assembleDebug
 
 1. 安装 APK（minSdk 26 / Android 8.0+），打开 PDF Blitzkrieg。
 2. 点击“生成测试 PDF”，无需浏览器即可验证核心与 Downloads 输出。
-3. 启动本地桥，复制访问令牌。
-4. 在油猴管理器安装 `userscript/dist/Blitzkrieg-Extractor.user.js`，通过脚本菜单设置令牌。
-5. 打开网页并点击右下角“生成 PDF”。不支持扩展的浏览器可使用“分享 → PDF Blitzkrieg”。
+3. 在油猴管理器安装 `userscript/dist/Blitzkrieg-Extractor.user.js`。
+4. 保持 App 的本地桥已启动；首次在网页点击“生成 PDF”时，脚本会尝试通过深链打开 App 并同步随机令牌，随后自动重连。
+5. 若浏览器拦截深链，手动打开 App 后重试；也可复制访问令牌，通过脚本菜单“设置本地桥令牌”保存。
+6. 生成期间再次点击按钮可取消；不支持扩展的浏览器可使用“分享 → PDF Blitzkrieg”。
 
 输出位置：
 
 - Android 10+：`Downloads / PDF Blitzkrieg`。
 - Android 8/9：应用专属 Download 目录；打开文件时由 FileProvider 授权。
+
+### 页面展开与临时文件边界
+
+脚本会等待 DOM 稳定，并在默认 24 轮、12 秒预算内滚动触发懒加载，最后恢复原滚动位置；不会无限点击“加载更多”。动态站点、登录墙或宿主禁止图片读取时仍可能有缺漏，结果会显示警告，不能把有警告的 PDF 当作完整复刻。
+
+Android 10+ 生成期间使用 MediaStore pending 项；只有成功提交才公开正式 PDF。失败、取消、超时和桥停止都会删除未提交项，服务启动及新生成前会清理本应用所有、指定输出目录中超过 10 分钟的 pending 孤儿项。Android 8/9 使用 `.pdf.partial` 部分文件并在成功后改名。清理不会选择已提交 PDF 或其他应用的文件。
 
 ## 验证
 
