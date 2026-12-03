@@ -1,0 +1,2 @@
+timestamp,device,androidVersion,sdk,pages,path,temperature,forcedGc,durationMs,rssPeakKb,success,status,transferMs,sizeBytes,error
+"2026-12-02T19:13:41.898Z","Android SDK built for x86_64","10","29","1","bridge_e2e","warm","off","2114","113236","true","passed","45","369401",""
