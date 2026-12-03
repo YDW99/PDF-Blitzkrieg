@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "schemaVersion": 1,
+    "timestamp": "2026-12-02T19:13:09.482Z",
+    "device": "Android SDK built for x86_64",
+    "androidVersion": "10",
+    "sdk": 29,
+    "appVersion": "0.1.0",
+    "coldDefinition": "fresh instrumentation process; no in-process warm-up",
+    "warmDefinition": "one unmeasured execution before the measured execution",
+    "rssDefinition": "observed process VmRSS sampled every 10 ms; not an exact native peak",
+    "transferDefinition": "client-measured Contract request-body upload time; excludes server generation",
+    "userscriptExtractionIncluded": false
+  },
+  "record": {
+    "path": "core",
+    "pages": 1,
+    "temperature": "warm",
+    "forcedGc": true,
+    "status": "passed",
+    "success": true,
+    "durationMs": 485,
+    "rssPeakKb": 104688,
+    "transferMs": null,
+    "sizeBytes": 369401,
+    "error": null
+  }
+}
