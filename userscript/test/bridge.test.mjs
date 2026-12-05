@@ -1,7 +1,10 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
+import { readFile } from "node:fs/promises";
 import bridge from "../dist/bridge.cjs";
-const { findBridge, rawRequest } = bridge;
+const { findBridge, rawRequest, readValue, writeValue } = bridge;
+const originalFetch = globalThis.fetch;
 
 function store(initial = {}) {
   const values = { ...initial };
@@ -19,11 +22,54 @@ afterEach(() => {
   delete globalThis.GM;
   delete globalThis.GM_getValue;
   delete globalThis.GM_setValue;
+  globalThis.fetch = originalFetch;
 });
 
-test("missing GM request API is reported explicitly", async () => {
-  store();
-  await assert.rejects(findBridge(), /BRIDGE_API_UNAVAILABLE/);
+test("fetch fallback discovers the bridge without any GM API", async () => {
+  const urls = [];
+  globalThis.fetch = async (url, options) => {
+    urls.push(String(url));
+    assert.equal(options.credentials, "omit");
+    if (String(url).startsWith("http://127.0.0.1:47504/")) {
+      return new Response(JSON.stringify({ ok: true, contractVersions: [1] }), { status: 200 });
+    }
+    throw new Error("closed");
+  };
+  assert.equal(await findBridge(), 47504);
+  assert.equal(urls.length, 11);
+});
+
+test("fallback storage is memory-only rather than page localStorage", () => {
+  assert.equal(readValue("missing", "fallback"), "fallback");
+  writeValue("token", "memory-token");
+  assert.equal(readValue("token", ""), "memory-token");
+  assert.equal(globalThis.localStorage, undefined);
+});
+
+test("legacy GM lexical binding works without a globalThis property", async () => {
+  const context = vm.createContext({ module: { exports: {} }, exports: {}, setTimeout, clearTimeout });
+  vm.runInContext(`let calls = 0;
+    let GM_xmlhttpRequest = (options) => {
+      calls++;
+      options.onload({ status: 200, responseText: '{"ok":true}', response: null });
+    };`, context);
+  vm.runInContext(await readFile(new URL("../dist/bridge.cjs", import.meta.url), "utf8"), context);
+  assert.equal(vm.runInContext("typeof globalThis.GM_xmlhttpRequest", context), "undefined");
+  const response = await vm.runInContext(`module.exports.rawRequest({
+    method: 'GET', url: 'http://127.0.0.1:47500/v1/health', timeout: 1000
+  })`, context);
+  assert.equal(response.status, 200);
+  assert.equal(vm.runInContext("calls", context), 1);
+});
+
+test("fetch fallback returns binary image bodies and response headers", async () => {
+  globalThis.fetch = async () => new Response(new Uint8Array([137, 80, 78, 71]), {
+    status: 200, headers: { "Content-Type": "image/png" },
+  });
+  const response = await rawRequest({ method: "GET", url: "https://images.example.test/a.png", responseType: "arraybuffer", timeout: 1000 });
+  assert.equal(response.status, 200);
+  assert.deepEqual(Array.from(new Uint8Array(response.response)), [137, 80, 78, 71]);
+  assert.match(response.responseHeaders, /content-type: image\/png/i);
 });
 
 test("legacy GM API accepts a healthy cached port", async () => {

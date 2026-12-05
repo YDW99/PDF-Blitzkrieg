@@ -27,6 +27,21 @@ class BridgeContractTest {
         assertEquals(200, response.status)
         assertTrue(response.body.contains("\"appVersion\":\"0.1.0-test\""))
         assertTrue(!response.body.contains(token))
+        assertEquals("*", response.headers["access-control-allow-origin"])
+    }
+
+    @Test fun fetchPreflightSupportsTokenAndPrivateNetworkWithoutAuthenticationBypass() {
+        val response = request("OPTIONS", "/v1/generate", extraHeaders = mapOf(
+            "Origin" to "https://example.com",
+            "Access-Control-Request-Method" to "POST",
+            "Access-Control-Request-Headers" to "content-type,x-blitzkrieg-token",
+            "Access-Control-Request-Private-Network" to "true",
+        ))
+        assertEquals(204, response.status)
+        assertEquals("*", response.headers["access-control-allow-origin"])
+        assertEquals("true", response.headers["access-control-allow-private-network"])
+        assertTrue(response.headers["access-control-allow-headers"]!!.contains("X-Blitzkrieg-Token"))
+        assertEquals(401, request("POST", "/v1/generate", body = "{}", token = "wrong").status)
     }
 
     @Test fun rejectsWrongTokenBeforeBodyProcessing() {
@@ -78,23 +93,36 @@ class BridgeContractTest {
          "meta":{"title":"Bridge test"},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"Hello"}]}]}],"resources":{}}
     """.trimIndent()
 
-    private data class Raw(val status: Int, val body: String)
+    private data class Raw(val status: Int, val body: String, val headers: Map<String, String>)
 
-    private fun request(method: String, path: String, body: String = "", token: String? = null, declaredLength: Long? = null): Raw {
+    private fun request(
+        method: String,
+        path: String,
+        body: String = "",
+        token: String? = null,
+        declaredLength: Long? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Raw {
         Socket(BridgeServer.LOOPBACK, server.boundPort!!).use { socket ->
             socket.soTimeout = 10_000
             val bytes = body.toByteArray(StandardCharsets.UTF_8)
-            val headers = buildString {
+            val requestHeaders = buildString {
                 append("$method $path HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n")
                 if (token != null) append("X-Blitzkrieg-Token: $token\r\n")
                 if (body.isNotEmpty() || method == "POST") append("Content-Type: application/json\r\n")
+                extraHeaders.forEach { (name, value) -> append("$name: $value\r\n") }
                 append("Content-Length: ${declaredLength ?: bytes.size}\r\n\r\n")
             }
-            socket.getOutputStream().write(headers.toByteArray() + bytes)
+            socket.getOutputStream().write(requestHeaders.toByteArray() + bytes)
             socket.getOutputStream().flush()
             val raw = socket.getInputStream().readBytes().toString(StandardCharsets.UTF_8)
-            val status = raw.lineSequence().first().split(" ")[1].toInt()
-            return Raw(status, raw.substringAfter("\r\n\r\n"))
+            val head = raw.substringBefore("\r\n\r\n")
+            val status = head.lineSequence().first().split(" ")[1].toInt()
+            val responseHeaders = head.lineSequence().drop(1).mapNotNull { line ->
+                val colon = line.indexOf(':')
+                if (colon < 1) null else line.substring(0, colon).lowercase() to line.substring(colon + 1).trim()
+            }.toMap()
+            return Raw(status, raw.substringAfter("\r\n\r\n"), responseHeaders)
         }
     }
 
