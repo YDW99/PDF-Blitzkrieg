@@ -31,4 +31,5 @@ benchmark/results/**/*.pdf
 
 # Device evidence may contain large binaries or ephemeral UI tokens
 verifier/runs/*.png
+verifier/runs/*.jpg
 verifier/runs/*.pdf

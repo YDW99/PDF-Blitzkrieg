@@ -21,6 +21,29 @@ class ContractParserTest {
         assertEquals(3, parsed.pages.single().blocks.size)
     }
 
+    @Test fun parsesVisualSnapshotPagesWithoutChangingContractVersion() {
+        val visual = """
+            {"contract":"pdf-blitzkrieg/page-content","version":1,
+             "meta":{"title":"Portal","layout":"visual"},
+             "pages":[
+               {"blocks":[{"type":"image","ref":"img://visual-0","widthHint":499}]},
+               {"blocks":[{"type":"image","ref":"img://visual-1","widthHint":499}]}
+             ],
+             "resources":{
+               "img://visual-0":{"mime":"image/jpeg","data":"AA=="},
+               "img://visual-1":{"mime":"image/jpeg","data":"AA=="}
+             }}
+        """.trimIndent()
+        val parsed = ContractParser.parse(visual)
+        assertEquals(1, parsed.version)
+        assertEquals(2, parsed.pages.size)
+        parsed.pages.forEachIndexed { index, page ->
+            val image = page.blocks.single() as Block.Image
+            assertEquals("img://visual-$index", image.ref)
+            assertEquals(499, image.widthHint)
+        }
+    }
+
     @Test(expected = UnsupportedContractVersion::class)
     fun rejectsUnknownMajorVersion() {
         ContractParser.parse(valid.replace("\"version\":1", "\"version\":2"))
