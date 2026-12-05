@@ -1,0 +1,162 @@
+[2026-12-03T02:50:11+08:00] BOOT_COMPLETED=1
+[2026-12-03T02:50:15+08:00] COMMAND: sequential background install latest app-debug.apk then app-debug-androidTest.apk; 900 s each
+[2026-12-03T02:50:15+08:00] INSTALL_SESSION_PID=57972
+Performing Streamed Install
+Success
+Performing Streamed Install
+Success
+[2026-12-03T02:53:32+08:00] MAIN_INSTALL_EXIT=0 TEST_INSTALL_EXIT=0
+[2026-12-03T02:53:32+08:00] TEST_SESSION_PID=61118
+[2026-12-03T02:57:28+08:00] BRIDGE_E2E_PROCESS_EXIT=0 (adb process exit; JUnit had one failure)
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.BridgeEndToEndTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stream=
+dev.pdfblitzkrieg.BridgeEndToEndTest:
+INSTRUMENTATION_STATUS: test=shareAndDeepLinkFallbacksAreRealIntents
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.BridgeEndToEndTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=shareAndDeepLinkFallbacksAreRealIntents
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.BridgeEndToEndTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=contractToMediaStoreAndReadablePdfBytes
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.BridgeEndToEndTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stack=java.io.IOException: Cleartext HTTP traffic to 127.0.0.1 not permitted
+	at com.android.okhttp.HttpHandler$CleartextURLFilter.checkURLPermitted(HttpHandler.java:124)
+	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.execute(HttpURLConnectionImpl.java:462)
+	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getResponse(HttpURLConnectionImpl.java:411)
+	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getResponseCode(HttpURLConnectionImpl.java:542)
+	at dev.pdfblitzkrieg.BridgeEndToEndTest.request(BridgeEndToEndTest.kt:75)
+	at dev.pdfblitzkrieg.BridgeEndToEndTest.request$default(BridgeEndToEndTest.kt:63)
+	at dev.pdfblitzkrieg.BridgeEndToEndTest.contractToMediaStoreAndReadablePdfBytes(BridgeEndToEndTest.kt:26)
+
+INSTRUMENTATION_STATUS: stream=
+Error in contractToMediaStoreAndReadablePdfBytes(dev.pdfblitzkrieg.BridgeEndToEndTest):
+java.io.IOException: Cleartext HTTP traffic to 127.0.0.1 not permitted
+	at com.android.okhttp.HttpHandler$CleartextURLFilter.checkURLPermitted(HttpHandler.java:124)
+	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.execute(HttpURLConnectionImpl.java:462)
+	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getResponse(HttpURLConnectionImpl.java:411)
+	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getResponseCode(HttpURLConnectionImpl.java:542)
+	at dev.pdfblitzkrieg.BridgeEndToEndTest.request(BridgeEndToEndTest.kt:75)
+	at dev.pdfblitzkrieg.BridgeEndToEndTest.request$default(BridgeEndToEndTest.kt:63)
+	at dev.pdfblitzkrieg.BridgeEndToEndTest.contractToMediaStoreAndReadablePdfBytes(BridgeEndToEndTest.kt:26)
+
+INSTRUMENTATION_STATUS: test=contractToMediaStoreAndReadablePdfBytes
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_RESULT: stream=
+
+Time: 3.847
+There was 1 failure:
+1) contractToMediaStoreAndReadablePdfBytes(dev.pdfblitzkrieg.BridgeEndToEndTest)
+java.io.IOException: Cleartext HTTP traffic to 127.0.0.1 not permitted
+	at com.android.okhttp.HttpHandler$CleartextURLFilter.checkURLPermitted(HttpHandler.java:124)
+	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.execute(HttpURLConnectionImpl.java:462)
+	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getResponse(HttpURLConnectionImpl.java:411)
+	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getResponseCode(HttpURLConnectionImpl.java:542)
+	at dev.pdfblitzkrieg.BridgeEndToEndTest.request(BridgeEndToEndTest.kt:75)
+	at dev.pdfblitzkrieg.BridgeEndToEndTest.request$default(BridgeEndToEndTest.kt:63)
+	at dev.pdfblitzkrieg.BridgeEndToEndTest.contractToMediaStoreAndReadablePdfBytes(BridgeEndToEndTest.kt:26)
+
+FAILURES!!!
+Tests run: 2,  Failures: 1
+
+
+INSTRUMENTATION_CODE: -1
+[2026-12-03T02:57:28+08:00] BRIDGE_E2E_RESULT=FAILED: cleartext loopback blocked; scoped 127.0.0.1 network-security fix applied.
+[2026-12-03T02:57:28+08:00] UI_PROCESS_EXIT=0 (adb process exit; JUnit had one failure)
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.AppUiTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+dev.pdfblitzkrieg.AppUiTest:
+INSTRUMENTATION_STATUS: test=coldStartAndSampleGenerationAreUsable
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.AppUiTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stack=androidx.test.espresso.base.RootViewPicker$RootViewWithoutFocusException: Waited for the root of the view hierarchy to have window focus and not request layout for 10 seconds. If you specified a non default root matcher, it may be picking a root that never takes focus. Root:
+Root{application-window-token=android.view.ViewRootImpl$W@da5f2f6, window-token=android.view.ViewRootImpl$W@da5f2f6, has-window-focus=false, layout-params-type=1, layout-params-string={(0,0)(fillxfill) sim={forwardNavigation} ty=BASE_APPLICATION wanim=0x10302fe
+  fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS
+  pfl=FORCE_DRAW_STATUS_BAR_BACKGROUND}, decor-view-string=DecorView{id=-1, visibility=VISIBLE, width=1080, height=1920, has-focus=false, has-focusable=true, has-window-focus=false, is-clickable=false, is-enabled=true, is-focused=false, is-layout-requested=false, is-selected=false, layout-params={(0,0)(fillxfill) sim={forwardNavigation} ty=BASE_APPLICATION wanim=0x10302fe
+  fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS
+  pfl=FORCE_DRAW_STATUS_BAR_BACKGROUND}, tag=null, root-is-layout-requested=false, has-input-connection=false, x=0.0, y=0.0, child-count=3}}
+	at dalvik.system.VMStack.getThreadStackTrace(Native Method)
+	at java.lang.Thread.getStackTrace(Thread.java:1720)
+	at androidx.test.espresso.base.EspressoExceptionHandler.handleSafely(EspressoExceptionHandler.java:34)
+	at androidx.test.espresso.base.EspressoExceptionHandler.handleSafely(EspressoExceptionHandler.java:26)
+	at androidx.test.espresso.base.DefaultFailureHandler$TypedFailureHandler.handle(DefaultFailureHandler.java:158)
+	at androidx.test.espresso.base.DefaultFailureHandler.handle(DefaultFailureHandler.java:120)
+	at androidx.test.espresso.ViewInteraction.waitForAndHandleInteractionResults(ViewInteraction.java:385)
+	at androidx.test.espresso.ViewInteraction.desugaredPerform(ViewInteraction.java:212)
+	at androidx.test.espresso.ViewInteraction.perform(ViewInteraction.java:140)
+	at dev.pdfblitzkrieg.AppUiTest.coldStartAndSampleGenerationAreUsable(AppUiTest.kt:25)
+
+INSTRUMENTATION_STATUS: stream=
+Error in coldStartAndSampleGenerationAreUsable(dev.pdfblitzkrieg.AppUiTest):
+androidx.test.espresso.base.RootViewPicker$RootViewWithoutFocusException: Waited for the root of the view hierarchy to have window focus and not request layout for 10 seconds. If you specified a non default root matcher, it may be picking a root that never takes focus. Root:
+Root{application-window-token=android.view.ViewRootImpl$W@da5f2f6, window-token=android.view.ViewRootImpl$W@da5f2f6, has-window-focus=false, layout-params-type=1, layout-params-string={(0,0)(fillxfill) sim={forwardNavigation} ty=BASE_APPLICATION wanim=0x10302fe
+  fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS
+  pfl=FORCE_DRAW_STATUS_BAR_BACKGROUND}, decor-view-string=DecorView{id=-1, visibility=VISIBLE, width=1080, height=1920, has-focus=false, has-focusable=true, has-window-focus=false, is-clickable=false, is-enabled=true, is-focused=false, is-layout-requested=false, is-selected=false, layout-params={(0,0)(fillxfill) sim={forwardNavigation} ty=BASE_APPLICATION wanim=0x10302fe
+  fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS
+  pfl=FORCE_DRAW_STATUS_BAR_BACKGROUND}, tag=null, root-is-layout-requested=false, has-input-connection=false, x=0.0, y=0.0, child-count=3}}
+	at dalvik.system.VMStack.getThreadStackTrace(Native Method)
+	at java.lang.Thread.getStackTrace(Thread.java:1720)
+	at androidx.test.espresso.base.EspressoExceptionHandler.handleSafely(EspressoExceptionHandler.java:34)
+	at androidx.test.espresso.base.EspressoExceptionHandler.handleSafely(EspressoExceptionHandler.java:26)
+	at androidx.test.espresso.base.DefaultFailureHandler$TypedFailureHandler.handle(DefaultFailureHandler.java:158)
+	at androidx.test.espresso.base.DefaultFailureHandler.handle(DefaultFailureHandler.java:120)
+	at androidx.test.espresso.ViewInteraction.waitForAndHandleInteractionResults(ViewInteraction.java:385)
+	at androidx.test.espresso.ViewInteraction.desugaredPerform(ViewInteraction.java:212)
+	at androidx.test.espresso.ViewInteraction.perform(ViewInteraction.java:140)
+	at dev.pdfblitzkrieg.AppUiTest.coldStartAndSampleGenerationAreUsable(AppUiTest.kt:25)
+
+INSTRUMENTATION_STATUS: test=coldStartAndSampleGenerationAreUsable
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_RESULT: stream=
+
+Time: 38.983
+There was 1 failure:
+1) coldStartAndSampleGenerationAreUsable(dev.pdfblitzkrieg.AppUiTest)
+androidx.test.espresso.base.RootViewPicker$RootViewWithoutFocusException: Waited for the root of the view hierarchy to have window focus and not request layout for 10 seconds. If you specified a non default root matcher, it may be picking a root that never takes focus. Root:
+Root{application-window-token=android.view.ViewRootImpl$W@da5f2f6, window-token=android.view.ViewRootImpl$W@da5f2f6, has-window-focus=false, layout-params-type=1, layout-params-string={(0,0)(fillxfill) sim={forwardNavigation} ty=BASE_APPLICATION wanim=0x10302fe
+  fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS
+  pfl=FORCE_DRAW_STATUS_BAR_BACKGROUND}, decor-view-string=DecorView{id=-1, visibility=VISIBLE, width=1080, height=1920, has-focus=false, has-focusable=true, has-window-focus=false, is-clickable=false, is-enabled=true, is-focused=false, is-layout-requested=false, is-selected=false, layout-params={(0,0)(fillxfill) sim={forwardNavigation} ty=BASE_APPLICATION wanim=0x10302fe
+  fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS
+  pfl=FORCE_DRAW_STATUS_BAR_BACKGROUND}, tag=null, root-is-layout-requested=false, has-input-connection=false, x=0.0, y=0.0, child-count=3}}
+	at dalvik.system.VMStack.getThreadStackTrace(Native Method)
+	at java.lang.Thread.getStackTrace(Thread.java:1720)
+	at androidx.test.espresso.base.EspressoExceptionHandler.handleSafely(EspressoExceptionHandler.java:34)
+	at androidx.test.espresso.base.EspressoExceptionHandler.handleSafely(EspressoExceptionHandler.java:26)
+	at androidx.test.espresso.base.DefaultFailureHandler$TypedFailureHandler.handle(DefaultFailureHandler.java:158)
+	at androidx.test.espresso.base.DefaultFailureHandler.handle(DefaultFailureHandler.java:120)
+	at androidx.test.espresso.ViewInteraction.waitForAndHandleInteractionResults(ViewInteraction.java:385)
+	at androidx.test.espresso.ViewInteraction.desugaredPerform(ViewInteraction.java:212)
+	at androidx.test.espresso.ViewInteraction.perform(ViewInteraction.java:140)
+	at dev.pdfblitzkrieg.AppUiTest.coldStartAndSampleGenerationAreUsable(AppUiTest.kt:25)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+
+INSTRUMENTATION_CODE: -1
+[2026-12-03T02:57:29+08:00] UI_RESULT=FAILED: root window never gained focus before Espresso click; inspect/unlock emulator and rerun after fix build.
+[2026-12-03T02:58:15+08:00] VISUAL_DIAGNOSIS: screenshot shows lock screen plus 'System UI isn't responding'; application root could not gain focus. Dismiss ANR and keyguard before rerun.
+DISMISS_ANR_EXIT=0
+WAKE_EXIT=0
+DISMISS_KEYGUARD_EXIT=0
+DISABLE_ANIMATIONS_EXIT=0
