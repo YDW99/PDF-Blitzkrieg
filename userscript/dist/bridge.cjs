@@ -39,15 +39,57 @@ var bridge_exports = {};
 __export(bridge_exports, {
   findBridge: () => findBridge,
   jsonRequest: () => jsonRequest,
-  rawRequest: () => rawRequest
+  rawRequest: () => rawRequest,
+  readValue: () => readValue,
+  writeValue: () => writeValue
 });
 module.exports = __toCommonJS(bridge_exports);
 var PORTS = Array.from({ length: 11 }, (_, index) => 47500 + index);
+var memoryValues = /* @__PURE__ */ new Map();
+function readValue(key, fallback) {
+  if (typeof GM_getValue === "function") return GM_getValue(key, fallback);
+  return memoryValues.has(key) ? memoryValues.get(key) : fallback;
+}
+function writeValue(key, value) {
+  if (typeof GM_setValue === "function") {
+    GM_setValue(key, value);
+    return;
+  }
+  memoryValues.set(key, value);
+}
+function fetchRequester(options) {
+  const controller = new AbortController();
+  const onload = options.onload;
+  const onerror = options.onerror;
+  const onabort = options.onabort;
+  void fetch(String(options.url), {
+    method: String(options.method || "GET"),
+    headers: options.headers,
+    body: options.data,
+    credentials: "omit",
+    cache: "no-store",
+    signal: controller.signal
+  }).then(async (response) => {
+    const responseHeaders = Array.from(response.headers.entries()).map(([key, value]) => `${key}: ${value}`).join("\r\n");
+    if (options.responseType === "arraybuffer") {
+      onload == null ? void 0 : onload({ status: response.status, responseText: "", response: await response.arrayBuffer(), responseHeaders });
+    } else {
+      const responseText = await response.text();
+      onload == null ? void 0 : onload({ status: response.status, responseText, response: responseText, responseHeaders });
+    }
+  }).catch((error) => {
+    if (controller.signal.aborted) onabort == null ? void 0 : onabort();
+    else onerror == null ? void 0 : onerror(error);
+  });
+  return { abort: () => controller.abort() };
+}
 function requester() {
-  var _a;
-  const scope = globalThis;
-  if (typeof scope.GM_xmlhttpRequest === "function") return scope.GM_xmlhttpRequest;
-  if (typeof ((_a = scope.GM) == null ? void 0 : _a.xmlHttpRequest) === "function") return scope.GM.xmlHttpRequest.bind(scope.GM);
+  if (typeof GM_xmlhttpRequest === "function") return (options) => GM_xmlhttpRequest(options);
+  const modern = typeof GM !== "undefined" ? GM : void 0;
+  if (typeof (modern == null ? void 0 : modern.xmlHttpRequest) === "function") {
+    return (options) => modern.xmlHttpRequest(options);
+  }
+  if (typeof fetch === "function") return fetchRequester;
   throw new Error("BRIDGE_API_UNAVAILABLE");
 }
 function rawRequest(options) {
@@ -119,17 +161,19 @@ async function healthy(port) {
 async function findBridge() {
   var _a;
   requester();
-  const cached = Number(GM_getValue("bridgePort", 0));
+  const cached = Number(readValue("bridgePort", 0));
   if (cached >= 47500 && cached <= 47510 && await healthy(cached)) return cached;
   const candidates = PORTS.filter((port) => port !== cached);
   const results = await Promise.all(candidates.map(async (port) => await healthy(port) ? port : null));
   const found = (_a = results.find((port) => port !== null)) != null ? _a : null;
-  if (found !== null) GM_setValue("bridgePort", found);
+  if (found !== null) writeValue("bridgePort", found);
   return found;
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   findBridge,
   jsonRequest,
-  rawRequest
+  rawRequest,
+  readValue,
+  writeValue
 });

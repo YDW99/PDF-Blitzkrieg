@@ -46,11 +46,39 @@ module.exports = __toCommonJS(extractor_exports);
 
 // src/bridge.ts
 var PORTS = Array.from({ length: 11 }, (_, index) => 47500 + index);
+function fetchRequester(options) {
+  const controller = new AbortController();
+  const onload = options.onload;
+  const onerror = options.onerror;
+  const onabort = options.onabort;
+  void fetch(String(options.url), {
+    method: String(options.method || "GET"),
+    headers: options.headers,
+    body: options.data,
+    credentials: "omit",
+    cache: "no-store",
+    signal: controller.signal
+  }).then(async (response) => {
+    const responseHeaders = Array.from(response.headers.entries()).map(([key, value]) => `${key}: ${value}`).join("\r\n");
+    if (options.responseType === "arraybuffer") {
+      onload == null ? void 0 : onload({ status: response.status, responseText: "", response: await response.arrayBuffer(), responseHeaders });
+    } else {
+      const responseText = await response.text();
+      onload == null ? void 0 : onload({ status: response.status, responseText, response: responseText, responseHeaders });
+    }
+  }).catch((error) => {
+    if (controller.signal.aborted) onabort == null ? void 0 : onabort();
+    else onerror == null ? void 0 : onerror(error);
+  });
+  return { abort: () => controller.abort() };
+}
 function requester() {
-  var _a;
-  const scope = globalThis;
-  if (typeof scope.GM_xmlhttpRequest === "function") return scope.GM_xmlhttpRequest;
-  if (typeof ((_a = scope.GM) == null ? void 0 : _a.xmlHttpRequest) === "function") return scope.GM.xmlHttpRequest.bind(scope.GM);
+  if (typeof GM_xmlhttpRequest === "function") return (options) => GM_xmlhttpRequest(options);
+  const modern = typeof GM !== "undefined" ? GM : void 0;
+  if (typeof (modern == null ? void 0 : modern.xmlHttpRequest) === "function") {
+    return (options) => modern.xmlHttpRequest(options);
+  }
+  if (typeof fetch === "function") return fetchRequester;
   throw new Error("BRIDGE_API_UNAVAILABLE");
 }
 function rawRequest(options) {
