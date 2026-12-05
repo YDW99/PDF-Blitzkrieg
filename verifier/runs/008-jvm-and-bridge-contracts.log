@@ -7,6 +7,7 @@
 > Task :core:generateDebugResValues UP-TO-DATE
 > Task :bridge:generateDebugResValues UP-TO-DATE
 > Task :bridge:generateDebugResources UP-TO-DATE
+> Task :core:generateDebugResources UP-TO-DATE
 > Task :core:javaPreCompileDebug UP-TO-DATE
 > Task :core:preDebugUnitTestBuild UP-TO-DATE
 > Task :core:writeDebugAarMetadata UP-TO-DATE
