@@ -338,7 +338,7 @@ function extractDocument(document, sourceUrl = ((_a) => (_a = document.location)
     contract: {
       contract: "pdf-blitzkrieg/page-content",
       version: 1,
-      meta: { title: title.slice(0, 300), sourceUrl, createdAt: (/* @__PURE__ */ new Date()).toISOString() },
+      meta: { title: title.slice(0, 300), sourceUrl, createdAt: (/* @__PURE__ */ new Date()).toISOString(), layout: "article" },
       pages: [{ blocks }],
       resources: {}
     },
