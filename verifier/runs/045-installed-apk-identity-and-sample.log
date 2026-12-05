@@ -1,0 +1,12 @@
+[2026-12-03T03:22:04+08:00] PATH_CORRECTION: adb shell arguments stripped quotes around a space-containing path; directory was pulled instead of selecting latest file. Actual sample located and retained.
+SAMPLE_FILE_SIZE=516435
+[2026-12-03T03:22:04+08:00] COMMAND: pull installed base.apk and compare with tested build
+INSTALLED_PATH=/data/app/dev.pdfblitzkrieg-k4qNkD3dvAe0UFR5bF3Ibg==/base.apk
+/data/app/dev.pdfblitzkrieg-k4qNkD3dvAe0UFR5bF3Ibg==/base.apk: 1 file pulled, 0 skipped. 111.1 MB/s (2131023 bytes in 0.018s)
+INSTALLED_PULL_EXIT=0
+HOST_APK_SHA256=ce671a0b0185b5288ef59a2cd5bf6e9c40a02bb74a5d7efbb3c5e1dc6ee0c36a
+INSTALLED_APK_SHA256=ce671a0b0185b5288ef59a2cd5bf6e9c40a02bb74a5d7efbb3c5e1dc6ee0c36a
+INSTALLED_BINARY_MATCH_EXIT=0
+[2026-12-03T03:22:05+08:00] COMMAND: stop emulator after final device checks
+OK: killing emulator, bye bye
+EMULATOR_STOP_EXIT=0

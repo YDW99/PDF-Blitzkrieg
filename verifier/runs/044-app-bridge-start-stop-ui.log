@@ -1,0 +1,31 @@
+[2026-12-03T03:19:55+08:00] COMMAND: cold start then tap visible 启动本地桥 button
+Starting: Intent { cmp=dev.pdfblitzkrieg/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: dev.pdfblitzkrieg/.MainActivity
+TotalTime: 4434
+WaitTime: 4474
+Complete
+START_TAP_EXIT=0
+{"ok":true,"appVersion":"0.1.0","contractVersions":[1]}
+HEALTH_AFTER_START_EXIT=0
+ERROR: could not get idle state.
+cat: /sdcard/pdf-blitz-window.xml: No such file or directory
+[2026-12-03T03:20:27+08:00] COMMAND: tap 停止本地桥 and verify health endpoint is closed
+STOP_TAP_EXIT=0
+curl: (52) Empty reply from server
+
+HEALTH_AFTER_STOP_EXIT=52 (nonzero expected)
+ERROR: could not get idle state.
+cat: /sdcard/pdf-blitz-window.xml: No such file or directory
+[2026-12-03T03:21:14+08:00] POST_STOP_RECHECK
+STOP_SCREENSHOT_EXIT=0
+BRIDGE_SERVICE_ABSENT_AFTER_STOP
+[2026-12-03T03:21:20+08:00] DOWNLOADS_CONTENT:
+ls: /sdcard/Download/PDF: No such file or directory
+ls: Blitzkrieg: No such file or directory
+ls: /sdcard/Download/PDF: No such file or directory
+ls: Blitzkrieg: No such file or directory
+LATEST=
+/sdcard/Download/PDF Blitzkrieg/: 1 file pulled, 0 skipped. 2.3 MB/s (516435 bytes in 0.219s)
+SAMPLE_PULL_EXIT=0
