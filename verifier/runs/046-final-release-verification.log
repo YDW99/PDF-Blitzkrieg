@@ -1,0 +1,154 @@
+[2026-12-03T03:22:31+08:00] COMMAND: final gradle :app:assembleDebug
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:generateDebugBuildConfig UP-TO-DATE
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :bridge:writeDebugAarMetadata UP-TO-DATE
+> Task :core:preBuild UP-TO-DATE
+> Task :core:preDebugBuild UP-TO-DATE
+> Task :core:writeDebugAarMetadata UP-TO-DATE
+> Task :app:checkDebugAarMetadata UP-TO-DATE
+> Task :app:generateDebugResValues UP-TO-DATE
+> Task :bridge:generateDebugResValues UP-TO-DATE
+> Task :bridge:generateDebugResources UP-TO-DATE
+> Task :bridge:packageDebugResources UP-TO-DATE
+> Task :core:generateDebugResValues UP-TO-DATE
+> Task :core:generateDebugResources UP-TO-DATE
+> Task :core:packageDebugResources UP-TO-DATE
+> Task :app:mapDebugSourceSetPaths UP-TO-DATE
+> Task :app:generateDebugResources UP-TO-DATE
+> Task :app:mergeDebugResources UP-TO-DATE
+> Task :app:packageDebugResources UP-TO-DATE
+> Task :app:parseDebugLocalResources UP-TO-DATE
+> Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksDebug UP-TO-DATE
+> Task :bridge:extractDeepLinksDebug UP-TO-DATE
+> Task :bridge:processDebugManifest UP-TO-DATE
+> Task :core:extractDeepLinksDebug UP-TO-DATE
+> Task :core:processDebugManifest UP-TO-DATE
+> Task :app:processDebugMainManifest UP-TO-DATE
+> Task :app:processDebugManifest UP-TO-DATE
+> Task :app:processDebugManifestForPackage UP-TO-DATE
+> Task :bridge:compileDebugLibraryResources UP-TO-DATE
+> Task :bridge:parseDebugLocalResources UP-TO-DATE
+> Task :bridge:generateDebugRFile UP-TO-DATE
+> Task :core:compileDebugLibraryResources UP-TO-DATE
+> Task :core:parseDebugLocalResources UP-TO-DATE
+> Task :core:generateDebugRFile UP-TO-DATE
+> Task :app:processDebugResources UP-TO-DATE
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:compileDebugKotlin UP-TO-DATE
+> Task :core:javaPreCompileDebug UP-TO-DATE
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :bridge:compileDebugKotlin UP-TO-DATE
+> Task :bridge:javaPreCompileDebug UP-TO-DATE
+> Task :bridge:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :app:compileDebugKotlin UP-TO-DATE
+> Task :app:javaPreCompileDebug UP-TO-DATE
+> Task :app:compileDebugJavaWithJavac UP-TO-DATE
+> Task :app:mergeDebugShaders UP-TO-DATE
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :bridge:mergeDebugShaders UP-TO-DATE
+> Task :bridge:compileDebugShaders NO-SOURCE
+> Task :bridge:generateDebugAssets UP-TO-DATE
+> Task :bridge:packageDebugAssets UP-TO-DATE
+> Task :core:mergeDebugShaders UP-TO-DATE
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:packageDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets UP-TO-DATE
+> Task :app:compressDebugAssets UP-TO-DATE
+> Task :bridge:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :app:desugarDebugFileDependencies UP-TO-DATE
+> Task :app:dexBuilderDebug UP-TO-DATE
+> Task :app:mergeDebugGlobalSynthetics UP-TO-DATE
+> Task :app:processDebugJavaRes UP-TO-DATE
+> Task :bridge:processDebugJavaRes UP-TO-DATE
+> Task :core:processDebugJavaRes UP-TO-DATE
+> Task :app:mergeDebugJavaResource UP-TO-DATE
+> Task :app:checkDebugDuplicateClasses UP-TO-DATE
+> Task :app:mergeExtDexDebug UP-TO-DATE
+> Task :bridge:bundleLibRuntimeToDirDebug UP-TO-DATE
+> Task :core:bundleLibRuntimeToDirDebug UP-TO-DATE
+> Task :app:mergeLibDexDebug UP-TO-DATE
+> Task :app:mergeProjectDexDebug UP-TO-DATE
+> Task :app:mergeDebugJniLibFolders UP-TO-DATE
+> Task :bridge:mergeDebugJniLibFolders UP-TO-DATE
+> Task :bridge:mergeDebugNativeLibs NO-SOURCE
+> Task :bridge:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :core:mergeDebugJniLibFolders UP-TO-DATE
+> Task :core:mergeDebugNativeLibs NO-SOURCE
+> Task :core:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :app:mergeDebugNativeLibs NO-SOURCE
+> Task :app:stripDebugDebugSymbols NO-SOURCE
+> Task :app:validateSigningDebug UP-TO-DATE
+> Task :app:writeDebugAppMetadata UP-TO-DATE
+> Task :app:writeDebugSigningConfigVersions UP-TO-DATE
+> Task :app:packageDebug UP-TO-DATE
+> Task :app:createDebugApkListingFileRedirect UP-TO-DATE
+> Task :app:assembleDebug UP-TO-DATE
+
+BUILD SUCCESSFUL in 11s
+76 actionable tasks: 3 executed, 73 up-to-date
+[2026-12-03T03:22:43+08:00] FINAL_BUILD_EXIT=0
+[2026-12-03T03:22:43+08:00] COMMAND: PDFBox inspect App UI sample, expected 3 pages
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :benchmark:inspector:compileJava UP-TO-DATE
+> Task :benchmark:inspector:processResources NO-SOURCE
+> Task :benchmark:inspector:classes UP-TO-DATE
+
+> Task :benchmark:inspector:run
+{"file":"/mnt/agents/output/app/verifier/runs/app-ui-sample-3-pages.pdf","pages":3,"sizeBytes":516435,"xref":true,"trailer":true,"parser":"Apache PDFBox 2.0.31"}
+
+BUILD SUCCESSFUL in 7s
+2 actionable tasks: 1 executed, 1 up-to-date
+[2026-12-03T03:22:51+08:00] SAMPLE_PDFBOX_EXIT=0
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: f82ad83c77ecba14dbfeec073d40fe8a281d44cfc2654cc32291fd25fcc8ced4
+Signer #1 certificate SHA-1 digest: ee6b32f2d28b5003212edd919b7aa084227f4fd0
+Signer #1 certificate MD5 digest: fc0163d3e5bbf8f86afc13540f030a69
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: ab69e70ffd8f02de91fcaebfdf1724fad1be06e5fc54c8a28117c24f9c868310
+Signer #1 public key SHA-1 digest: f011d52eff833f6b6752f3973e35a0b67f47c275
+Signer #1 public key MD5 digest: 9b5bc12407f7d9063f1c7f32e1001650
+[2026-12-03T03:22:51+08:00] FINAL_APKSIGNER_EXIT=0
+package: name='dev.pdfblitzkrieg' versionCode='1' versionName='0.1.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'26'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='dev.pdfblitzkrieg.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-label:'PDF Blitzkrieg'
+application-label-af:'PDF Blitzkrieg'
+application-label-am:'PDF Blitzkrieg'
+application-label-ar:'PDF Blitzkrieg'
+[2026-12-03T03:22:51+08:00] FINAL_AAPT_EXIT=0
+PRODUCTION_PRINT_SCAN_EXIT=0 (no references)
+DELIVERY_COPY_MATCH_EXIT=0
+FINAL_APK_SHA256=ce671a0b0185b5288ef59a2cd5bf6e9c40a02bb74a5d7efbb3c5e1dc6ee0c36a
+FINAL_APK_SIZE=2131023
+USERSCRIPT_SHA256=f09b2668f36280e1a10cb721bebf6cc2c85c7ccb175dacba8e55d155d7eefd35
+-rw-r--r-- 1 root root   15565 Dec  3 03:22 /mnt/agents/output/Blitzkrieg-Extractor.user.js
+-rw-r--r-- 1 root root 2131023 Dec  3 03:22 /mnt/agents/output/PDF-Blitzkrieg-v0.1.0-调试版.apk
