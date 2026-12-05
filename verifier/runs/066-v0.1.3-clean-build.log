@@ -1,0 +1,14 @@
+ARTIFACT=v0.1.3-debug
+DATE_UTC=2026-08-16
+MODE=clean_debug_build_after_test_compile_fix
+COMMAND=gradle --no-daemon :app:clean :core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :core:assembleDebugAndroidTest
+CORE_TESTS=7_total_0_fail_1_skipped
+BRIDGE_TESTS=15_total_0_fail_0_skipped
+APP_UNIT_TESTS=NO-SOURCE_not_counted_as_pass
+ANDROID_BUILD=FAILED
+ENVIRONMENT_ERROR=jlink_executable_missing_in_/usr/lib/jvm/java-17-openjdk-amd64/bin/jlink
+APT_ATTEMPT=failed_internal_Debian_mirror_unreachable
+ADOPTIUM_DOWNLOAD=failed_SSL_redirect_to_GitHub
+FULL_JDK_SOURCE=https://download.java.net/java/GA/jdk17.0.2/dfd4a8d0985749f896bed50d7138ee7f/8/GPL/openjdk-17.0.2_linux-x64_bin.tar.gz
+FULL_JDK_CHECK=java_javac_jlink_present_version_17.0.2
+RESULT=FAIL_ENVIRONMENT_NOT_A_PASSING_BUILD

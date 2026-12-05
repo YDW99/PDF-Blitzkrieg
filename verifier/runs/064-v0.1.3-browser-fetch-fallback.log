@@ -1,0 +1,26 @@
+ARTIFACT=v0.1.3-debug
+DATE_UTC=2026-08-16
+MODE=desktop_Chromium_no_GM_with_loopback_fetch
+BUILD_DEPENDENCIES=npm_ci_and_npm_run_build
+TYPESCRIPТ_CHECK=PASS
+USERSCRIPT_TESTS=17_pass_0_fail
+COMMAND=bash -lc 'set -o pipefail; ... playwright-cli ...; command_exit=${PIPESTATUS[0]}; ...; exit "$command_exit"'
+TEST_HARNESS=offline_local_document_and_bound_127.0.0.1_fixture
+GM_xmlhttpRequest=undefined
+GM=undefined
+STORAGE=localStorage_empty_for_token_and_bridgePort
+UI_INITIAL=等待生成 PDF
+PREFLIGHT_REQUESTS=2
+HEALTH_REQUEST=200
+JOBS_REQUEST=200_job-1
+GENERATE_REQUEST=200_complete
+PDF_BYTES=822
+UI_FINAL=PDF 已生成 · 1 页
+localStorage_token=null
+service_stats={"preflight":2,"health":1,"jobs":1,"generate":1,"authorized":2}
+CONSOLE_ERRORS=none
+SIDEBAR_ERRORS=none
+NETWORK_FAILURES=none
+command_exit=0
+RESULT=PASS
+LIMITATION=Desktop_Chromium_only_not_real_XBrowser_Tampermonkey_or_Android_device

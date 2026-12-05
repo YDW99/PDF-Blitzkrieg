@@ -1,0 +1,10 @@
+ARTIFACT=v0.1.3-debug
+DATE_UTC=2026-08-16
+MODE=clean_debug_build_after_XBrowser_GM_compatibility_fix
+COMMAND=npm run check && npm test && gradle --no-daemon :app:clean :core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :core:assembleDebugAndroidTest
+TYPECHECK=PASS
+USERSCRIPT_TESTS=17_pass_0_fail
+ANDROID_BUILD=FAILED
+COMPILER_ERROR=bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeContractTest.kt:310:17_Conflicting declarations_val_headers_String_and_val_headers_Map
+FIX=rename_raw_request_headers_to_requestHeaders_and_parsed_response_headers_to_responseHeaders
+RESULT=FAIL_NOT_A_PASSING_BUILD
