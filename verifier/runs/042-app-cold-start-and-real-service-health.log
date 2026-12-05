@@ -1,0 +1,27 @@
+[2026-12-03T03:11:31+08:00] COMMAND: force-stop then cold start MainActivity with -W
+Starting: Intent { cmp=dev.pdfblitzkrieg/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: dev.pdfblitzkrieg/.MainActivity
+TotalTime: 3946
+WaitTime: 4030
+Complete
+[2026-12-03T03:11:36+08:00] COLD_START_EXIT=0
+[2026-12-03T03:11:39+08:00] SCREENSHOT_EXIT=0
+[2026-12-03T03:11:39+08:00] COMMAND: deep link blitzkrieg://generate starts real foreground bridge
+Starting: Intent { act=android.intent.action.VIEW dat=blitzkrieg://generate pkg=dev.pdfblitzkrieg }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: dev.pdfblitzkrieg/.MainActivity
+TotalTime: 0
+WaitTime: 126
+Complete
+[2026-12-03T03:11:40+08:00] DEEP_LINK_START_EXIT=0
+47500
+[2026-12-03T03:11:45+08:00] ADB_FORWARD_EXIT=0
+{"ok":true,"appVersion":"0.1.0","contractVersions":[1]}
+[2026-12-03T03:11:45+08:00] HEALTH_EXIT=0
+  * ServiceRecord{6f43088 u0 dev.pdfblitzkrieg/.BridgeForegroundService}
+    intent={cmp=dev.pdfblitzkrieg/.BridgeForegroundService}
+    isForeground=true foregroundId=47001 foregroundNoti=Notification(channel=local-bridge pri=0 contentView=null vibrate=null sound=null defaults=0x0 flags=0x62 color=0x00000000 actions=1 vis=PRIVATE)
