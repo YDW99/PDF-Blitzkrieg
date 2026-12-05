@@ -1,4 +1,4 @@
-import { findBridge, jsonRequest } from "./bridge";
+import { findBridge, jsonRequest, readValue, writeValue } from "./bridge";
 import { extractDocument, imageResource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
 import { preparePage } from "./readiness";
@@ -11,12 +11,12 @@ const IMAGE_BUDGET_MS = 90_000;
 const TOTAL_BUDGET_MS = 8 * 60_000;
 
 function token(): string {
-  let value = GM_getValue("token", "") as string;
+  let value = readValue("token", "") as string;
   if (!(value.length >= 32 && value.length <= 128 && /^[A-Za-z0-9_-]+$/.test(value))) {
     const bytes = new Uint8Array(32);
     crypto.getRandomValues(bytes);
     value = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    GM_setValue("token", value);
+    writeValue("token", value);
   }
   return value;
 }
@@ -41,8 +41,8 @@ function install(): void {
       const entered = prompt("粘贴 PDF Blitzkrieg App 中显示的令牌", "")?.trim();
       if (!entered) return;
       if (!/^[A-Za-z0-9_-]{32,128}$/.test(entered)) { alert("令牌格式无效"); return; }
-      GM_setValue("token", entered);
-      GM_setValue("bridgePort", 0);
+      writeValue("token", entered);
+      writeValue("bridgePort", 0);
       alert("令牌已保存");
     });
   }

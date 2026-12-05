@@ -1,17 +1,59 @@
 const PORTS = Array.from({ length: 11 }, (_, index) => 47500 + index);
 
-export type RawResponse = { status: number; responseText: string; response: unknown; error?: string };
+export type RawResponse = { status: number; responseText: string; response: unknown; responseHeaders?: string; error?: string };
 type RequestOptions = Record<string, unknown>;
 type RequestHandle = { abort?: () => void };
 type Requester = (options: RequestOptions) => void | RequestHandle;
+const memoryValues = new Map<string, unknown>();
+
+// XBrowser documents direct global calls. Do not require GM functions to be
+// enumerable properties of globalThis: some hosts install lexical bindings.
+export function readValue<T>(key: string, fallback: T): T {
+  if (typeof GM_getValue === "function") return GM_getValue(key, fallback);
+  return (memoryValues.has(key) ? memoryValues.get(key) : fallback) as T;
+}
+
+export function writeValue(key: string, value: unknown): void {
+  if (typeof GM_setValue === "function") { GM_setValue(key, value); return; }
+  // Never put the bridge token in page-visible localStorage. Memory-only
+  // fallback state is intentionally re-synchronised through the App deep link.
+  memoryValues.set(key, value);
+}
+
+function fetchRequester(options: RequestOptions): RequestHandle {
+  const controller = new AbortController();
+  const onload = options.onload as ((response: RawResponse & { responseHeaders?: string }) => void) | undefined;
+  const onerror = options.onerror as ((error: unknown) => void) | undefined;
+  const onabort = options.onabort as (() => void) | undefined;
+  void fetch(String(options.url), {
+    method: String(options.method || "GET"),
+    headers: options.headers as HeadersInit | undefined,
+    body: options.data as BodyInit | undefined,
+    credentials: "omit",
+    cache: "no-store",
+    signal: controller.signal,
+  }).then(async (response) => {
+    const responseHeaders = Array.from(response.headers.entries()).map(([key, value]) => `${key}: ${value}`).join("\r\n");
+    if (options.responseType === "arraybuffer") {
+      onload?.({ status: response.status, responseText: "", response: await response.arrayBuffer(), responseHeaders });
+    } else {
+      const responseText = await response.text();
+      onload?.({ status: response.status, responseText, response: responseText, responseHeaders });
+    }
+  }).catch((error: unknown) => {
+    if (controller.signal.aborted) onabort?.();
+    else onerror?.(error);
+  });
+  return { abort: () => controller.abort() };
+}
 
 function requester(): Requester {
-  const scope = globalThis as typeof globalThis & {
-    GM_xmlhttpRequest?: Requester;
-    GM?: { xmlHttpRequest?: Requester };
-  };
-  if (typeof scope.GM_xmlhttpRequest === "function") return scope.GM_xmlhttpRequest;
-  if (typeof scope.GM?.xmlHttpRequest === "function") return scope.GM.xmlHttpRequest.bind(scope.GM);
+  if (typeof GM_xmlhttpRequest === "function") return (options) => GM_xmlhttpRequest(options);
+  const modern = typeof GM !== "undefined" ? GM : undefined;
+  if (typeof modern?.xmlHttpRequest === "function") {
+    return (options) => modern.xmlHttpRequest!(options);
+  }
+  if (typeof fetch === "function") return fetchRequester;
   throw new Error("BRIDGE_API_UNAVAILABLE");
 }
 
@@ -76,12 +118,12 @@ async function healthy(port: number): Promise<boolean> {
 
 export async function findBridge(): Promise<number | null> {
   requester();
-  const cached = Number(GM_getValue("bridgePort", 0));
+  const cached = Number(readValue("bridgePort", 0));
   if (cached >= 47500 && cached <= 47510 && await healthy(cached)) return cached;
   const candidates = PORTS.filter((port) => port !== cached);
   // After a cache miss, probe together. A closed port must not delay every subsequent port.
   const results = await Promise.all(candidates.map(async (port) => await healthy(port) ? port : null));
   const found = results.find((port): port is number => port !== null) ?? null;
-  if (found !== null) GM_setValue("bridgePort", found);
+  if (found !== null) writeValue("bridgePort", found);
   return found;
 }

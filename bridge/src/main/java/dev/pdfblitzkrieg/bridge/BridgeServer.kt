@@ -62,6 +62,7 @@ class BridgeServer(
         fun handle(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
             return try {
                 when {
+                    session.method == NanoHTTPD.Method.OPTIONS && session.uri.startsWith("/v1/") -> preflight(session)
                     session.method == NanoHTTPD.Method.GET && session.uri == "/v1/health" -> json(200, JSONObject()
                         .put("ok", true)
                         .put("appVersion", appVersion)
@@ -124,9 +125,26 @@ class BridgeServer(
         private fun header(session: NanoHTTPD.IHTTPSession, name: String): String? =
             session.headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 
+        private fun preflight(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
+            val status = NanoHTTPD.Response.Status.lookup(204) ?: NanoHTTPD.Response.Status.INTERNAL_ERROR
+            return NanoHTTPD.newFixedLengthResponse(status, "text/plain", "").apply {
+                addHeader("Access-Control-Allow-Origin", "*")
+                addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                addHeader("Access-Control-Allow-Headers", "Content-Type, X-Blitzkrieg-Token")
+                addHeader("Access-Control-Max-Age", "600")
+                if (header(session, "Access-Control-Request-Private-Network")?.equals("true", ignoreCase = true) == true) {
+                    addHeader("Access-Control-Allow-Private-Network", "true")
+                }
+            }
+        }
+
         private fun json(code: Int, body: JSONObject): NanoHTTPD.Response {
             val status = NanoHTTPD.Response.Status.lookup(code) ?: NanoHTTPD.Response.Status.INTERNAL_ERROR
-            return NanoHTTPD.newFixedLengthResponse(status, "application/json; charset=utf-8", body.toString())
+            // fetch fallback is constrained by normal CORS and the same token;
+            // no credentials, LAN binding, URL refetch, or body logging are added.
+            return NanoHTTPD.newFixedLengthResponse(status, "application/json; charset=utf-8", body.toString()).apply {
+                addHeader("Access-Control-Allow-Origin", "*")
+            }
         }
 
         private fun error(code: Int, message: String): NanoHTTPD.Response =
