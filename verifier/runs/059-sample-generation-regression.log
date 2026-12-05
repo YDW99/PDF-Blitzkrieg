@@ -1,0 +1,8 @@
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.AppUiTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+dev.pdfblitzkrieg.AppUiTest:
+INSTRUMENTATION_STATUS: test=coldStartAndSampleGenerationAreUsable
+INSTRUMENTATION_STATUS_CODE: 1
