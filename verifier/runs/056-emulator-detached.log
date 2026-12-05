@@ -24,7 +24,7 @@ INFO         | initIcdPaths: ICD set to 'swiftshader', using Swiftshader ICD
 INFO         | Setting ICD filenames for the loader = /opt/android-sdk/emulator/lib64/vulkan/vk_swiftshader_icd.json
 INFO         | SharedLibrary::open for [/opt/android-sdk/emulator/qemu/linux-x86_64/lib64/vulkan/libvulkan.so]
 INFO         | SharedLibrary::open for [/opt/android-sdk/emulator/qemu/linux-x86_64/lib64/vulkan/libvulkan.so.1]
-INFO         | SharedLibrary::open for [/opt/android-sdk/emulator/lib64/vulkan/libvulkan.so]
+INFO         | SharedLibrary::open for [/opt/android-sdk/emulator/qemu/linux-x86_64/lib64/vulkan/libvulkan.so]
 INFO         | Added library: /opt/android-sdk/emulator/lib64/vulkan/libvulkan.so
 INFO         | Selecting Vulkan device: SwiftShader Device (Subzero), Version: 1.3.0
 INFO         | Using Vulkan externalMemoryMode: OpaqueFd for VkEmulation
@@ -130,6 +130,7 @@ INFO         |   androidboot.hardware.vulkan=ranchu
 INFO         |   androidboot.serialno=EMULATOR37X3X10X0
 INFO         |   androidboot.vbmeta.digest=e565d59c032d8f786b6463dbea3d0c8d823a00cdec3d0e5de905a3c535fef13b
 INFO         |   androidboot.vbmeta.hash_alg=sha256
+INFO         |   androidboot.vbmeta.size=4352
 INFO         |   qemu=1
 INFO         |   qemu.avd_name=pdf_blitz_api29
 INFO         |   qemu.camera_hq_edge_processing=0
