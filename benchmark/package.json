@@ -7,6 +7,6 @@
     "merge": "python3 merge_results.py"
   },
   "devDependencies": {
-    "puppeteer-core": "24.10.2"
+    "puppeteer-core": "26.0.0"
   }
 }
