@@ -31,8 +31,8 @@ Daemon will be stopped at the end of the build
 > Task :core:generateDebugAssets UP-TO-DATE
 > Task :core:mergeDebugAssets
 > Task :core:generateDebugUnitTestAssets UP-TO-DATE
-> Task :core:mergeDebugUnitTestAssets
 > Task :core:packageDebugAssets
+> Task :core:mergeDebugUnitTestAssets
 > Task :core:packageDebugUnitTestForUnitTest
 > Task :core:generateDebugUnitTestConfig
 > Task :bridge:checkKotlinGradlePluginConfigurationErrors
