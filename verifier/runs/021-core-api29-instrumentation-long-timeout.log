@@ -1,0 +1,6 @@
+[2026-12-03T02:06:56+08:00] COMMAND: install core test APK with 240 s timeout, then run instrumentation
+Performing Streamed Install
+Success
+[2026-12-03T02:07:18+08:00] INSTALL_EXIT: 0
+[2026-12-03T02:07:18+08:00] TEST_STARTED_IN_BACKGROUND PID=26879
+[2026-12-03T02:08:41+08:00] TEST_EXIT: 124 (40 s wrapper expired before JUnit emitted a result; not a test failure or pass)

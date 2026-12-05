@@ -1,0 +1,3 @@
+[2026-12-03T01:59:54+08:00] COMMAND: launch API29 in background; reuse booted AVD; poll in separate commands
+[2026-12-03T01:59:56+08:00] PRIOR RUN 018: guest logged Boot completed in 151268 ms, but the polling wrapper hit its deadline and no usable adb session was observed.
+PID=21954 STARTUP_EXIT=0

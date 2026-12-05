@@ -1,0 +1,83 @@
+[2026-12-03T02:08:41+08:00] COMMAND: nohup adb shell am instrument -w -r dev.pdfblitzkrieg.core.test/androidx.test.runner.AndroidJUnitRunner
+PID=28276 STARTUP_EXIT=0
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest:
+INSTRUMENTATION_STATUS: test=repeatedForcedGcAlwaysSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=repeatedForcedGcAlwaysSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=failedOutputSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Output failure must propagate
+	at org.junit.Assert.fail(Assert.java:89)
+	at dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest.failedOutputSettlesAndRegistryDrains(PdfForgeInstrumentedTest.kt:98)
+
+INSTRUMENTATION_STATUS: stream=
+Error in failedOutputSettlesAndRegistryDrains(dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest):
+java.lang.AssertionError: Output failure must propagate
+	at org.junit.Assert.fail(Assert.java:89)
+	at dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest.failedOutputSettlesAndRegistryDrains(PdfForgeInstrumentedTest.kt:98)
+
+INSTRUMENTATION_STATUS: test=failedOutputSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=externalCancellationSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=externalCancellationSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=fiftyPagesAreValidAndEveryPageRenders
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=fiftyPagesAreValidAndEveryPageRenders
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 131.414
+There was 1 failure:
+1) failedOutputSettlesAndRegistryDrains(dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest)
+java.lang.AssertionError: Output failure must propagate
+	at org.junit.Assert.fail(Assert.java:89)
+	at dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest.failedOutputSettlesAndRegistryDrains(PdfForgeInstrumentedTest.kt:98)
+
+FAILURES!!!
+Tests run: 4,  Failures: 1
+
+
+INSTRUMENTATION_CODE: -1
+[2026-12-03T02:12:42+08:00] RESULT_EXIT: 1 (JUnit: 4 tests, 1 failure; 50-page render, forced GC and cancellation passed; output-failure test stub fixed for rerun)
