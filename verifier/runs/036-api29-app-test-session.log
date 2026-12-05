@@ -1,0 +1,2 @@
+[2026-12-03T02:48:01+08:00] COMMAND: restart API29 for app E2E/UI and Android benchmark; build and Puppeteer have finished
+[2026-12-03T02:48:01+08:00] PID=57083 LAUNCHER_EXIT=0

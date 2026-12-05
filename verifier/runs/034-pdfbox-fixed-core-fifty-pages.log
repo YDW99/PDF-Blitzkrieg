@@ -1,0 +1,13 @@
+[2026-12-03T02:46:48+08:00] COMMAND: PDFBox inspect fixed-core 50-page PDF
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :benchmark:inspector:compileJava UP-TO-DATE
+> Task :benchmark:inspector:processResources NO-SOURCE
+> Task :benchmark:inspector:classes UP-TO-DATE
+
+> Task :benchmark:inspector:run
+{"file":"/mnt/agents/output/app/verifier/runs/fifty-pages-api29-fixed.pdf","pages":50,"sizeBytes":417476,"xref":true,"trailer":true,"parser":"Apache PDFBox 2.0.31"}
+
+BUILD SUCCESSFUL in 8s
+2 actionable tasks: 1 executed, 1 up-to-date
+[2026-12-03T02:46:56+08:00] EXIT_CODE: 0

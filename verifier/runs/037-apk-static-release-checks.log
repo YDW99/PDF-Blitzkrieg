@@ -1,0 +1,50 @@
+[2026-12-03T02:48:13+08:00] APK_SHA256=a05a2d02d6f53538ba60b1afe2b1c5b4a6bf905d94439138fba60433d01ac583 SIZE=2130865
+[2026-12-03T02:48:13+08:00] COMMAND: apksigner verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: f82ad83c77ecba14dbfeec073d40fe8a281d44cfc2654cc32291fd25fcc8ced4
+Signer #1 certificate SHA-1 digest: ee6b32f2d28b5003212edd919b7aa084227f4fd0
+Signer #1 certificate MD5 digest: fc0163d3e5bbf8f86afc13540f030a69
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: ab69e70ffd8f02de91fcaebfdf1724fad1be06e5fc54c8a28117c24f9c868310
+Signer #1 public key SHA-1 digest: f011d52eff833f6b6752f3973e35a0b67f47c275
+Signer #1 public key MD5 digest: 9b5bc12407f7d9063f1c7f32e1001650
+[2026-12-03T02:48:13+08:00] APKSIGNER_EXIT: 0
+[2026-12-03T02:48:13+08:00] COMMAND: aapt dump badging app/build/outputs/apk/debug/app-debug.apk
+package: name='dev.pdfblitzkrieg' versionCode='1' versionName='0.1.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'26'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='dev.pdfblitzkrieg.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-label:'PDF Blitzkrieg'
+application-label-af:'PDF Blitzkrieg'
+application-label-am:'PDF Blitzkrieg'
+application-label-ar:'PDF Blitzkrieg'
+[2026-12-03T02:48:13+08:00] AAPT_EXIT: 141
+[2026-12-03T02:48:13+08:00] COMMAND: forbidden PrintManager references in production core/bridge/app
+PRODUCTION_PRINT_API_SCAN_EXIT: 0 (no references)
+[2026-12-03T02:48:25+08:00] CORRECTION: previous AAPT_EXIT=141 was caused by head closing the pipe (SIGPIPE), not malformed APK; rerun without a truncating pipe
+package: name='dev.pdfblitzkrieg' versionCode='1' versionName='0.1.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'26'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='dev.pdfblitzkrieg.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-label:'PDF Blitzkrieg'
+application-label-af:'PDF Blitzkrieg'
+application-label-am:'PDF Blitzkrieg'
+application-label-ar:'PDF Blitzkrieg'
+[2026-12-03T02:48:25+08:00] AAPT_RERUN_EXIT: 0

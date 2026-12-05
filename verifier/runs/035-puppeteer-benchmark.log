@@ -1,0 +1,23 @@
+[2026-12-03T02:47:13+08:00] COMMAND: npm install --no-audit --no-fund
+
+added 80 packages in 28s
+[2026-12-03T02:47:41+08:00] NPM_INSTALL_EXIT: 0
+[2026-12-03T02:47:41+08:00] COMMAND: npm run puppeteer (1/10/50 pages, cold/warm, GC off/on)
+
+> puppeteer
+> node puppeteer/run.mjs
+
+puppeteer pages=1 cold gc=off: passed 261 ms
+puppeteer pages=1 cold gc=on: passed 261 ms
+puppeteer pages=1 warm gc=off: passed 219 ms
+puppeteer pages=1 warm gc=on: passed 232 ms
+puppeteer pages=10 cold gc=off: passed 353 ms
+puppeteer pages=10 cold gc=on: passed 229 ms
+puppeteer pages=10 warm gc=off: passed 222 ms
+puppeteer pages=10 warm gc=on: passed 212 ms
+puppeteer pages=50 cold gc=off: passed 334 ms
+puppeteer pages=50 cold gc=on: passed 431 ms
+puppeteer pages=50 warm gc=off: passed 287 ms
+puppeteer pages=50 warm gc=on: passed 272 ms
+Puppeteer benchmark records: /mnt/agents/output/app/benchmark/results/20261202T184741623Z-puppeteer
+[2026-12-03T02:47:52+08:00] PUPPETEER_EXIT: 0
