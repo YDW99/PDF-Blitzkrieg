@@ -1,0 +1,81 @@
+> Task :bridge:clean
+> Task :app:clean
+> Task :benchmark:inspector:clean UP-TO-DATE
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :bridge:generateDebugResValues
+> Task :core:clean
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:preBuild UP-TO-DATE
+> Task :core:preDebugBuild UP-TO-DATE
+> Task :core:generateDebugResValues
+> Task :bridge:generateDebugResources
+> Task :core:generateDebugResources
+> Task :core:javaPreCompileDebug
+> Task :core:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:writeDebugAarMetadata
+> Task :bridge:packageDebugResources
+> Task :bridge:parseDebugLocalResources
+> Task :bridge:generateDebugRFile
+> Task :core:checkDebugUnitTestAarMetadata
+> Task :bridge:javaPreCompileDebug
+> Task :bridge:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:javaPreCompileDebugUnitTest
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :bridge:writeDebugAarMetadata
+> Task :core:packageDebugResources
+> Task :core:parseDebugLocalResources
+> Task :core:generateDebugRFile
+> Task :app:checkDebugAarMetadata
+> Task :bridge:generateDebugUnitTestStubRFile
+> Task :app:generateDebugResValues
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:mergeDebugResources
+> Task :core:compileDebugLibraryResources
+> Task :core:generateDebugUnitTestResValues
+> Task :core:mapDebugUnitTestSourceSetPaths
+> Task :core:generateDebugUnitTestResources
+> Task :core:mergeDebugUnitTestResources
+> Task :core:extractDeepLinksDebug
+> Task :core:processDebugManifest
+> Task :core:processDebugUnitTestManifest
+> Task :core:processDebugUnitTestResources
+> Task :core:javaPreCompileDebugUnitTest
+> Task :core:mergeDebugShaders
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets
+> Task :core:mergeDebugUnitTestAssets
+> Task :core:packageDebugUnitTestForUnitTest
+> Task :core:generateDebugUnitTestConfig
+> Task :app:packageDebugResources
+> Task :app:parseDebugLocalResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :bridge:extractDeepLinksDebug
+> Task :bridge:processDebugManifest
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :bridge:compileDebugLibraryResources
+
+> Task :core:compileDebugKotlin
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfForge.kt:54:17 The value 'chunk' assigned to 'var inTransit: PreparedChunk? defined in dev.pdfblitzkrieg.core.PdfForge.generate' is never used
+
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibRuntimeToJarDebug
+> Task :core:bundleLibCompileToJarDebug
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugJavaRes
+> Task :core:processDebugUnitTestJavaRes
+> Task :app:processDebugResources
+> Task :core:testDebugUnitTest
+> Task :bridge:compileDebugKotlin

@@ -1,0 +1,81 @@
+PDF Blitzkrieg v0.1.4 artifact verification
+UTC timestamp: 2026-12-05T17:22:26Z
+Verification host: Linux build sandbox; no Android device attached
+
+== Clean build and tests ==
+
+BUILD SUCCESSFUL in 45s
+157 actionable tasks: 156 executed, 1 up-to-date
+core: suites=4 tests=8 failures=0 errors=0 skipped=1
+bridge: suites=2 tests=15 failures=0 errors=0 skipped=0
+app: suites=0 tests=0 failures=0 errors=0 skipped=0
+
+== Artifact identities ==
+2096097 /mnt/agents/output/PDF-Blitzkrieg-v0.1.4-调试版.apk
+  60032 /mnt/agents/output/Blitzkrieg-Extractor.user.js
+2156129 total
+0014e064f19ab872bd251387815e6f2b8cd9b05b94c391042f2e9c45b2e724d4  /mnt/agents/output/PDF-Blitzkrieg-v0.1.4-调试版.apk
+2f35e3d482759f7ca40065f8ef2d10ebaea2a310fe5b4b59a1d91c93694c5e18  /mnt/agents/output/Blitzkrieg-Extractor.user.js
+
+== APK signature ==
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: d0ff148f4f17813ff3701b79fa0016349c5a1f498f30d59512ccd8ec9faabc7f
+Signer #1 certificate SHA-1 digest: 43240beaebe9bce6c92c179df530f9f6b0f002e8
+Signer #1 certificate MD5 digest: e9a41b2147cdcd067870235e1bad4c0d
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: 9b275cd0beb6e20bf8d2257c18eda2e5e2afec36a8f2e33a6f5b27748a675dfc
+Signer #1 public key SHA-1 digest: 0966076683c0633f8184b35323cbff63330aaec7
+Signer #1 public key MD5 digest: b2b4c32f27748ef2a5d0cd1bf9a33af7
+
+== ZIP alignment ==
+ 2079736 kotlin/ranges/ranges.kotlin_builtins (OK - compressed)
+ 2081096 kotlin/reflect/reflect.kotlin_builtins (OK - compressed)
+Verification succesful
+ZIPALIGN_CHECK=PASS
+
+== Package information ==
+package: name='dev.pdfblitzkrieg' versionCode='5' versionName='0.1.4' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+targetSdkVersion:'35'
+application-label:'PDF Blitzkrieg'
+PACKAGE_IDENTITY_CHECK=PASS
+
+== Userscript byte identity ==
+2f35e3d482759f7ca40065f8ef2d10ebaea2a310fe5b4b59a1d91c93694c5e18  /mnt/agents/output/Blitzkrieg-Extractor.user.js
+2f35e3d482759f7ca40065f8ef2d10ebaea2a310fe5b4b59a1d91c93694c5e18  userscript/dist/Blitzkrieg-Extractor.user.js
+2f35e3d482759f7ca40065f8ef2d10ebaea2a310fe5b4b59a1d91c93694c5e18  app/src/main/res/raw/blitzkrieg_extractor_user.js
+2f35e3d482759f7ca40065f8ef2d10ebaea2a310fe5b4b59a1d91c93694c5e18  /tmp/pdf-blitzkrieg-v014-embedded-user.js
+DELIVERY_EQUALS_DIST=YES
+DELIVERY_EQUALS_RAW=YES
+EMBEDDED_USERSCRIPT_MATCH=YES
+// @version      0.1.4
+
+== Static security boundaries ==
+PRODUCTION_PRINT_API_SCAN=PASS
+LOOPBACK_BINDING_SCAN=PASS
+CONSTANT_TIME_TOKEN_SCAN=PASS
+
+== Browser visual evidence ==
+LOCAL_CHROMIUM_VISUAL_FIXTURE=PASS_3_CONTIGUOUS_SLICES
+LOCAL_CHROMIUM_WORKFLOW=PASS_VISUAL_ARTICLE_AND_WARNED_FALLBACK
+MOCK_BRIDGE_ONLY=YES
+
+== Device execution gate ==
+List of devices attached
+
+awk: cmd. line:1: NR>1 && NF>=2 && \=="device" {n++} END {print n+0}
+awk: cmd. line:1:                  ^ backslash not last character on line
+bash: line 81: [: : integer expression expected
+DEVICE_PRESENT_MANUAL_INSTRUMENTATION_REQUIRED
+REAL_SOHU_VALIDATION=NOT_RUN_LIMIT_PAGE
+REAL_TAMPERMONKEY_AND_ANDROID_BROWSER_VALIDATION=NOT_RUN
+XBROWSER_DEVICE_VALIDATION=NOT_RUN
+RESULT=PASS_FOR_STATIC_LOCAL_BROWSER_AND_ARTIFACT_CHECKS_ONLY
