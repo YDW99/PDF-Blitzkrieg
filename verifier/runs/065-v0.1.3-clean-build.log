@@ -1,10 +1,249 @@
-ARTIFACT=v0.1.3-debug
-DATE_UTC=2026-08-16
-MODE=clean_debug_build_after_XBrowser_GM_compatibility_fix
-COMMAND=npm run check && npm test && gradle --no-daemon :app:clean :core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :core:assembleDebugAndroidTest
-TYPECHECK=PASS
-USERSCRIPT_TESTS=17_pass_0_fail
-ANDROID_BUILD=FAILED
-COMPILER_ERROR=bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeContractTest.kt:310:17_Conflicting declarations_val_headers_String_and_val_headers_Map
-FIX=rename_raw_request_headers_to_requestHeaders_and_parsed_response_headers_to_responseHeaders
-RESULT=FAIL_NOT_A_PASSING_BUILD
+
+> blitzkrieg-extractor@0.1.3 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: fetch fallback discovers the bridge without any GM API
+ok 1 - fetch fallback discovers the bridge without any GM API
+  ---
+  duration_ms: 18.826139
+  ...
+# Subtest: fallback storage is memory-only rather than page localStorage
+ok 2 - fallback storage is memory-only rather than page localStorage
+  ---
+  duration_ms: 0.19444
+  ...
+# Subtest: legacy GM lexical binding works without a globalThis property
+ok 3 - legacy GM lexical binding works without a globalThis property
+  ---
+  duration_ms: 7.937249
+  ...
+# Subtest: fetch fallback returns binary image bodies and response headers
+ok 4 - fetch fallback returns binary image bodies and response headers
+  ---
+  duration_ms: 1.74112
+  ...
+# Subtest: legacy GM API accepts a healthy cached port
+ok 5 - legacy GM API accepts a healthy cached port
+  ---
+  duration_ms: 0.39087
+  ...
+# Subtest: modern GM API probes all candidates together and persists the lowest healthy port
+ok 6 - modern GM API probes all candidates together and persists the lowest healthy port
+  ---
+  duration_ms: 0.77406
+  ...
+# Subtest: all unavailable ports return null after exactly eleven probes
+ok 7 - all unavailable ports return null after exactly eleven probes
+  ---
+  duration_ms: 0.59095
+  ...
+# Subtest: a request host that ignores timeout is aborted by the local watchdog
+ok 8 - a request host that ignores timeout is aborted by the local watchdog
+  ---
+  duration_ms: 16.014139
+  ...
+# Subtest: fixture 1: article, heading and bold run
+ok 9 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 139.649852
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 10 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 62.833647
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 11 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 58.758356
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 12 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 52.746267
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 13 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 59.819347
+  ...
+# Subtest: bounded page preparation activates lazy content and restores scroll
+ok 14 - bounded page preparation activates lazy content and restores scroll
+  ---
+  duration_ms: 55.181807
+  ...
+# Subtest: extractor reads common lazy URLs and excludes hidden placeholders
+ok 15 - extractor reads common lazy URLs and excludes hidden placeholders
+  ---
+  duration_ms: 40.052238
+  ...
+# Subtest: preparation remains bounded when a page grows forever
+ok 16 - preparation remains bounded when a page grows forever
+  ---
+  duration_ms: 23.793189
+  ...
+# Subtest: page preparation honors cancellation and still restores scroll
+ok 17 - page preparation honors cancellation and still restores scroll
+  ---
+  duration_ms: 7.931499
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1638.810312
+
+> blitzkrieg-extractor@0.1.3 typecheck
+> tsc --noEmit
+
+
+> blitzkrieg-extractor@0.1.3 build
+> node scripts/build.mjs
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Checking the license for package Android SDK Build-Tools 34 in /tmp/android-sdk/licenses
+License for package Android SDK Build-Tools 34 accepted.
+Preparing "Install Android SDK Build-Tools 34 v.34.0.0".
+"Install Android SDK Build-Tools 34 v.34.0.0" ready.
+Installing Android SDK Build-Tools 34 in /tmp/android-sdk/build-tools/34.0.0
+"Install Android SDK Build-Tools 34 v.34.0.0" complete.
+"Install Android SDK Build-Tools 34 v.34.0.0" finished.
+> Task :app:clean UP-TO-DATE
+> Task :bridge:clean UP-TO-DATE
+> Task :core:clean UP-TO-DATE
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:preBuild UP-TO-DATE
+> Task :core:preDebugBuild UP-TO-DATE
+> Task :benchmark:inspector:clean UP-TO-DATE
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :core:generateDebugResValues
+> Task :bridge:generateDebugResValues
+> Task :bridge:generateDebugResources
+> Task :core:generateDebugResources
+> Task :core:javaPreCompileDebug
+> Task :core:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:packageDebugResources
+> Task :core:writeDebugAarMetadata
+> Task :core:packageDebugResources
+> Task :bridge:parseDebugLocalResources
+> Task :core:parseDebugLocalResources
+> Task :bridge:generateDebugRFile
+> Task :core:generateDebugRFile
+> Task :bridge:javaPreCompileDebug
+> Task :bridge:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:generateDebugUnitTestStubRFile
+> Task :bridge:javaPreCompileDebugUnitTest
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :bridge:writeDebugAarMetadata
+> Task :app:checkDebugAarMetadata
+> Task :app:generateDebugResValues
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :core:checkDebugUnitTestAarMetadata
+> Task :app:mergeDebugResources
+> Task :app:packageDebugResources
+> Task :app:parseDebugLocalResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :bridge:extractDeepLinksDebug
+> Task :bridge:processDebugManifest
+> Task :bridge:compileDebugLibraryResources
+> Task :app:javaPreCompileDebug
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :bridge:mergeDebugShaders
+> Task :bridge:compileDebugShaders NO-SOURCE
+> Task :bridge:generateDebugAssets UP-TO-DATE
+> Task :bridge:packageDebugAssets
+> Task :app:desugarDebugFileDependencies
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeExtDexDebug
+> Task :core:compileDebugLibraryResources
+> Task :core:generateDebugUnitTestResValues
+> Task :core:mapDebugUnitTestSourceSetPaths
+> Task :core:generateDebugUnitTestResources
+> Task :core:mergeDebugUnitTestResources
+> Task :core:extractDeepLinksDebug
+> Task :core:processDebugManifest
+> Task :core:processDebugUnitTestManifest
+> Task :core:processDebugUnitTestResources
+> Task :core:javaPreCompileDebugUnitTest
+> Task :core:mergeDebugShaders
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets
+> Task :core:mergeDebugUnitTestAssets
+> Task :core:packageDebugUnitTestForUnitTest
+> Task :core:generateDebugUnitTestConfig
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :app:processDebugResources
+> Task :app:mergeDebugAssets
+> Task :app:compressDebugAssets
+> Task :app:mergeDebugJniLibFolders
+> Task :bridge:mergeDebugJniLibFolders
+> Task :bridge:mergeDebugNativeLibs NO-SOURCE
+> Task :bridge:copyDebugJniLibsProjectOnly
+> Task :core:mergeDebugJniLibFolders
+> Task :core:mergeDebugNativeLibs NO-SOURCE
+> Task :core:copyDebugJniLibsProjectOnly
+> Task :app:mergeDebugNativeLibs NO-SOURCE
+> Task :app:stripDebugDebugSymbols NO-SOURCE
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:preDebugAndroidTestBuild SKIPPED
+> Task :core:compileDebugKotlin
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfForge.kt:54:17 The value 'chunk' assigned to 'var inTransit: PreparedChunk? defined in dev.pdfblitzkrieg.core.PdfForge.generate' is never used
+
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibRuntimeToJarDebug
+> Task :core:bundleLibCompileToJarDebug
+> Task :app:processDebugAndroidTestManifest
+> Task :bridge:compileDebugKotlin
+> Task :bridge:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:bundleLibRuntimeToJarDebug
+> Task :bridge:bundleLibCompileToJarDebug
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugJavaRes
+
+> Task :bridge:compileDebugUnitTestKotlin FAILED
+e: file:///mnt/agents/output/app/bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeContractTest.kt:109:17 Conflicting declarations: val headers: String, val headers: Map<String, String>
+e: file:///mnt/agents/output/app/bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeContractTest.kt:121:17 Conflicting declarations: val headers: String, val headers: Map<String, String>
+
+> Task :core:processDebugUnitTestJavaRes
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':bridge:compileDebugUnitTestKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 4m 7s
+86 actionable tasks: 82 executed, 4 up-to-date
