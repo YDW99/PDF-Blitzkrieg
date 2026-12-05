@@ -1,0 +1,69 @@
+[2026-12-03T04:40:09+08:00] COMMAND: npm test, typecheck, build after bridge discovery fix
+
+> blitzkrieg-extractor@0.1.1 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: missing GM request API is reported explicitly
+ok 1 - missing GM request API is reported explicitly
+  ---
+  duration_ms: 1.29576
+  ...
+# Subtest: legacy GM API accepts a healthy cached port
+ok 2 - legacy GM API accepts a healthy cached port
+  ---
+  duration_ms: 1.30386
+  ...
+# Subtest: modern GM API probes in order and persists the discovered port
+ok 3 - modern GM API probes in order and persists the discovered port
+  ---
+  duration_ms: 0.418031
+  ...
+# Subtest: all unavailable ports return null after exactly eleven probes
+ok 4 - all unavailable ports return null after exactly eleven probes
+  ---
+  duration_ms: 0.516569
+  ...
+# Subtest: fixture 1: article, heading and bold run
+ok 5 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 102.105964
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 6 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 97.111144
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 7 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 35.676118
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 8 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 65.975646
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 9 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 30.383389
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 907.728196
+
+> blitzkrieg-extractor@0.1.1 typecheck
+> tsc --noEmit
+
+
+> blitzkrieg-extractor@0.1.1 build
+> node scripts/build.mjs
+
+USERSCRIPT_BRIDGE_FIX_EXIT=0
