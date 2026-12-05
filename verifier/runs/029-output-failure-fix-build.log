@@ -1,0 +1,66 @@
+[2026-12-03T02:30:09+08:00] COMMAND: /opt/gradle/gradle-8.9/bin/gradle --no-daemon --max-workers=1 :core:assembleDebugAndroidTest
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:preBuild UP-TO-DATE
+> Task :core:preDebugBuild UP-TO-DATE
+> Task :core:generateDebugResValues UP-TO-DATE
+> Task :core:generateDebugResources UP-TO-DATE
+> Task :core:packageDebugResources UP-TO-DATE
+> Task :core:parseDebugLocalResources UP-TO-DATE
+> Task :core:generateDebugRFile UP-TO-DATE
+> Task :core:compileDebugKotlin
+> Task :core:javaPreCompileDebug UP-TO-DATE
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibCompileToJarDebug
+> Task :core:preDebugAndroidTestBuild UP-TO-DATE
+> Task :core:writeDebugAarMetadata UP-TO-DATE
+> Task :core:checkDebugAndroidTestAarMetadata UP-TO-DATE
+> Task :core:compileDebugLibraryResources UP-TO-DATE
+> Task :core:generateDebugAndroidTestResValues UP-TO-DATE
+> Task :core:mapDebugAndroidTestSourceSetPaths UP-TO-DATE
+> Task :core:generateDebugAndroidTestResources UP-TO-DATE
+> Task :core:mergeDebugAndroidTestResources UP-TO-DATE
+> Task :core:extractDeepLinksDebug UP-TO-DATE
+> Task :core:processDebugManifest UP-TO-DATE
+> Task :core:processDebugAndroidTestManifest UP-TO-DATE
+> Task :core:processDebugAndroidTestResources UP-TO-DATE
+> Task :core:compileDebugAndroidTestKotlin
+> Task :core:javaPreCompileDebugAndroidTest UP-TO-DATE
+> Task :core:compileDebugAndroidTestJavaWithJavac NO-SOURCE
+> Task :core:mergeDebugAndroidTestShaders UP-TO-DATE
+> Task :core:compileDebugAndroidTestShaders NO-SOURCE
+> Task :core:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :core:mergeDebugShaders UP-TO-DATE
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:packageDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAndroidTestAssets UP-TO-DATE
+> Task :core:compressDebugAndroidTestAssets UP-TO-DATE
+> Task :core:bundleLibRuntimeToJarDebug
+> Task :core:desugarDebugAndroidTestFileDependencies UP-TO-DATE
+> Task :core:dexBuilderDebugAndroidTest
+> Task :core:mergeDebugAndroidTestGlobalSynthetics UP-TO-DATE
+> Task :core:processDebugAndroidTestJavaRes UP-TO-DATE
+> Task :core:processDebugJavaRes UP-TO-DATE
+> Task :core:mergeDebugAndroidTestJavaResource UP-TO-DATE
+> Task :core:checkDebugAndroidTestDuplicateClasses UP-TO-DATE
+> Task :core:mergeExtDexDebugAndroidTest UP-TO-DATE
+> Task :core:bundleLibRuntimeToDirDebug
+> Task :core:mergeLibDexDebugAndroidTest
+> Task :core:mergeProjectDexDebugAndroidTest
+> Task :core:mergeDebugJniLibFolders UP-TO-DATE
+> Task :core:mergeDebugNativeLibs NO-SOURCE
+> Task :core:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :core:mergeDebugAndroidTestJniLibFolders UP-TO-DATE
+> Task :core:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :core:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :core:validateSigningDebugAndroidTest UP-TO-DATE
+> Task :core:writeDebugAndroidTestSigningConfigVersions UP-TO-DATE
+> Task :core:packageDebugAndroidTest
+> Task :core:createDebugAndroidTestApkListingFileRedirect UP-TO-DATE
+> Task :core:assembleDebugAndroidTest
+
+BUILD SUCCESSFUL in 1m 46s
+46 actionable tasks: 10 executed, 36 up-to-date
+[2026-12-03T02:31:55+08:00] EXIT_CODE: 0
