@@ -244,7 +244,7 @@ w: file:///mnt/agents/output/app/app/src/main/java/dev/pdfblitzkrieg/MainActivit
 > Task :app:mergeDebugJavaResource
 > Task :app:mergeProjectDexDebug
 > Task :app:packageDebug
-> Task :app:createDebugApkListingFileRedirect UP-TO-DATE
+> Task :app:createDebugApkListingFileRedirect
 > Task :app:assembleDebug
 > Task :app:processDebugAndroidTestResources
 > Task :core:compileDebugAndroidTestKotlin
