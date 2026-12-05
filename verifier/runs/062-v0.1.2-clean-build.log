@@ -118,6 +118,7 @@ ok 14 - page preparation honors cancellation and still restores scroll
 > Task :bridge:writeDebugAarMetadata
 > Task :core:parseDebugLocalResources
 > Task :core:javaPreCompileDebug
+> Task :app:generateDebugResValues
 > Task :core:generateDebugRFile
 > Task :app:mapDebugSourceSetPaths
 > Task :bridge:generateDebugUnitTestStubRFile
@@ -243,7 +244,7 @@ w: file:///mnt/agents/output/app/app/src/main/java/dev/pdfblitzkrieg/MainActivit
 > Task :app:mergeDebugJavaResource
 > Task :app:mergeProjectDexDebug
 > Task :app:packageDebug
-> Task :app:createDebugApkListingFileRedirect
+> Task :app:createDebugApkListingFileRedirect UP-TO-DATE
 > Task :app:assembleDebug
 > Task :app:processDebugAndroidTestResources
 > Task :core:compileDebugAndroidTestKotlin
