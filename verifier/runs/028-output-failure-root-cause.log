@@ -1,0 +1,7 @@
+[2026-12-03T02:30:00+00:00] ROOT_CAUSE_INVESTIGATION
+Observed: on Android 10 / API 29, both OutputStream.write(int) and write(byte[],int,int) threw IOException, but PdfDocument.writeTo returned normally; the pre-fix instrumented test reported 4 tests / 1 failure.
+AOSP Java source: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android10-release/graphics/java/android/graphics/pdf/PdfDocument.java
+AOSP native source: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android10-release/core/jni/android/graphics/CreateJavaOutputStreamAdaptor.cpp
+Finding: PdfDocument.writeTo delegates to nativeWriteTo. SkJavaOutputStream.write calls Java write(byte[],int,int), then ExceptionDescribe + ExceptionClear and returns false. The native PdfDocument.write path does not rethrow the captured Java IOException to the caller. This explains why changing only test-stream overloads could not fix propagation.
+Fix: CountingOutputStream now captures the first Throwable from either write overload and rethrows it to stop native output. PdfWriter calls throwIfFailed immediately after document.writeTo and before flush/returning success. The instrumented test now also asserts that at least one write was attempted.
+Result: code fix applied; device rerun pending. No pass is claimed in this record.
