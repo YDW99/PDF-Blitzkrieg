@@ -4,6 +4,8 @@ import type { ExtractionResult } from "./extractor";
 import { preparePage } from "./readiness";
 import { captureVisualDocument } from "./visual";
 
+const BUTTON_ID = "pdf-blitzkrieg-generate";
+const STYLE_ID = "pdf-blitzkrieg-style";
 const IMAGE_CONCURRENCY = 4;
 const PAGE_BUDGET_MS = 180_000;
 const IMAGE_BUDGET_MS = 90_000;
@@ -11,21 +13,45 @@ const TOTAL_BUDGET_MS = 8 * 60_000;
 
 type LayoutMode = "visual" | "article";
 
-declare global {
-  interface Window { PDFBlitzkrieg?: { run: () => Promise<void>; cancel: () => void } }
-}
-
 function layoutMode(): LayoutMode {
   return readValue<string>("layoutMode", "visual") === "article" ? "article" : "visual";
 }
 
-class Workflow {
-  private abort = new AbortController();
-  private running = false;
-  private button?: HTMLButtonElement;
+function token(): string {
+  let value = readValue("token", "") as string;
+  if (!(value.length >= 32 && value.length <= 128 && /^[A-Za-z0-9_-]+$/.test(value))) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    value = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    writeValue("token", value);
+  }
+  return value;
+}
 
-  constructor() {
-    this.installUi();
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function openBridgeApp(): void {
+  const uri = `pdfblitzkrieg://connect?token=${encodeURIComponent(token())}`;
+  const frame = document.createElement("iframe");
+  frame.style.display = "none";
+  frame.src = uri;
+  document.documentElement.append(frame);
+  setTimeout(() => frame.remove(), 4000);
+}
+
+function install(): void {
+  if (document.getElementById(BUTTON_ID)) return;
+  if (typeof GM_registerMenuCommand === "function") {
+    GM_registerMenuCommand("设置本地桥令牌", () => {
+      const entered = prompt("粘贴 PDF Blitzkrieg App 中显示的令牌", "")?.trim();
+      if (!entered) return;
+      if (!/^[A-Za-z0-9_-]{32,128}$/.test(entered)) { alert("令牌格式无效"); return; }
+      writeValue("token", entered);
+      writeValue("bridgePort", 0);
+      alert("令牌已保存");
+    });
     GM_registerMenuCommand("使用原版网页布局（默认）", () => {
       writeValue("layoutMode", "visual");
       alert("已选择原版网页布局：保留栏目、卡片、图片和相对位置");
@@ -34,180 +60,330 @@ class Workflow {
       writeValue("layoutMode", "article");
       alert("已选择正文重排：适合文章阅读，不保留网页原版布局");
     });
-    GM_registerMenuCommand("设置本地桥令牌", () => {
-      const token = prompt("粘贴 PDF Blitzkrieg App 中显示的访问令牌（仅保存于当前脚本）", readValue("token", ""));
-      if (token !== null) writeValue("token", token.trim());
-    });
-    GM_registerMenuCommand("重新连接本地桥", () => {
-      void this.run();
-    });
   }
-
-  private installUi(): void {
-    if (document.getElementById("pdf-blitzkrieg-generate")) return;
+  if (!document.getElementById(STYLE_ID)) {
     const style = document.createElement("style");
-    style.id = "pdf-blitzkrieg-style";
-    style.textContent = `#pdf-blitzkrieg-generate{position:fixed;right:18px;bottom:22px;z-index:2147483647;border:0;border-radius:24px;padding:12px 18px;background:#1769e0;color:#fff;font:600 14px/1.4 system-ui;box-shadow:0 4px 18px #0005;cursor:pointer;max-width:min(88vw,420px);white-space:normal}#pdf-blitzkrieg-generate:disabled{opacity:.72;cursor:wait}`;
-    const button = document.createElement("button");
-    button.id = "pdf-blitzkrieg-generate";
-    button.type = "button";
-    button.textContent = "生成 PDF";
-    button.addEventListener("click", () => this.running ? this.cancel() : void this.run());
-    const attach = () => {
-      if (!document.body || this.button?.isConnected) return;
-      document.head?.append(style);
-      document.body.append(button);
-      this.button = button;
+    style.id = STYLE_ID;
+    style.textContent = `#${BUTTON_ID}{position:fixed;right:18px;bottom:18px;z-index:2147483647;border:0;border-radius:12px;padding:13px 18px;background:#17243b;color:#fff;font:600 14px system-ui;box-shadow:0 8px 28px #0004;cursor:pointer;max-width:min(86vw,430px)}#${BUTTON_ID}:disabled{opacity:.8;cursor:wait}`;
+    document.documentElement.append(style);
+  }
+  const button = document.createElement("button");
+  button.id = BUTTON_ID;
+  button.type = "button";
+  button.textContent = "生成 PDF";
+  document.documentElement.append(button);
+  const workflow = new Workflow(button);
+  button.addEventListener("click", () => {
+    if (workflow.running) void workflow.cancel();
+    else void workflow.run();
+  });
+}
+
+type Job = Record<string, any>;
+
+export class Workflow {
+  running = false;
+  private cancelRequested = false;
+  private timeoutRequested = false;
+  private submissionInFlight = false;
+  private port: number | null = null;
+  private jobId: string | null = null;
+  private authToken = "";
+
+  constructor(private readonly button: HTMLButtonElement) {}
+
+  private status(text: string): void {
+    this.button.textContent = text;
+  }
+
+  private checkpoint(): void {
+    if (this.cancelRequested) throw new Error("CANCELLED");
+  }
+
+  private async connect(): Promise<void> {
+    this.authToken = token();
+    let port = await findBridge();
+    if (port !== null) {
+      const auth = await jsonRequest(port, "GET", "/v1/jobs", this.authToken).catch(() => null);
+      if (auth?.status === 200) { this.port = port; return; }
+      if (auth?.status === 401) {
+        this.authToken = token();
+        const retry = await jsonRequest(port, "GET", "/v1/jobs", this.authToken).catch(() => null);
+        if (retry?.status === 200) { this.port = port; return; }
+      }
+    }
+
+    // Opening the App is asynchronous. Keep probing briefly instead of failing immediately.
+    this.status("正在启动 PDF Blitzkrieg…");
+    try { openBridgeApp(); } catch { /* manual launch remains available */ }
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      this.checkpoint();
+      await sleep(900);
+      port = await findBridge();
+      if (port === null) continue;
+      const auth = await jsonRequest(port, "GET", "/v1/jobs", this.authToken).catch(() => null);
+      if (auth?.status === 200) { this.port = port; return; }
+      if (auth?.status === 401) continue;
+    }
+    throw new Error("NO_BRIDGE");
+  }
+
+  private async loadContract(): Promise<ExtractionResult> {
+    this.status("等待页面与图片就绪…");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pageTimedOut = false;
+    const shouldCancel = () => this.cancelRequested || pageTimedOut;
+    try {
+      return await Promise.race([
+        (async () => {
+          await preparePage(document, { shouldCancel });
+          this.checkpoint();
+          if (layoutMode() === "article") {
+            this.status("正在重排正文…");
+            const extracted = extractDocument(document);
+            if (extracted.contract.pages[0].blocks.length === 0) throw new Error("EMPTY_PAGE");
+            return extracted;
+          }
+          this.status("正在保留网页视觉布局…");
+          try {
+            const visual = await captureVisualDocument(document, {
+              shouldCancel,
+              onProgress: (completed, total, phase) => {
+                if (!this.running) return;
+                this.status(phase === "resources"
+                  ? `内联视觉资源 ${completed}/${total}…`
+                  : `渲染网页切片 ${completed}/${total}…`);
+              },
+            });
+            if (!visual.contract.pages.length) throw new Error("EMPTY_PAGE");
+            return visual;
+          } catch (error) {
+            const code = error instanceof Error ? error.message : "VISUAL_RENDER_FAILED";
+            if (code === "CANCELLED" || code === "PAGE_TIMEOUT") throw error;
+            console.warn("PDF Blitzkrieg visual capture failed; using article fallback", error);
+            this.status("视觉快照不可用，正在降级为正文重排…");
+            const fallback = extractDocument(document);
+            fallback.warnings.unshift(`原版网页布局生成失败（${code}），已降级为正文重排；PDF 不保留网页原版布局`);
+            if (fallback.contract.pages[0].blocks.length === 0) throw new Error("EMPTY_PAGE");
+            return fallback;
+          }
+        })(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            pageTimedOut = true;
+            reject(new Error("PAGE_TIMEOUT"));
+          }, PAGE_BUDGET_MS);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  private async loadImages(extracted: ExtractionResult): Promise<void> {
+    let cursor = 0;
+    let completed = 0;
+    const deadline = Date.now() + IMAGE_BUDGET_MS;
+    const worker = async () => {
+      while (cursor < extracted.images.length) {
+        this.checkpoint();
+        if (Date.now() >= deadline) throw new Error("IMAGE_TIMEOUT");
+        const index = cursor++;
+        const image = extracted.images[index];
+        this.status(`处理图片 ${Math.min(completed + 1, extracted.images.length)}/${extracted.images.length}…`);
+        try {
+          const resource = await imageResource(image);
+          this.checkpoint();
+          extracted.contract.resources[image.ref] = resource;
+        } catch (error) {
+          if (error instanceof Error && error.message === "CANCELLED") throw error;
+          extracted.warnings.push(`已跳过图片 ${image.ref}`);
+          for (const page of extracted.contract.pages) {
+            page.blocks = page.blocks.filter((block: Record<string, any>) => block.ref !== image.ref);
+          }
+        } finally {
+          completed++;
+        }
+      }
     };
-    attach();
-    new MutationObserver(attach).observe(document.documentElement, { childList: true, subtree: true });
+    await Promise.all(Array.from({ length: Math.min(IMAGE_CONCURRENCY, extracted.images.length) }, worker));
+    this.checkpoint();
   }
 
-  private status(text: string, busy = false): void {
-    if (this.button) {
-      this.button.textContent = text;
-      this.button.disabled = busy;
-    }
-    console.info(`[PDF Blitzkrieg] ${text}`);
+  private async recoverJob(port: number, submittedAt: number): Promise<Job | null> {
+    const response = await jsonRequest(port, "GET", "/v1/jobs", this.authToken, undefined, 8000);
+    if (response.status !== 200 || !Array.isArray(response.body.jobs)) return null;
+    const jobs = response.body.jobs.filter((job: Job) => Number(job.createdAt || 0) >= submittedAt - 2000);
+    jobs.sort((a: Job, b: Job) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    return jobs[0] || null;
   }
 
-  cancel(): void {
-    if (!this.running) return;
-    this.abort.abort();
-    this.status("正在取消并回滚未完成的 PDF…");
-    const token = readValue("token", "");
-    const port = readValue<number>("port", 47500);
-    if (token) {
-      void jsonRequest({ method: "POST", port, token, path: "/v1/jobs/active/cancel", timeout: 10_000 }).catch(() => undefined);
+  private async pollJob(id: string): Promise<Job> {
+    let failures = 0;
+    while (true) {
+      this.checkpoint();
+      try {
+        const response = await jsonRequest(this.port!, "GET", `/v1/jobs/${encodeURIComponent(id)}`, this.authToken, undefined, 8000);
+        if (response.status === 200) {
+          failures = 0;
+          const job = response.body;
+          if (job.state === "COMPLETE") return job;
+          if (job.state === "FAILED" || job.state === "CANCELLED") throw new Error(job.error || "GENERATION_FAILED");
+          this.status(job.totalPages > 0 ? `生成 PDF ${job.completedPages}/${job.totalPages} 页…` : "正在生成 PDF…");
+        } else if (response.status === 404) {
+          throw new Error("JOB_LOST");
+        } else if (++failures >= 3) {
+          throw new Error("BRIDGE_DISCONNECTED");
+        }
+      } catch (error) {
+        if (error instanceof Error && ["CANCELLED", "JOB_LOST", "BRIDGE_DISCONNECTED"].includes(error.message)) throw error;
+        if (error instanceof Error && !["NETWORK", "TIMEOUT"].includes(error.message)) throw error;
+        if (++failures >= 3) {
+          const replacement = await findBridge();
+          if (replacement !== null) { this.port = replacement; failures = 0; }
+          else throw new Error("BRIDGE_DISCONNECTED");
+        }
+      }
+      await sleep(700);
     }
+  }
+
+  private async generate(extracted: ExtractionResult): Promise<Job> {
+    this.status("正在提交生成任务…");
+    let job: Job | null = null;
+    const submittedAt = Date.now();
+    this.submissionInFlight = true;
+    try {
+      const response = await jsonRequest(this.port!, "POST", "/v1/generate", this.authToken, JSON.stringify(extracted.contract), 130_000);
+      if (response.status === 200 || response.status === 202) job = response.body;
+      else if (response.status === 409) throw new Error("BUSY");
+      else if (response.status === 413) throw new Error("TOO_LARGE");
+      else if (response.status === 401) throw new Error("TOKEN_MISMATCH");
+      else throw new Error(response.body.error || `HTTP_${response.status}`);
+    } catch (error) {
+      if (!(error instanceof Error) || !["NETWORK", "TIMEOUT"].includes(error.message)) throw error;
+      // The server may have accepted the POST before its response was lost. Attach to that
+      // task; never blindly POST the same document again.
+      await sleep(1000);
+      job = await this.recoverJob(this.port!, submittedAt).catch(() => null);
+      if (!job) throw new Error("RESULT_UNKNOWN");
+      if (job.state === "FAILED" || job.state === "CANCELLED") throw new Error(job.error || "GENERATION_FAILED");
+    } finally {
+      this.submissionInFlight = false;
+    }
+    if (!job) throw new Error("GENERATION_FAILED");
+    if (job.state === "COMPLETE") return job;
+    this.jobId = typeof job.id === "string" ? job.id : null;
+    if (!this.jobId) throw new Error("GENERATION_FAILED");
+    if (this.cancelRequested) await this.cancelRemote();
+    this.checkpoint();
+    return await this.pollJob(this.jobId);
+  }
+
+  private async perform(): Promise<void> {
+    await this.connect();
+    this.checkpoint();
+    const extracted = await this.loadContract();
+    await this.loadImages(extracted);
+    const result = await this.generate(extracted);
+    if (result.outputUri) this.download(result.outputUri);
+    const failedPages = Number(result.failedPages || 0);
+    const warningCount = Number(result.warnings?.length || 0) + extracted.warnings.length + failedPages;
+    this.button.style.background = warningCount ? "#a15c00" : "#18794e";
+    const layoutLabel = extracted.contract.meta.layout === "visual" ? "原版布局" : "正文重排";
+    this.status(warningCount
+      ? `${layoutLabel} PDF 已生成 · ${warningCount} 条警告`
+      : `${layoutLabel} PDF 已生成 · ${result.pages || 0} 页`);
+    if (extracted.warnings.length) console.warn("PDF Blitzkrieg", extracted.warnings);
+    if (result.warnings?.length) console.warn("PDF Blitzkrieg", result.warnings);
   }
 
   async run(): Promise<void> {
     if (this.running) return;
     this.running = true;
-    this.abort = new AbortController();
-    const started = Date.now();
-    const deadline = started + TOTAL_BUDGET_MS;
-    const checkpoint = () => {
-      if (this.abort.signal.aborted) throw new Error("CANCELLED");
-      if (Date.now() > deadline) throw new Error("PAGE_TIMEOUT");
-    };
+    this.cancelRequested = false;
+    this.timeoutRequested = false;
+    this.submissionInFlight = false;
+    this.jobId = null;
+    this.button.disabled = false;
+    this.button.style.background = "#17243b";
+    this.status("准备生成 · 点击取消");
+    const timer = setTimeout(() => {
+      this.timeoutRequested = true;
+      this.cancelRequested = true;
+      this.status("生成超时，正在取消并清理…");
+      void this.cancelRemote();
+    }, TOTAL_BUDGET_MS);
     try {
-      this.status("正在连接 PDF Blitzkrieg 本地桥…", true);
-      let token = readValue("token", "");
-      let port = readValue<number>("port", 47500);
-      let health = await findBridge(token, port, this.abort.signal).catch(() => null);
-      if (!health) {
-        // A blocked deep link is not a successful launch; the user can always open the App manually.
-        try { location.href = `pdfblitzkrieg://connect?return=${encodeURIComponent(location.href)}`; } catch { /* manual fallback below */ }
-        await new Promise((resolve) => setTimeout(resolve, 1800));
-        health = await findBridge(token, port, this.abort.signal).catch(() => null);
-      }
-      if (!health) {
-        this.status("未找到本地桥：请打开 App，或设置访问令牌后重试");
-        return;
-      }
-      port = health.port;
-      writeValue("port", port);
-      token = health.token;
-      writeValue("token", token);
-      if (!health.contractVersions.includes(1)) throw new Error("UNSUPPORTED_CONTRACT");
-
-      this.status("正在展开页面并等待图片…", true);
-      await preparePage(document, { signal: this.abort.signal, deadline: Math.min(deadline, Date.now() + PAGE_BUDGET_MS) });
-      checkpoint();
-      this.status(layoutMode() === "visual" ? "正在保留网页原版布局…" : "正在提取正文…", true);
-      let extracted: ExtractionResult;
-      if (layoutMode() === "visual") {
-        try {
-          extracted = await captureVisualDocument(document, {
-            shouldCancel: () => { checkpoint(); return false; },
-            onProgress: (completed, total, phase) => {
-              this.status(phase === "resources"
-                ? `正在内联视觉资源 ${completed}/${total}…`
-                : `正在渲染原版布局 ${completed}/${total} 页…`, true);
-            }
-          });
-        } catch (error) {
-          const code = error instanceof Error ? error.message : "VISUAL_RENDER_FAILED";
-          if (code === "CANCELLED" || code === "PAGE_TIMEOUT") throw error;
-          console.warn("PDF Blitzkrieg visual capture failed; using article fallback", error);
-          const fallback = extractDocument(document);
-          fallback.warnings.unshift(`原版网页布局生成失败（${code}），已降级为正文重排；PDF 不保留网页原版布局`);
-          extracted = fallback;
-        }
-      } else extracted = extractDocument(document);
-      const warnings = [...extracted.warnings];
-      const resources = extracted.contract.resources;
-      let imageIndex = 0;
-      const downloadImage = async (image: ExtractionResult["images"][number]) => {
-        checkpoint();
-        this.status(`正在读取图片 ${++imageIndex}/${extracted.images.length}…`, true);
-        try {
-          resources[image.ref] = await Promise.race([
-            imageResource(image),
-            new Promise<never>((_, reject) => setTimeout(() => reject(new Error("NETWORK_TIMEOUT")), IMAGE_BUDGET_MS)),
-          ]);
-        } catch (error) {
-          warnings.push(`${image.ref}: ${error instanceof Error ? error.message : "IMAGE_FAILED"}`);
-          for (const page of extracted.contract.pages) {
-            page.blocks = page.blocks.filter((block: Record<string, any>) => block.ref !== image.ref);
-          }
-        }
-      };
-      let cursor = 0;
-      await Promise.all(Array.from({ length: Math.min(IMAGE_CONCURRENCY, extracted.images.length) }, async () => {
-        while (cursor < extracted.images.length) await downloadImage(extracted.images[cursor++]);
-      }));
-      checkpoint();
-      if (!extracted.contract.pages.some((page) => page.blocks.length)) throw new Error("EMPTY_DOCUMENT");
-      this.status(`正在本机生成 ${extracted.contract.pages.length} 个源页面…`, true);
-      const response = await jsonRequest<any>({
-        method: "POST", port, token, path: "/v1/generate", body: extracted.contract,
-        timeout: Math.max(1000, deadline - Date.now()), signal: this.abort.signal,
-      });
-      let result = response;
-      if (response.state === "QUEUED" || response.state === "RUNNING") {
-        result = await this.waitForJob(response.id || response.jobId, port, token, deadline);
-      }
-      if (result.state !== "COMPLETE") throw new Error(result.error || result.message || "GENERATION_FAILED");
-      const warningCount = warnings.length + (result.warnings?.length || 0);
-      for (const warning of warnings) console.warn(`[PDF Blitzkrieg] ${warning}`);
-      const layoutLabel = extracted.contract.meta.layout === "visual" ? "原版布局" : "正文重排";
-      this.status(warningCount ? `${layoutLabel} PDF 已生成 · ${warningCount} 条警告` : `${layoutLabel} PDF 已生成 · ${result.pages || 0} 页`);
-      if (result.outputUri || result.uri) {
-        // Only the result URI is opened; the source URL and Contract are never sent to a web service.
-        window.open(result.outputUri || result.uri, "_blank", "noopener");
-      } else this.status(`${layoutLabel} PDF 已保存到 Downloads / PDF Blitzkrieg${warningCount ? ` · ${warningCount} 条警告` : ""}`);
+      // Do not abandon the performing promise: it may be inside POST. Keeping this run active
+      // prevents a second click from overlapping an older, not-yet-cancelled submission.
+      await this.perform();
     } catch (error) {
-      const code = error instanceof Error ? error.message : "UNKNOWN";
-      const labels: Record<string, string> = {
-        CANCELLED: "已取消，未保留未完成 PDF", PAGE_TIMEOUT: "页面处理超时，请重试", EMPTY_DOCUMENT: "未提取到内容，请先展开页面",
-        UNAUTHORIZED: "令牌不匹配：请从 App 复制新令牌", UNSUPPORTED_CONTRACT: "App 与脚本契约版本不兼容，请同时升级",
-        NETWORK_ERROR: "连接中断：请保持 App 在前台后重试", NETWORK_TIMEOUT: "本地桥响应超时，请重试",
-      };
-      this.status(labels[code] || `生成失败：${code}`);
-      console.error("[PDF Blitzkrieg]", error);
+      let code = error instanceof Error ? error.message : "GENERATION_FAILED";
+      if (this.timeoutRequested && code === "CANCELLED") code = "TIMEOUT";
+      await this.cancelRemote();
+      this.button.style.background = code === "CANCELLED" ? "#526072" : "#a42828";
+      this.status(this.friendlyError(code));
+      console.error("PDF Blitzkrieg", error);
     } finally {
+      clearTimeout(timer);
       this.running = false;
-      if (this.button) this.button.disabled = false;
+      this.submissionInFlight = false;
+      this.jobId = null;
+      this.button.disabled = false;
+      setTimeout(() => {
+        if (!this.running) {
+          this.button.textContent = "生成 PDF";
+          this.button.style.background = "#17243b";
+        }
+      }, 6000);
     }
   }
 
-  private async waitForJob(id: string, port: number, token: string, deadline: number): Promise<any> {
-    if (!id) throw new Error("MISSING_JOB_ID");
-    let delay = 500;
-    while (Date.now() < deadline) {
-      this.abort.signal.throwIfAborted();
-      const result = await jsonRequest<any>({ method: "GET", port, token, path: `/v1/jobs/${encodeURIComponent(id)}`, timeout: 15_000, signal: this.abort.signal });
-      if (result.state === "COMPLETE" || result.state === "FAILED" || result.state === "CANCELLED") return result;
-      this.status(`正在生成 PDF：${result.completedPages || result.preparedPages || 0}/${result.pages || "?"} 页…`, true);
-      await new Promise((resolve) => setTimeout(resolve, delay));
-      delay = Math.min(3000, Math.round(delay * 1.4));
+  async cancel(): Promise<void> {
+    if (!this.running) return;
+    this.cancelRequested = true;
+    this.button.disabled = true;
+    this.status("正在取消并清理…");
+    await this.cancelRemote();
+  }
+
+  private async cancelRemote(): Promise<void> {
+    if (!this.port || (!this.jobId && !this.submissionInFlight)) return;
+    const id = this.jobId || "active";
+    try { await jsonRequest(this.port, "POST", `/v1/jobs/${encodeURIComponent(id)}/cancel`, this.authToken, "{}", 5000); }
+    catch { /* App-side timeout is the final backstop */ }
+  }
+
+  private friendlyError(code: string): string {
+    switch (code) {
+      case "CANCELLED": return "已取消，未保留未完成 PDF";
+      case "TIMEOUT": return "生成超时，已取消并清理";
+      case "PAGE_TIMEOUT": return "页面展开或视觉快照超时，请减少内容后重试";
+      case "IMAGE_TIMEOUT": return "图片处理超时，请重试";
+      case "EMPTY_PAGE": return "未读取到可生成内容，请展开页面后重试";
+      case "NO_BRIDGE": return "仍未连接本地桥：请打开 App 并保持同机浏览器";
+      case "TOKEN_MISMATCH": return "桥令牌不匹配，请在 App 中重新连接";
+      case "BUSY": return "已有 PDF 正在生成，请等待或先取消";
+      case "TOO_LARGE": return "页面内容超过大小限制";
+      case "BRIDGE_DISCONNECTED": return "桥连接中断，请重新打开 App";
+      case "RESULT_UNKNOWN": return "提交结果未知，请在 App 检查任务，未自动重发";
+      case "BRIDGE_API_UNAVAILABLE": return "请启用油猴脚本及 GM 请求权限";
+      default: return `生成失败：${code.slice(0, 90)}`;
     }
-    throw new Error("NETWORK_TIMEOUT");
+  }
+
+  private download(uri: string): void {
+    const anchor = document.createElement("a");
+    anchor.href = uri;
+    anchor.download = "PDF-Blitzkrieg.pdf";
+    anchor.target = "_blank";
+    document.documentElement.append(anchor);
+    anchor.click();
+    anchor.remove();
   }
 }
 
-const workflow = new Workflow();
-window.PDFBlitzkrieg = { run: () => workflow.run(), cancel: () => workflow.cancel() };
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install, { once: true });
+else install();

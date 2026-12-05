@@ -75,3 +75,4 @@ test("article extraction explicitly identifies its non-visual layout", () => {
   assert.equal(result.contract.pages.length, 1);
   dom.window.close();
 });
+
