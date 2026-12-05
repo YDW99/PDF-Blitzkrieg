@@ -1,0 +1,5 @@
+[2026-12-03T02:32:49+08:00] COMMAND: restart API29 AVD after run 030 found no device; no build runs concurrently
+[2026-12-03T02:32:49+08:00] PID=46083 STARTUP_EXIT=0
+[2026-12-03T02:33:40+08:00] ACTUAL_RESULT: emulator process exited before adb; software emulation requires ANDROID_I_WANT_MY_TCG=yes; STARTUP_EXIT=0 only recorded launcher creation, not a usable device
+[2026-12-03T02:33:40+08:00] COMMAND: ANDROID_I_WANT_MY_TCG=yes emulator -avd pdf_blitz_api29 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel off -cores 2 -no-snapshot -no-metrics
+[2026-12-03T02:33:40+08:00] PID=46525 LAUNCHER_EXIT=0

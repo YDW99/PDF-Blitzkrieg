@@ -1,0 +1,91 @@
+[2026-12-03T02:32:05+08:00] DEVICE: 
+[2026-12-03T02:32:05+08:00] COMMAND: adb install -r -t core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk
+adb: no devices/emulators found
+[2026-12-03T02:32:05+08:00] INSTALL_EXIT: 1
+[2026-12-03T02:36:14+08:00] BOOT_COMPLETED=1 RELEASE=10
+[2026-12-03T02:36:19+08:00] COMMAND: adb install -r -t core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk
+[2026-12-03T02:40:19+08:00] INSTALL_EXIT: 124
+[2026-12-03T02:40:30+08:00] POST_TIMEOUT_CHECK: query package manager rather than treating timeout as absent
+package:/data/app/dev.pdfblitzkrieg.core.test-oMH2Js3Sx9gUKqQhb_WPng==/base.apk
+    versionCode=0 minSdk=26 targetSdk=26
+    firstInstallTime=2026-12-03 02:05:50
+    lastUpdateTime=2026-12-03 02:17:42
+root          1774     1   27776  13468 0                   0 S installd
+[2026-12-03T02:40:56+08:00] COMMAND: background timeout 900 adb install -r -t fixed core test APK; poll package lastUpdateTime separately
+[2026-12-03T02:40:56+08:00] BACKGROUND_INSTALL_PID=51176
+Performing Streamed Install
+Success
+[2026-12-03T02:42:42+08:00] BACKGROUND_INSTALL_EXIT=0; updated package lastUpdateTime=2026-12-03 02:41:36
+[2026-12-03T02:42:42+08:00] INSTRUMENTATION_STARTED_PID=52608
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest:
+INSTRUMENTATION_STATUS: test=repeatedForcedGcAlwaysSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=repeatedForcedGcAlwaysSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=failedOutputSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=failedOutputSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=externalCancellationSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=externalCancellationSettlesAndRegistryDrains
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=fiftyPagesAreValidAndEveryPageRenders
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=fiftyPagesAreValidAndEveryPageRenders
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 38.653
+
+OK (4 tests)
+
+
+INSTRUMENTATION_CODE: -1
+[2026-12-03T02:45:35+08:00] OBSERVED_RESULT: OK (4 tests), Time 38.653 s, INSTRUMENTATION_CODE=-1; background wrapper ended. Shell exit code was not captured by this launcher and is not invented.
+[2026-12-03T02:45:35+08:00] COMMAND: adb pull latest fixed-core fifty-pages.pdf
+/sdcard/Android/data/dev.pdfblitzkrieg.core.test/files/acceptance/fifty-pages.pdf: 1 file pulled, 0 skipped. 1.4 MB/s (417476 bytes in 0.280s)
+[2026-12-03T02:45:36+08:00] PULL_EXIT: 0
+[2026-12-03T02:45:36+08:00] COMMAND: adb emu kill before memory-intensive final test APK build
+OK: killing emulator, bye bye
+[2026-12-03T02:45:36+08:00] EMULATOR_STOP_EXIT: 0
