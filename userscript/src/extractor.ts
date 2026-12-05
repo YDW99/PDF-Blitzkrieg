@@ -1,231 +1,197 @@
-import { rawRequest } from "./bridge";
+export type Block =
+  | { type: "heading"; level: number; text: string }
+  | { type: "paragraph"; runs: Run[] }
+  | { type: "image"; ref: string; widthHint: number }
+  | { type: "table"; rows: string[][]; headerRow: boolean };
 
-export interface PendingImage { ref: string; url: string; widthHint: number }
+export interface Run {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  size?: number;
+  color?: string;
+}
+
+export interface PendingImage {
+  ref: string;
+  url: string;
+  widthHint: number;
+}
+
 export interface ExtractionResult {
   contract: {
     contract: "pdf-blitzkrieg/page-content";
     version: 1;
-    meta: { title: string; sourceUrl: string; createdAt: string };
-    pages: [{ blocks: Record<string, unknown>[] }];
+    meta: {
+      title: string;
+      sourceUrl: string;
+      createdAt: string;
+      layout?: "visual" | "article";
+    };
+    pages: { blocks: Record<string, unknown>[] }[];
     resources: Record<string, { mime: string; data: string }>;
   };
   images: PendingImage[];
   warnings: string[];
 }
 
-const ignored = "script,style,noscript,nav,form,aside,svg,canvas,iframe,footer,[role='navigation'],[role='contentinfo']";
-const negativeMarker = /comment|sidebar|footer|nav|menu|related|recommend|cookie|consent|paywall|subscribe/i;
-const blockSelector = "h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,table,img,div,section";
-const nestedTextBlocks = "p,li,blockquote,pre,h1,h2,h3,h4,h5,h6";
+const SKIP = "script,style,noscript,template,nav,footer,header,form,button,svg,canvas,iframe,object,embed";
+const TEXT = /^(P|DIV|LI|BLOCKQUOTE|PRE|H1|H2|H3|H4|H5|H6)$/;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-function hidden(element: Element): boolean {
-  if (element.closest("[hidden],[aria-hidden='true'],[inert]")) return true;
-  try {
-    const style = element.ownerDocument.defaultView?.getComputedStyle(element);
-    return style?.display === "none" || style?.visibility === "hidden" || style?.visibility === "collapse";
-  } catch { return false; }
+function clean(text: string): string {
+  return text.replace(/[\t\r\f ]+/g, " ").replace(/\n[\n ]+/g, "\n").trim();
 }
 
-function excluded(element: Element, root: Element): boolean {
-  if (hidden(element) || element.closest(ignored)) return true;
-  let current: Element | null = element;
-  while (current && current !== root) {
-    if (negativeMarker.test(`${current.id} ${String(current.className)}`)) return true;
-    current = current.parentElement;
-  }
-  return false;
+function colorOf(style: CSSStyleDeclaration): string | undefined {
+  const match = style.color.match(/rgba?\(\s*(\d+)[, ]\s*(\d+)[, ]\s*(\d+)/);
+  if (!match) return undefined;
+  return `#${match.slice(1, 4).map((v) => Number(v).toString(16).padStart(2, "0")).join("")}`;
 }
 
-export function selectArticle(document: Document): Element {
-  const candidates = Array.from(document.querySelectorAll("article,main,section,div,body"));
-  let best: Element = document.body;
-  let bestScore = -Infinity;
-  for (const element of candidates) {
-    if (excluded(element, document.body)) continue;
-    const text = (element.textContent || "").trim();
-    if (text.length < 80 && element.tagName !== "BODY") continue;
-    const paragraphs = Array.from(element.querySelectorAll("p")).filter((p) => !p.closest(ignored) && !hidden(p));
-    const paragraphLength = paragraphs.reduce((sum, p) => sum + (p.textContent || "").trim().length, 0);
-    const marker = `${element.id} ${String(element.className)}`;
-    let score = paragraphLength + Math.min(text.length, 20_000) * 0.15;
-    score += element.tagName === "ARTICLE" ? 500 : element.tagName === "MAIN" ? 250 : 0;
-    score += Math.min(element.querySelectorAll("h1,h2,h3").length, 12) * 12;
-    if (negativeMarker.test(marker)) score -= 1_000;
-    if (/article|content|entry|post|story|main/i.test(marker)) score += 180;
-    // Prefer the specific article over an ancestor containing unrelated navigation and lists.
-    if (element.querySelectorAll("article,main").length > 0) score -= 120;
-    if (score > bestScore) { best = element; bestScore = score; }
-  }
-  return best;
-}
-
-function runsFor(element: Element, directOnly = false): Record<string, unknown>[] {
-  const document = element.ownerDocument;
-  const walker = document.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */);
-  const runs: Record<string, unknown>[] = [];
-  let current = walker.nextNode();
-  while (current) {
-    const text = current.textContent || "";
-    const parent = current.parentElement;
-    const nearestTextBlock = parent?.closest(nestedTextBlocks);
-    const nestedGeneric = parent?.closest("div,section");
-    const ownedByDirectContainer = nearestTextBlock === element || (nearestTextBlock === null && nestedGeneric === element);
-    if (text && parent && !parent.closest(ignored) && !hidden(parent) && (!directOnly || ownedByDirectContainer)) {
-      runs.push({ text, bold: Boolean(parent.closest("strong,b")), size: 16, color: "#111111" });
+function textRuns(element: Element, inherited: Partial<Run> = {}): Run[] {
+  const runs: Run[] = [];
+  const view = element.ownerDocument.defaultView;
+  const walk = (node: Node, styleRun: Partial<Run>) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = clean(node.textContent || "");
+      if (text) runs.push({ text, ...styleRun });
+      return;
     }
-    current = walker.nextNode();
-  }
+    if (!(node instanceof Element) || node.matches(SKIP)) return;
+    const style = view?.getComputedStyle(node);
+    if (style?.display === "none" || style?.visibility === "hidden") return;
+    const weight = Number.parseInt(style?.fontWeight || "400", 10);
+    const size = Number.parseFloat(style?.fontSize || "");
+    const next: Partial<Run> = {
+      ...styleRun,
+      bold: node.matches("strong,b") || weight >= 600 || styleRun.bold,
+      italic: node.matches("em,i") || style?.fontStyle === "italic" || styleRun.italic,
+      size: Number.isFinite(size) ? Math.max(6, Math.min(96, Math.round(size * 0.75 * 2) / 2)) : styleRun.size,
+      color: style ? colorOf(style) : styleRun.color,
+    };
+    for (const child of Array.from(node.childNodes)) walk(child, next);
+  };
+  for (const child of Array.from(element.childNodes)) walk(child, inherited);
   return runs;
 }
 
-function paragraph(element: Element, directOnly = false): Record<string, unknown> | null {
-  const runs = runsFor(element, directOnly);
-  return runs.reduce((sum, run) => sum + String(run.text).trim().length, 0) > 0
-    ? { type: "paragraph", runs }
-    : null;
-}
-
-function bestSrcset(value: string | null): string {
-  if (!value) return "";
-  let best = "";
-  let bestDensity = -1;
-  for (const item of value.split(",")) {
-    const parts = item.trim().split(/\s+/);
-    if (!parts[0]) continue;
-    const density = Number.parseFloat(parts[1] || "1x") || 1;
-    if (density > bestDensity) { best = parts[0]; bestDensity = density; }
-  }
-  return best;
-}
-
-function placeholder(source: string): boolean {
-  return !source || source === "about:blank" || /^data:image\/gif;base64,R0lGODlhAQAB/i.test(source);
-}
-
 export function imageSource(image: HTMLImageElement): string {
-  const candidates = [
-    image.getAttribute("data-original"),
-    image.getAttribute("data-lazy-src"),
-    image.getAttribute("data-src"),
-    image.getAttribute("data-url"),
-    image.getAttribute("data-fullsrc"),
-    image.getAttribute("data-large_image"),
-    image.getAttribute("data-actualsrc"),
-    image.currentSrc,
-    bestSrcset(image.getAttribute("srcset")),
-    bestSrcset(image.getAttribute("data-srcset")),
-    image.getAttribute("src"),
-  ];
-  return candidates.find((candidate): candidate is string => Boolean(candidate && !placeholder(candidate))) || "";
+  const candidates = [image.currentSrc, image.src, image.dataset.src, image.dataset.original,
+    image.getAttribute("data-original-src"), image.getAttribute("data-lazy-src")];
+  const srcset = image.getAttribute("srcset");
+  if (srcset) candidates.push(...srcset.split(",").map((item) => item.trim().split(/\s+/)[0]));
+  return candidates.find((item) => item && /^https?:|^data:image\//.test(item)) || "";
 }
 
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  }
-  return btoa(binary);
+function bestRoot(document: Document): Element {
+  const candidates = Array.from(document.querySelectorAll("article,main,[role=main],.article,.content,.post,.entry-content,#content"))
+    .filter((item) => !item.closest(SKIP));
+  const root = candidates.sort((a, b) => clean(b.textContent || "").length - clean(a.textContent || "").length)[0] || document.body;
+  return root;
 }
 
-function mimeOf(bytes: Uint8Array, declared: string): string {
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
-  if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
-  return declared.split(";", 1)[0].toLowerCase();
+export function selectArticle(document: Document): { title: string; root: Element } {
+  const heading = bestRoot(document).querySelector("h1")?.textContent;
+  const title = clean(document.querySelector("meta[property='og:title']")?.getAttribute("content") || heading || document.title || "Untitled");
+  return { title, root: bestRoot(document) };
 }
 
-function validateImage(bytes: Uint8Array, declared: string): { mime: string; data: string } {
-  if (bytes.length === 0) throw new Error("EMPTY_IMAGE");
-  if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
-  const mime = mimeOf(bytes, declared);
-  if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
-  return { mime, data: base64(bytes) };
-}
-
-export async function imageResource(image: PendingImage): Promise<{ mime: string; data: string }> {
-  if (image.url.startsWith("data:")) {
-    const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(image.url);
-    if (!match) throw new Error("INVALID_IMAGE");
-    let bytes: Uint8Array;
-    if (match[2]) {
-      const binary = atob(match[3]);
-      bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    } else bytes = new TextEncoder().encode(decodeURIComponent(match[3]));
-    return validateImage(bytes, match[1] || "");
-  }
-  if (!/^https?:\/\//i.test(image.url)) throw new Error("UNSUPPORTED_IMAGE_URL");
-  const response = await rawRequest({ method: "GET", url: image.url, responseType: "arraybuffer", timeout: 20_000 });
-  if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
-  let bytes: Uint8Array;
-  if (response.response instanceof ArrayBuffer) bytes = new Uint8Array(response.response);
-  else if (response.response instanceof Blob) bytes = new Uint8Array(await response.response.arrayBuffer());
-  else {
-    const text = response.responseText || "";
-    bytes = Uint8Array.from(text, (character) => character.charCodeAt(0) & 0xff);
-  }
-  const headers = String((response as RawResponseWithHeaders).responseHeaders || "");
-  const declared = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() || "";
-  return validateImage(bytes, declared);
-}
-
-interface RawResponseWithHeaders { responseHeaders?: string }
-
-export function extractDocument(document: Document, sourceUrl = document.location?.href || ""): ExtractionResult {
-  const root = selectArticle(document);
-  const blocks: Record<string, unknown>[] = [];
+function collect(root: Element): { blocks: Block[]; images: PendingImage[] } {
+  const blocks: Block[] = [];
   const images: PendingImage[] = [];
-  const warnings: string[] = [];
-  const refsByUrl = new Map<string, string>();
-  const nodes = [root, ...Array.from(root.querySelectorAll(blockSelector))];
-  for (const element of nodes) {
-    if (excluded(element, root)) continue;
-    if (element !== root && element.closest("table") && element.tagName !== "TABLE") continue;
-    const ancestor = element.parentElement?.closest(nestedTextBlocks);
-    if (ancestor && root.contains(ancestor) && ["P", "LI", "BLOCKQUOTE", "PRE"].includes(element.tagName)) continue;
+  const visited = new Set<Element>();
+  const walk = (element: Element) => {
+    if (visited.has(element) || element.matches(SKIP)) return;
+    if (element.matches("[hidden],[aria-hidden=true]")) return;
+    visited.add(element);
     if (/^H[1-6]$/.test(element.tagName)) {
-      const text = (element.textContent || "").trim();
+      const text = clean(element.textContent || "");
       if (text) blocks.push({ type: "heading", level: Number(element.tagName[1]), text });
-    } else if (["P", "LI", "BLOCKQUOTE", "PRE"].includes(element.tagName)) {
-      const block = paragraph(element);
-      if (block) blocks.push(block);
-    } else if (element.tagName === "DIV" || element.tagName === "SECTION") {
-      const block = paragraph(element, true);
-      if (block) blocks.push(block);
-    } else if (element.tagName === "TABLE") {
-      const rows = Array.from(element.querySelectorAll("tr")).filter((row) => row.closest("table") === element).map((row) =>
-        Array.from(row.querySelectorAll("th,td")).filter((cell) => cell.closest("tr") === row).map((cell) => (cell.textContent || "").trim()),
-      ).filter((row) => row.length > 0);
-      const width = rows[0]?.length || 0;
-      const rectangular = rows.filter((row) => row.length === width);
-      if (width > 0 && width <= 24 && rectangular.length > 0) {
-        blocks.push({ type: "table", rows: rectangular, headerRow: element.querySelector("th") !== null });
-      }
-    } else if (element.tagName === "IMG") {
-      const image = element as HTMLImageElement;
-      const source = imageSource(image);
-      if (!source) { warnings.push("已跳过无有效地址的占位图片"); continue; }
-      let url = source;
-      try { url = new URL(source, sourceUrl || document.baseURI).href; } catch { warnings.push("已跳过地址无效的图片"); continue; }
-      const widthHint = Math.min(Math.max(image.naturalWidth || image.width || 800, 16), 8192);
-      let ref = refsByUrl.get(url);
-      if (!ref) {
-        ref = `img://${images.length}`;
-        refsByUrl.set(url, ref);
-        images.push({ ref, url, widthHint });
-      }
-      blocks.push({ type: "image", ref, widthHint });
+      return;
     }
-  }
-  const title = root.querySelector("h1")?.textContent?.trim() || document.title.trim() || "Untitled";
+    if (element.tagName === "IMG") {
+      const image = element as HTMLImageElement;
+      const url = imageSource(image);
+      if (url) {
+        const ref = `img://${images.length}`;
+        const widthHint = Math.max(1, Math.round(image.naturalWidth || image.getBoundingClientRect().width || 800));
+        images.push({ ref, url, widthHint });
+        blocks.push({ type: "image", ref, widthHint });
+      }
+      return;
+    }
+    if (element.tagName === "TABLE") {
+      const rows = Array.from(element.querySelectorAll("tr")).map((row) =>
+        Array.from(row.querySelectorAll(":scope > th,:scope > td")).map((cell) => clean(cell.textContent || "")))
+        .filter((row) => row.length > 0);
+      const columns = rows.length ? Math.max(...rows.map((row) => row.length)) : 0;
+      if (rows.length && columns <= 24) {
+        const rectangular = rows.map((row) => [...row, ...Array(columns - row.length).fill("")]);
+        blocks.push({ type: "table", rows: rectangular, headerRow: Boolean(element.querySelector("th")) });
+      }
+      return;
+    }
+    if (TEXT.test(element.tagName) && !element.querySelector("p,li,blockquote,pre,h1,h2,h3,h4,h5,h6,table,img")) {
+      const runs = textRuns(element);
+      if (runs.length) blocks.push({ type: "paragraph", runs });
+      return;
+    }
+    for (const child of Array.from(element.children)) walk(child);
+  };
+  walk(root);
+  return { blocks, images };
+}
+
+export function extractDocument(document: Document): ExtractionResult {
+  const { title, root } = selectArticle(document);
+  const { blocks, images } = collect(root);
+  const sourceUrl = document.location?.href || "";
+  const textLength = blocks.reduce((sum, block) => sum + ("text" in block ? block.text.length : 0), 0);
+  const warnings: string[] = [];
+  if (!blocks.length || textLength < 40) warnings.push("正文内容很少，可能需要展开页面或检查提取范围");
   return {
     contract: {
       contract: "pdf-blitzkrieg/page-content",
       version: 1,
-      meta: { title: title.slice(0, 300), sourceUrl, createdAt: new Date().toISOString() },
-      pages: [{ blocks }],
+      meta: { title: title.slice(0, 300), sourceUrl, createdAt: new Date().toISOString(), layout: "article" },
+      pages: [{ blocks: blocks as unknown as Record<string, unknown>[] }],
       resources: {},
     },
     images,
     warnings,
   };
+}
+
+export async function imageResource(image: PendingImage): Promise<{ mime: string; data: string }> {
+  if (image.url.startsWith("data:image/")) {
+    const comma = image.url.indexOf(",");
+    const header = image.url.slice(0, comma);
+    if (!header.endsWith(";base64")) throw new Error("UNSUPPORTED_DATA_URL");
+    return { mime: header.slice(5, -7), data: image.url.slice(comma + 1) };
+  }
+  const response = await request({ url: image.url, responseType: "arraybuffer", timeout: 90_000 });
+  if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
+  const bytes = new Uint8Array(response.response as ArrayBuffer);
+  if (bytes.byteLength > MAX_IMAGE_BYTES) throw new Error("IMAGE_TOO_LARGE");
+  const mime = sniff(bytes) || String(response.responseHeaders || "").match(/content-type:\s*(image\/[\w.+-]+)/i)?.[1] || "";
+  if (!/^image\/(png|jpeg|webp)$/.test(mime)) throw new Error("UNSUPPORTED_IMAGE");
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 32768) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+  }
+  return { mime, data: btoa(binary) };
+}
+
+function sniff(bytes: Uint8Array): string {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50) return "image/png";
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
+  return "";
+}
+
+function request(options: Tampermonkey.Request): Promise<Tampermonkey.Response<unknown>> {
+  return new Promise((resolve, reject) => {
+    GM_xmlhttpRequest({ ...options, onload: resolve, onerror: () => reject(new Error("NETWORK_ERROR")), ontimeout: () => reject(new Error("NETWORK_TIMEOUT")) });
+  });
 }
