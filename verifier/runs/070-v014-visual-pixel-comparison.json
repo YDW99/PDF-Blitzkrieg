@@ -1,0 +1,25 @@
+{
+  "sourceSize": [
+    390,
+    1530
+  ],
+  "sliceSizes": [
+    [
+      390,
+      488
+    ],
+    [
+      390,
+      450
+    ],
+    [
+      390,
+      592
+    ]
+  ],
+  "continuousHeight": 1530,
+  "rmse": 4.918676223239548,
+  "mae": 1.5047092341209989,
+  "exactPixelRatio": 0.22530752471928941,
+  "interpretation": "Local fixture raster/JPEG comparison only; not real Sohu or X Browser validation."
+}

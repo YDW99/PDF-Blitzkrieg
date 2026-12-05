@@ -1,0 +1,27 @@
+{
+  "status": "passed",
+  "browser": "Chromium via playwright-cli",
+  "userscriptVersion": "0.1.4",
+  "bridge": "mocked HTTP responses; not an Android device test",
+  "menus": [
+    "设置本地桥令牌",
+    "使用原版网页布局（默认）",
+    "使用正文重排（文章模式）"
+  ],
+  "visual": {
+    "sourcePages": 3,
+    "status": "原版布局 PDF 已生成 · 3 页"
+  },
+  "article": {
+    "sourcePages": 1,
+    "status": "正文重排 PDF 已生成 · 1 页"
+  },
+  "fallback": {
+    "sourcePages": 1,
+    "status": "正文重排 PDF 已生成 · 1 条警告"
+  },
+  "pageErrors": [],
+  "consoleErrors": [],
+  "realSohu": "not_run",
+  "realXBrowser": "not_run"
+}
