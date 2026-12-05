@@ -1,0 +1,44 @@
+
+> blitzkrieg-extractor@0.1.0 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: fixture 1: article, heading and bold run
+ok 1 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 82.229045
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 2 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 39.176638
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 3 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 35.264348
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 4 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 34.319118
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 5 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 35.921747
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 735.094445
+
+timestamp=2026-12-02T17:29:21Z
+command=npm run typecheck && npm test && npm run build
+exit_code=0
+fixtures_passed=5

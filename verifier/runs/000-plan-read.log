@@ -1,0 +1,6 @@
+timestamp=2026-12-02T17:02:02Z
+command=wc -l -c /mnt/agents/upload/PDF_Blitzkrieg_开发计划.md
+exit_code=0
+lines=419
+bytes=24341
+result=完整读取第 1–419 行，无剩余内容。

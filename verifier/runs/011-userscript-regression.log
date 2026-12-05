@@ -1,0 +1,56 @@
+
+[2026-12-03T01:42:01+08:00] COMMAND: npm run typecheck
+
+> blitzkrieg-extractor@0.1.0 typecheck
+> tsc --noEmit
+
+[2026-12-03T01:42:03+08:00] EXIT: 0
+
+[2026-12-03T01:42:03+08:00] COMMAND: npm test
+
+> blitzkrieg-extractor@0.1.0 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: fixture 1: article, heading and bold run
+ok 1 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 96.135304
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 2 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 64.726956
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 3 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 50.484127
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 4 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 49.789167
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 5 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 46.456377
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 876.592807
+[2026-12-03T01:42:05+08:00] EXIT: 0
+
+[2026-12-03T01:42:05+08:00] COMMAND: npm run build
+
+> blitzkrieg-extractor@0.1.0 build
+> node scripts/build.mjs
+
+[2026-12-03T01:42:05+08:00] EXIT: 0

@@ -1,0 +1,2 @@
+
+[2026-12-03T01:42:00+08:00] LOGGING ERROR: run 010 changed directory before tee; relative verifier path was invalid. Commands exited 0 but complete output was not captured; rerunning with absolute log path.
