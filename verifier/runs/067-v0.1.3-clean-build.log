@@ -1,14 +1,318 @@
-ARTIFACT=v0.1.3-debug
-DATE_UTC=2026-08-16
-MODE=clean_debug_build_with_full_OpenJDK_17.0.2_and_Gradle_8.9
-COMMAND=JAVA_HOME=/tmp/jdk-17.0.2 gradle --no-daemon :app:clean :core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :core:assembleDebugAndroidTest
-CORE_TESTS=7_total_0_fail_1_skipped
-BRIDGE_TESTS=15_total_0_fail_0_skipped
-APP_UNIT_TESTS=NO-SOURCE_not_counted_as_pass
-APP_DEBUG_APK=assembled
-APP_DEBUG_ANDROID_TEST_APK=assembled
-CORE_DEBUG_ANDROID_TEST_APK=assembled
-ANDROID_BUILD=SUCCESSFUL
-GRADLE_RESULT=BUILD SUCCESSFUL in 47s
-RESULT=PASS
-DEVICE_INSTRUMENTATION_EXECUTION=NOT_RUN_NO_DEVICE
+
+> blitzkrieg-extractor@0.1.3 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: fetch fallback discovers the bridge without any GM API
+ok 1 - fetch fallback discovers the bridge without any GM API
+  ---
+  duration_ms: 18.157959
+  ...
+# Subtest: fallback storage is memory-only rather than page localStorage
+ok 2 - fallback storage is memory-only rather than page localStorage
+  ---
+  duration_ms: 0.19483
+  ...
+# Subtest: legacy GM lexical binding works without a globalThis property
+ok 3 - legacy GM lexical binding works without a globalThis property
+  ---
+  duration_ms: 6.40437
+  ...
+# Subtest: fetch fallback returns binary image bodies and response headers
+ok 4 - fetch fallback returns binary image bodies and response headers
+  ---
+  duration_ms: 1.4112
+  ...
+# Subtest: legacy GM API accepts a healthy cached port
+ok 5 - legacy GM API accepts a healthy cached port
+  ---
+  duration_ms: 0.41992
+  ...
+# Subtest: modern GM API probes all candidates together and persists the lowest healthy port
+ok 6 - modern GM API probes all candidates together and persists the lowest healthy port
+  ---
+  duration_ms: 0.737369
+  ...
+# Subtest: all unavailable ports return null after exactly eleven probes
+ok 7 - all unavailable ports return null after exactly eleven probes
+  ---
+  duration_ms: 0.57368
+  ...
+# Subtest: a request host that ignores timeout is aborted by the local watchdog
+ok 8 - a request host that ignores timeout is aborted by the local watchdog
+  ---
+  duration_ms: 16.747139
+  ...
+# Subtest: fixture 1: article, heading and bold run
+ok 9 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 78.292055
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 10 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 43.886427
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 11 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 15.622609
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 12 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 12.507239
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 13 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 9.593239
+  ...
+# Subtest: bounded page preparation activates lazy content and restores scroll
+ok 14 - bounded page preparation activates lazy content and restores scroll
+  ---
+  duration_ms: 48.070166
+  ...
+# Subtest: extractor reads common lazy URLs and excludes hidden placeholders
+ok 15 - extractor reads common lazy URLs and excludes hidden placeholders
+  ---
+  duration_ms: 39.682578
+  ...
+# Subtest: preparation remains bounded when a page grows forever
+ok 16 - preparation remains bounded when a page grows forever
+  ---
+  duration_ms: 19.624539
+  ...
+# Subtest: page preparation honors cancellation and still restores scroll
+ok 17 - page preparation honors cancellation and still restores scroll
+  ---
+  duration_ms: 7.752559
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1399.402796
+
+> blitzkrieg-extractor@0.1.3 typecheck
+> tsc --noEmit
+
+
+> blitzkrieg-extractor@0.1.3 build
+> node scripts/build.mjs
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :bridge:clean
+> Task :app:clean
+> Task :benchmark:inspector:clean UP-TO-DATE
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :core:clean
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:preBuild UP-TO-DATE
+> Task :core:preDebugBuild UP-TO-DATE
+> Task :bridge:generateDebugResValues
+> Task :core:generateDebugResValues
+> Task :bridge:generateDebugResources
+> Task :core:generateDebugResources
+> Task :core:javaPreCompileDebug
+> Task :core:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:packageDebugResources
+> Task :core:writeDebugAarMetadata
+> Task :core:packageDebugResources
+> Task :bridge:parseDebugLocalResources
+> Task :core:parseDebugLocalResources
+> Task :bridge:generateDebugRFile
+> Task :bridge:javaPreCompileDebug
+> Task :core:checkDebugUnitTestAarMetadata
+> Task :bridge:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:javaPreCompileDebugUnitTest
+> Task :core:generateDebugRFile
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :core:compileDebugLibraryResources
+> Task :bridge:generateDebugUnitTestStubRFile
+> Task :bridge:writeDebugAarMetadata
+> Task :app:checkDebugAarMetadata
+> Task :app:generateDebugResValues
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:mergeDebugResources
+> Task :core:generateDebugUnitTestResValues
+> Task :core:mapDebugUnitTestSourceSetPaths
+> Task :core:generateDebugUnitTestResources
+> Task :core:mergeDebugUnitTestResources
+> Task :core:extractDeepLinksDebug
+> Task :core:processDebugManifest
+> Task :core:processDebugUnitTestManifest
+> Task :core:processDebugUnitTestResources
+> Task :core:javaPreCompileDebugUnitTest
+> Task :core:mergeDebugShaders
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets
+> Task :core:mergeDebugUnitTestAssets
+> Task :core:packageDebugUnitTestForUnitTest
+> Task :core:generateDebugUnitTestConfig
+> Task :app:packageDebugResources
+> Task :app:parseDebugLocalResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :bridge:extractDeepLinksDebug
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :bridge:compileDebugLibraryResources
+> Task :app:processDebugResources
+> Task :app:javaPreCompileDebug
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :bridge:mergeDebugShaders
+> Task :bridge:compileDebugShaders NO-SOURCE
+> Task :bridge:generateDebugAssets UP-TO-DATE
+> Task :bridge:packageDebugAssets
+> Task :app:mergeDebugAssets
+> Task :app:compressDebugAssets
+> Task :app:desugarDebugFileDependencies
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeExtDexDebug
+> Task :app:mergeDebugJniLibFolders
+> Task :bridge:mergeDebugJniLibFolders
+> Task :bridge:mergeDebugNativeLibs NO-SOURCE
+> Task :bridge:copyDebugJniLibsProjectOnly
+> Task :core:mergeDebugJniLibFolders
+> Task :core:mergeDebugNativeLibs NO-SOURCE
+> Task :core:copyDebugJniLibsProjectOnly
+> Task :app:mergeDebugNativeLibs NO-SOURCE
+> Task :app:stripDebugDebugSymbols NO-SOURCE
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:preDebugAndroidTestBuild SKIPPED
+> Task :app:processDebugAndroidTestManifest
+> Task :app:generateDebugAndroidTestBuildConfig
+> Task :app:checkDebugAndroidTestAarMetadata
+> Task :app:generateDebugAndroidTestResValues
+> Task :app:mapDebugAndroidTestSourceSetPaths
+> Task :app:generateDebugAndroidTestResources
+> Task :app:mergeDebugAndroidTestResources
+> Task :app:processDebugAndroidTestResources
+> Task :app:javaPreCompileDebugAndroidTest
+> Task :app:mergeDebugAndroidTestShaders
+> Task :app:compileDebugAndroidTestShaders NO-SOURCE
+> Task :app:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :app:mergeDebugAndroidTestAssets
+> Task :app:compressDebugAndroidTestAssets
+> Task :app:desugarDebugAndroidTestFileDependencies
+> Task :app:checkDebugAndroidTestDuplicateClasses
+> Task :app:mergeExtDexDebugAndroidTest
+> Task :app:mergeDebugAndroidTestJniLibFolders
+> Task :app:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :app:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :app:validateSigningDebugAndroidTest
+> Task :app:writeDebugAndroidTestSigningConfigVersions
+> Task :core:preDebugAndroidTestBuild UP-TO-DATE
+
+> Task :core:compileDebugKotlin
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfForge.kt:54:17 The value 'chunk' assigned to 'var inTransit: PreparedChunk? defined in dev.pdfblitzkrieg.core.PdfForge.generate' is never used
+
+> Task :core:checkDebugAndroidTestAarMetadata
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibRuntimeToJarDebug
+> Task :core:bundleLibCompileToJarDebug
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugJavaRes
+> Task :core:processDebugUnitTestJavaRes
+> Task :bridge:compileDebugKotlin
+> Task :bridge:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:bundleLibRuntimeToJarDebug
+> Task :bridge:bundleLibCompileToJarDebug
+> Task :core:testDebugUnitTest
+> Task :bridge:processDebugJavaRes
+> Task :bridge:compileDebugUnitTestKotlin
+> Task :bridge:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :bridge:processDebugUnitTestJavaRes
+> Task :bridge:testDebugUnitTest
+> Task :bridge:bundleLibRuntimeToDirDebug
+
+> Task :app:compileDebugKotlin
+w: file:///mnt/agents/output/app/app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt:62:16 'setter for statusBarColor: Int' is deprecated. Deprecated in Java
+w: file:///mnt/agents/output/app/app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt:63:16 'setter for navigationBarColor: Int' is deprecated. Deprecated in Java
+
+> Task :core:bundleLibRuntimeToDirDebug
+> Task :core:generateDebugAndroidTestResValues
+> Task :core:mapDebugAndroidTestSourceSetPaths
+> Task :core:generateDebugAndroidTestResources
+> Task :core:mergeDebugAndroidTestResources
+> Task :core:processDebugAndroidTestManifest
+> Task :core:processDebugAndroidTestResources
+> Task :app:compileDebugJavaWithJavac
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:compileDebugUnitTestKotlin NO-SOURCE
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugJavaRes
+> Task :app:processDebugUnitTestJavaRes NO-SOURCE
+> Task :app:testDebugUnitTest NO-SOURCE
+> Task :core:compileDebugAndroidTestKotlin
+> Task :core:javaPreCompileDebugAndroidTest
+> Task :core:compileDebugAndroidTestJavaWithJavac NO-SOURCE
+> Task :core:mergeDebugAndroidTestShaders
+> Task :core:compileDebugAndroidTestShaders NO-SOURCE
+> Task :core:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :core:mergeDebugAndroidTestAssets
+> Task :app:dexBuilderDebug
+> Task :core:compressDebugAndroidTestAssets
+> Task :core:desugarDebugAndroidTestFileDependencies
+> Task :app:mergeDebugGlobalSynthetics
+> Task :core:dexBuilderDebugAndroidTest
+> Task :app:mergeDebugJavaResource
+> Task :app:mergeLibDexDebug
+> Task :app:mergeProjectDexDebug
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+> Task :core:mergeDebugAndroidTestGlobalSynthetics
+> Task :app:mergeLibDexDebugAndroidTest
+> Task :core:processDebugAndroidTestJavaRes
+> Task :core:mergeDebugAndroidTestJavaResource
+> Task :core:checkDebugAndroidTestDuplicateClasses
+> Task :app:compileDebugAndroidTestKotlin
+> Task :app:compileDebugAndroidTestJavaWithJavac
+> Task :core:mergeExtDexDebugAndroidTest
+> Task :core:mergeLibDexDebugAndroidTest
+> Task :core:mergeProjectDexDebugAndroidTest
+> Task :core:mergeDebugAndroidTestJniLibFolders
+> Task :core:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :core:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :core:validateSigningDebugAndroidTest
+> Task :core:writeDebugAndroidTestSigningConfigVersions
+> Task :app:dexBuilderDebugAndroidTest
+> Task :app:mergeDebugAndroidTestGlobalSynthetics
+> Task :app:processDebugAndroidTestJavaRes
+> Task :core:packageDebugAndroidTest
+> Task :core:createDebugAndroidTestApkListingFileRedirect
+> Task :core:assembleDebugAndroidTest
+> Task :app:mergeProjectDexDebugAndroidTest
+> Task :app:mergeDebugAndroidTestJavaResource
+> Task :app:packageDebugAndroidTest
+> Task :app:createDebugAndroidTestApkListingFileRedirect
+> Task :app:assembleDebugAndroidTest
+
+BUILD SUCCESSFUL in 47s
+157 actionable tasks: 156 executed, 1 up-to-date
