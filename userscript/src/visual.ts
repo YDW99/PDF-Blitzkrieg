@@ -6,6 +6,14 @@ const MAX_VISUAL_PAGES = 200;
 const MAX_INLINE_RESOURCES = 1500;
 const MAX_INLINE_RESOURCE_CHARS = 44 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_CHARS = 44 * 1024 * 1024;
+const MAX_VISUAL_TEXT_NODES = 30_000;
+const MAX_VISUAL_TEXT_RUNS = 30_000;
+const MAX_VISUAL_TEXT_RUNS_PER_SLICE = 2_000;
+const MAX_VISUAL_TEXT_CHARS = 600_000;
+const MAX_VISUAL_TEXT_RUN_CHARS = 2_000;
+const MAX_VISUAL_TEXT_NODE_CHARS = 200_000;
+// Leave room inside the bridge's 50 MiB request limit after the 44 MiB JPEG budget.
+const MAX_VISUAL_TEXT_JSON_BYTES = 2 * 1024 * 1024;
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const TRANSPARENT_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL9WQAAAABJRU5ErkJggg==";
@@ -18,6 +26,203 @@ export interface CaptureOptions {
   shouldCancel?: () => boolean;
   onProgress?: (completed: number, total: number, phase: VisualProgressPhase) => void;
   maxPages?: number;
+}
+
+export interface VisualTextRun {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  bold: boolean;
+}
+
+interface TextLine { text: string; rect: DOMRect }
+interface VisualTextCollection { runs: VisualTextRun[]; truncated: boolean; hasVisibleText: boolean }
+export interface VisualTextLayout { slices: VisualTextRun[][]; truncated: boolean }
+
+function normalizedText(value: string): string { return value.replace(/\s+/g, " ").trim(); }
+function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
+
+function visibleTextParent(element: Element, view: Window): boolean {
+  let current: Element | null = element;
+  while (current) {
+    if (current.matches(OWN_UI) || current.closest(OWN_UI) ||
+      current.closest("[hidden],[aria-hidden='true'],[inert],script,style,noscript,iframe,object,embed")) return false;
+    const style = view.getComputedStyle(current);
+    if (style.display === "none" || style.visibility !== "visible" ||
+      style.contentVisibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
+    if (current === element.ownerDocument.body) break;
+    current = current.parentElement;
+  }
+  return true;
+}
+
+/** Split a text node at the browser's actual line boxes without measuring every character. */
+function textNodeLines(document: Document, node: Text, options: CaptureOptions): { lines: TextLine[]; complete: boolean } {
+  const value = node.textContent || "";
+  const range = document.createRange();
+  const rectangles = (): DOMRect[] => Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
+  const lines: TextLine[] = [];
+  if (!value.trim()) return { lines, complete: true };
+  range.selectNodeContents(node);
+  const initial = rectangles();
+  if (!initial.length) return { lines, complete: true };
+  if (initial.length === 1) {
+    const text = normalizedText(value);
+    if (text) lines.push({ text, rect: initial[0] });
+    return { lines, complete: true };
+  }
+
+  let start = 0;
+  let complete = true;
+  let iterations = 0;
+  while (start < value.length) {
+    checkpoint(options);
+    while (start < value.length && /\s/.test(value[start])) start++;
+    if (start >= value.length) break;
+    if (++iterations > initial.length + 8) { complete = false; break; }
+    range.setStart(node, start);
+    range.setEnd(node, value.length);
+    const remaining = rectangles();
+    if (!remaining.length) {
+      if (normalizedText(value.slice(start))) complete = false;
+      break;
+    }
+    if (remaining.length === 1) {
+      const text = normalizedText(value.slice(start));
+      if (text) lines.push({ text, rect: remaining[0] });
+      break;
+    }
+
+    // Find the first exclusive end offset whose range reaches the next line.
+    let low = start + 1;
+    let high = value.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      range.setEnd(node, middle);
+      if (rectangles().length > 1) high = middle;
+      else low = middle + 1;
+    }
+    const split = low;
+    const lineEnd = Math.max(start + 1, split - 1);
+    range.setEnd(node, lineEnd);
+    const lineRect = rectangles()[0];
+    const text = normalizedText(value.slice(start, lineEnd));
+    if (text && lineRect) lines.push({ text, rect: lineRect });
+    const next = split - 1;
+    start = next > start ? next : start + 1;
+  }
+  return { lines, complete };
+}
+
+function collectVisualText(document: Document, options: CaptureOptions): VisualTextCollection {
+  const view = document.defaultView;
+  if (!view || !document.body) return { runs: [], truncated: false, hasVisibleText: false };
+  const runs: VisualTextRun[] = [];
+  const walker = document.createTreeWalker(document.body, 4 /* NodeFilter.SHOW_TEXT */);
+  let truncated = false;
+  let nodes = 0;
+  let characters = 0;
+  let current = walker.nextNode() as Text | null;
+  while (current) {
+    checkpoint(options);
+    if (++nodes > MAX_VISUAL_TEXT_NODES) { truncated = true; break; }
+    const parent = current.parentElement;
+    const raw = current.textContent || "";
+    if (!parent || !raw.trim() || !visibleTextParent(parent, view)) { current = walker.nextNode() as Text | null; continue; }
+    const style = view.getComputedStyle(parent);
+    if (style.writingMode !== "horizontal-tb") {
+      if (normalizedText(raw)) truncated = true;
+      current = walker.nextNode() as Text | null;
+      continue;
+    }
+    if (raw.length > MAX_VISUAL_TEXT_NODE_CHARS) { truncated = true; current = walker.nextNode() as Text | null; continue; }
+    const fontSize = Number.parseFloat(style.fontSize);
+    const weight = Number.parseInt(style.fontWeight, 10);
+    const bold = /bold/i.test(style.fontWeight) || (Number.isFinite(weight) && weight >= 600);
+    const laidOut = textNodeLines(document, current, options);
+    if (!laidOut.complete) truncated = true;
+    for (const line of laidOut.lines) {
+      if (runs.length >= MAX_VISUAL_TEXT_RUNS || characters >= MAX_VISUAL_TEXT_CHARS) { truncated = true; break; }
+      let text = line.text.slice(0, MAX_VISUAL_TEXT_RUN_CHARS);
+      if (text.length !== line.text.length) truncated = true;
+      if (characters + text.length > MAX_VISUAL_TEXT_CHARS) { truncated = true; break; }
+      if (!Number.isFinite(fontSize) || fontSize < 1 || fontSize > 512) { truncated = true; continue; }
+      runs.push({
+        text,
+        x: line.rect.left + view.scrollX,
+        y: line.rect.top + view.scrollY,
+        width: line.rect.width,
+        height: line.rect.height,
+        fontSize,
+        bold,
+      });
+      characters += text.length;
+    }
+    if (truncated && (runs.length >= MAX_VISUAL_TEXT_RUNS || characters >= MAX_VISUAL_TEXT_CHARS)) break;
+    current = walker.nextNode() as Text | null;
+  }
+  const hasVisibleText = typeof document.body.innerText === "string"
+    ? Boolean(document.body.innerText.trim())
+    : runs.length > 0;
+  return { runs, truncated, hasVisibleText };
+}
+
+/** Assign each document-space line to exactly one slice and clip its selection box to that slice. */
+export function layoutVisualTextRuns(runs: VisualTextRun[], slices: VisualSlice[], sourceWidth: number): VisualTextLayout {
+  const output = slices.map(() => [] as VisualTextRun[]);
+  let truncated = false;
+  let totalRuns = 0;
+  let totalCharacters = 0;
+  let totalJsonBytes = 0;
+  const encoder = new TextEncoder();
+  for (const run of runs) {
+    if (![run.x, run.y, run.width, run.height, run.fontSize].every(Number.isFinite) || !run.text.trim()) {
+      truncated = true;
+      continue;
+    }
+    const center = run.y + run.height / 2;
+    let low = 0;
+    let high = slices.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (slices[middle].top + slices[middle].height <= center) low = middle + 1;
+      else high = middle;
+    }
+    const index = low;
+    const slice = slices[index];
+    if (!slice || center < slice.top || center >= slice.top + slice.height) { truncated = true; continue; }
+    const left = Math.max(0, run.x);
+    const right = Math.min(sourceWidth, run.x + run.width);
+    const top = Math.max(0, run.y - slice.top);
+    const bottom = Math.min(slice.height, run.y + run.height - slice.top);
+    if (right - left <= 0 || bottom - top <= 0) { truncated = true; continue; }
+    if (output[index].length >= MAX_VISUAL_TEXT_RUNS_PER_SLICE || totalRuns >= MAX_VISUAL_TEXT_RUNS ||
+      totalCharacters >= MAX_VISUAL_TEXT_CHARS) { truncated = true; break; }
+    const text = run.text.slice(0, MAX_VISUAL_TEXT_RUN_CHARS);
+    if (text.length !== run.text.length || totalCharacters + text.length > MAX_VISUAL_TEXT_CHARS) {
+      truncated = true;
+      if (totalCharacters + text.length > MAX_VISUAL_TEXT_CHARS) break;
+    }
+    const placed: VisualTextRun = {
+      text,
+      x: rounded(left),
+      y: rounded(top),
+      width: rounded(right - left),
+      height: rounded(bottom - top),
+      fontSize: run.fontSize,
+      bold: run.bold,
+    };
+    const bytes = encoder.encode(JSON.stringify(placed)).length + 1;
+    if (totalJsonBytes + bytes > MAX_VISUAL_TEXT_JSON_BYTES) { truncated = true; break; }
+    output[index].push(placed);
+    totalRuns++;
+    totalCharacters += text.length;
+    totalJsonBytes += bytes;
+  }
+  return { slices: output, truncated };
 }
 
 /** Plan continuous A4-content-shaped slices, preferring real element boundaries. */
@@ -361,6 +566,14 @@ export async function captureVisualDocument(document: Document, options: Capture
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
   const warnings: string[] = [];
   if (plan.truncated) warnings.push("页面过长，视觉快照已达到页数上限");
+  const collectedText = collectVisualText(document, options);
+  const visualText = layoutVisualTextRuns(collectedText.runs, plan.slices, width);
+  if (collectedText.truncated || visualText.truncated) {
+    warnings.push("可见文字过多或坐标不受支持，可选择文本层已按上限截断；视觉页面不受影响");
+  }
+  if (collectedText.hasVisibleText && collectedText.runs.length === 0) {
+    warnings.push("未能读取可见文字坐标，当前 PDF 可能没有可选择文本");
+  }
   const cloned = cloneVisual(document, width, height, options);
   await inlineResources(cloned, options, warnings);
   if (!cloned.xml) throw new Error("VISUAL_RENDER_FAILED");
@@ -385,7 +598,14 @@ export async function captureVisualDocument(document: Document, options: Capture
       if (totalCharacters > MAX_TOTAL_IMAGE_CHARS) throw new Error("TOO_LARGE");
       const ref = `img://visual-${index}`;
       resources[ref] = resource;
-      pages.push({ blocks: [{ type: "image", ref, widthHint: 499 }] });
+      pages.push({ blocks: [{
+        type: "image",
+        ref,
+        widthHint: 499,
+        sourceWidth: width,
+        sourceHeight: plan.slices[index].height,
+        textRuns: visualText.slices[index],
+      }] });
       options.onProgress?.(index + 1, plan.slices.length, "pages");
     } finally {
       canvas.width = 1;
