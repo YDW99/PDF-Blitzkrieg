@@ -1,0 +1,5 @@
+
+> blitzkrieg-extractor@0.1.5 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs --run
+
+Could not find '/mnt/agents/output/app/userscript/--run'
