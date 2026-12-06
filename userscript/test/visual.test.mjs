@@ -4,7 +4,7 @@ import { JSDOM } from "jsdom";
 import visual from "../dist/visual.cjs";
 import extractor from "../dist/extractor.cjs";
 
-const { captureVisualDocument, planVisualSlices } = visual;
+const { captureVisualDocument, planVisualSlices, layoutVisualTextRuns } = visual;
 const { extractDocument } = extractor;
 
 function assertContinuous(plan) {
@@ -57,6 +57,47 @@ test("visual slice planning rejects empty dimensions and normalizes an invalid c
   assert.equal(planVisualSlices(500, 5000, [], 0).slices.length, 1);
 });
 
+test("visual text lines are assigned once and clipped into their owning slice", () => {
+  const run = (text, y, extra = {}) => ({ text, x: 12, y, width: 120, height: 20, fontSize: 16, bold: false, ...extra });
+  const laidOut = layoutVisualTextRuns([
+    run("第一行", 20),
+    run("第二行", 120),
+    run("跨页行", 90),
+    run("横向裁切", 30, { x: -5, width: 40 }),
+    run("页面之外", 250),
+  ], [{ top: 0, height: 100 }, { top: 100, height: 100 }], 390);
+  assert.equal(laidOut.slices[0].filter(item => item.text === "第一行").length, 1);
+  assert.equal(laidOut.slices[1].filter(item => item.text === "第二行").length, 1);
+  assert.equal(laidOut.slices.flat().filter(item => item.text === "跨页行").length, 1);
+  const straddler = laidOut.slices[1].find(item => item.text === "跨页行");
+  assert.equal(straddler.y, 0);
+  assert.equal(straddler.height, 10);
+  assert.deepEqual(laidOut.slices[0].find(item => item.text === "横向裁切"), {
+    text: "横向裁切", x: 0, y: 30, width: 35, height: 20, fontSize: 16, bold: false,
+  });
+  assert.equal(laidOut.truncated, true, "text beyond the captured pages must be reported");
+});
+
+test("visual text layout enforces per-slice and per-run budgets with a warning signal", () => {
+  const runs = Array.from({ length: 2001 }, (_, index) => ({
+    text: `行${index}`, x: 0, y: index * 2, width: 50, height: 2, fontSize: 10, bold: false,
+  }));
+  runs[0].text = "字".repeat(2001);
+  const laidOut = layoutVisualTextRuns(runs, [{ top: 0, height: 5000 }], 390);
+  assert.equal(laidOut.slices[0].length, 2000);
+  assert.equal(laidOut.slices[0][0].text.length, 2000);
+  assert.equal(laidOut.truncated, true);
+});
+
+test("visual text layout rejects non-finite geometry instead of emitting invalid PDF operations", () => {
+  const laidOut = layoutVisualTextRuns([
+    { text: "bad", x: Number.NaN, y: 1, width: 20, height: 10, fontSize: 10, bold: false },
+    { text: "   ", x: 1, y: 1, width: 20, height: 10, fontSize: 10, bold: false },
+  ], [{ top: 0, height: 100 }], 390);
+  assert.deepEqual(laidOut.slices, [[]]);
+  assert.equal(laidOut.truncated, true);
+});
+
 test("visual capture propagates cancellation before cloning or rasterization", async () => {
   const dom = new JSDOM("<main>Visible portal content</main>", { url: "https://example.test/", pretendToBeVisual: true });
   const { document } = dom.window;
@@ -75,4 +116,3 @@ test("article extraction explicitly identifies its non-visual layout", () => {
   assert.equal(result.contract.pages.length, 1);
   dom.window.close();
 });
-

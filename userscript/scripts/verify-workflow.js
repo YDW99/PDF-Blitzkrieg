@@ -46,7 +46,7 @@ async page => {
     const source = await response.text();
     return source.match(/\/\/ @version\s+([^\s]+)/)?.[1] || "";
   });
-  if (userscriptVersion !== "0.1.4") throw new Error(`unexpected userscript version: ${userscriptVersion}`);
+  if (userscriptVersion !== "0.1.5") throw new Error(`unexpected userscript version: ${userscriptVersion}`);
   await page.addScriptTag({ path: "dist/Blitzkrieg-Extractor.user.js" });
   const menus = await page.evaluate(() => window.__pdfTestMenus.map(item => item.label));
   if (!menus.includes("使用原版网页布局（默认）") || !menus.includes("使用正文重排（文章模式）")) throw new Error("layout menu commands missing");
@@ -73,6 +73,11 @@ async page => {
 
   await run(1);
   if (submissions.length !== 1 || submissions[0].meta.layout !== "visual" || submissions[0].pages.length < 2) throw new Error("default workflow is not multi-page visual capture");
+  const visualTextRuns = submissions[0].pages.flatMap(item => item.blocks[0].textRuns || []);
+  const visualText = visualTextRuns.map(item => item.text).join("");
+  if (!visualTextRuns.length || !visualText.includes("城市门户") || !visualText.includes("Selectable English text")) throw new Error("default visual submission lacks selectable text runs");
+  if (submissions[0].pages.some(item => !(item.blocks[0].sourceWidth > 0) || !(item.blocks[0].sourceHeight > 0))) throw new Error("visual source geometry missing");
+  if (visualText.includes("隐藏文字绝不可选择")) throw new Error("hidden text entered the workflow submission");
   const visualStatus = await page.locator("#pdf-blitzkrieg-generate").textContent();
 
   await page.evaluate(() => window.GM_setValue("layoutMode", "article"));
@@ -96,7 +101,7 @@ async page => {
     userscriptVersion,
     bridge: "mocked HTTP responses; not an Android device test",
     menus,
-    visual: { sourcePages: submissions[0].pages.length, status: visualStatus },
+    visual: { sourcePages: submissions[0].pages.length, textRuns: visualTextRuns.length, selectableTextVerified: true, status: visualStatus },
     article: { sourcePages: submissions[1].pages.length, status: articleStatus },
     fallback: { sourcePages: submissions[2].pages.length, status: fallbackStatus },
     pageErrors,
@@ -107,13 +112,13 @@ async page => {
   await page.evaluate(value => {
     const href = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
     const anchor = document.createElement("a");
-    anchor.download = "071-v014-workflow.json";
+    anchor.download = "077-v015-workflow.json";
     anchor.href = href;
     document.documentElement.append(anchor);
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(href), 1000);
   }, report);
-  await (await pending).saveAs("../verifier/runs/071-v014-workflow.json");
+  await (await pending).saveAs("../verifier/runs/077-v015-workflow.json");
   return report;
 }

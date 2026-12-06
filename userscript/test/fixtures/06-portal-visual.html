@@ -9,7 +9,7 @@
   *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#182235;font-family:Arial,"Noto Sans CJK SC",sans-serif}
   .masthead{height:112px;padding:22px 18px;background:#c9ddff;border-bottom:4px solid #2057a8}.masthead h1{margin:0;font-size:30px;letter-spacing:1px}.masthead p{margin:8px 0 0;font-size:14px;color:#31537f}
   .channels{display:flex;gap:8px;padding:12px 14px;background:#fff;border-bottom:1px solid #ccd3dc}.channels span{flex:1;text-align:center;padding:8px 0;background:#e9eef5;border-radius:5px;font-size:14px}.channels .active{background:#2057a8;color:#fff}
-  .hero{margin:14px;background:#172c4c;color:#fff;border-radius:10px;overflow:hidden;position:relative}.hero-art{height:142px;background:linear-gradient(125deg,#3276b1 0 45%,#80b6bb 45% 67%,#efc366 67%)}.hero h2{margin:0;padding:14px 16px 5px;font-size:21px;line-height:1.35}.hero p{margin:0;padding:0 16px 15px;color:#d5e5f8;font-size:13px}
+  .hero{margin:14px;background:#172c4c;color:#fff;border-radius:10px;overflow:hidden;position:relative}.hero-art{height:142px;background:linear-gradient(125deg,#3276b1 0 45%,#80b6bb 45% 67%,#efc366 67%)}.hero h2{margin:0;padding:14px 16px 5px;font-size:21px;line-height:1.35}.hero p{margin:0;padding:0 16px 15px;color:#d5e5f8;font-size:13px}.hero .copy-check{width:310px;line-height:20px;padding-bottom:12px}
   .section-title{display:flex;align-items:baseline;justify-content:space-between;margin:20px 14px 10px;border-left:5px solid #d33b36;padding-left:9px}.section-title h2{margin:0;font-size:20px}.section-title small{font-size:12px;color:#687386}
   .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 14px}.card{background:#fff;border:1px solid #d9dee6;border-radius:8px;overflow:hidden;min-height:214px}.thumb{display:block;width:100%;height:96px;background:linear-gradient(145deg,#dbe9f8,#8aa8c7);object-fit:cover}.card:nth-child(2) .thumb{background:linear-gradient(145deg,#ffe0b8,#d67d60)}.card:nth-child(3) .thumb{background:linear-gradient(145deg,#d3ead7,#609074)}.card:nth-child(4) .thumb{background:linear-gradient(145deg,#eadcf6,#8c70a8)}.card:nth-child(5) .thumb{background:linear-gradient(145deg,#f6d7d7,#b96b70)}.card:nth-child(6) .thumb{background:linear-gradient(145deg,#e8e2cf,#a09266)}.card h3{font-size:16px;line-height:1.42;margin:10px 11px 6px}.card p{font-size:12px;color:#748094;margin:0 11px 12px}.card .tag{display:inline-block;color:#b52b27;border:1px solid #e5aaa7;border-radius:3px;padding:1px 4px;margin-right:5px;font-size:10px}
   .timeline{margin:22px 14px;background:#fff;border-top:3px solid #2057a8;padding:4px 14px}.timeline h2{font-size:19px}.timeline ul{list-style:none;padding:0;margin:0}.timeline li{position:relative;padding:12px 0 12px 21px;border-top:1px solid #e1e5ea;font-size:15px;line-height:1.4}.timeline li:before{content:"";position:absolute;left:2px;top:18px;width:7px;height:7px;background:#d33b36;border-radius:50%}.time{color:#7d8796;font-size:11px;margin-right:7px}
@@ -17,9 +17,9 @@
 </style>
 </head>
 <body>
-<header class="masthead"><h1>城市门户</h1><p>搜狐首页式多栏目视觉保真回归样张</p></header>
+<header class="masthead"><h1>城市门户</h1><p>搜狐首页式多栏目视觉保真回归样张</p><span hidden>隐藏文字绝不可选择</span><span aria-hidden="true">无障碍隐藏文字绝不可选择</span><span style="display:none">布局隐藏文字绝不可选择</span></header>
 <nav class="channels"><span class="active">要闻</span><span>军事</span><span>国际</span><span>财经</span><span>科技</span></nav>
-<section class="hero"><div class="hero-art"></div><h2>焦点头条必须在横幅下方保持原有层级</h2><p>2026-12-06 · 视觉快照测试</p></section>
+<section class="hero"><div class="hero-art"></div><h2>焦点头条必须在横幅下方保持原有层级</h2><p>2026-12-06 · 视觉快照测试</p><p class="copy-check">Selectable English text 与中文换行文本必须按浏览器实际行框保存，复制顺序保持自然。</p></section>
 <div class="section-title"><h2>热门头条</h2><small>两列卡片布局</small></div>
 <main class="cards">
   <article class="card"><img class="thumb" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL9WQAAAABJRU5ErkJggg=="><h3><span class="tag">要闻</span>第一张新闻卡片保留图片与标题</h3><p>12:01 · 城市频道</p></article>
