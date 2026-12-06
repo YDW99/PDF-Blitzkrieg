@@ -1,3 +1,4 @@
 <resources>
     <item name="output_status" type="id" />
+    <item name="cleanup_status" type="id" />
 </resources>
