@@ -7,7 +7,6 @@ Daemon will be stopped at the end of the build
 > Task :bridge:preBuild UP-TO-DATE
 > Task :bridge:preDebugBuild UP-TO-DATE
 > Task :bridge:generateDebugResValues
-> Task :bridge:generateDebugResources
 > Task :core:clean
 > Task :bridge:generateDebugResources
 > Task :core:verifyVisualTextFont
