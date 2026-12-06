@@ -1,0 +1,12 @@
+2026-12-06T05:02:46+08:00
+List of devices attached
+emulator-5554          device product:sdk_gphone_x86_64 model:Android_SDK_built_for_x86_64 device:generic_x86_64 transport_id:2
+
+sys.boot_completed=
+Performing Streamed Install
+adb: failed to install core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk: cmd: Can't find service: package
+
+onError: commandError=false message=INSTRUMENTATION_ABORTED: System has crashed.
+INSTRUMENTATION_ABORTED: System has crashed.
+INSTRUMENT_EXIT=0
+2026-12-06T05:03:43+08:00

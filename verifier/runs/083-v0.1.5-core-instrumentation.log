@@ -1,0 +1,10 @@
+2026-12-06T04:57:05+08:00
+List of devices attached
+
+package: name='dev.pdfblitzkrieg.core.test' versionCode='' versionName='' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'26'
+targetSdkVersion:'26'
+uses-permission: name='android.permission.REORDER_TASKS'
+application: label='' icon=''
+adb: no devices/emulators found
+2026-12-06T04:57:05+08:00

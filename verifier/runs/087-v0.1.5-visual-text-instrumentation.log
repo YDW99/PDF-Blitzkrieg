@@ -1,0 +1,33 @@
+2026-12-06T05:10:35+08:00
+List of devices attached
+emulator-5554          device product:sdk_gphone_x86_64 model:Android_SDK_built_for_x86_64 device:generic_x86_64 transport_id:3
+
+sys.boot_completed=1
+Service package: found
+Performing Streamed Install
+Success
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest:
+INSTRUMENTATION_STATUS: test=visualTextLayerPreservesPixelsAndWritesExtractableTextObjects
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=visualTextLayerPreservesPixelsAndWritesExtractableTextObjects
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 37.139
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+INSTRUMENT_EXIT=0
+2026-12-06T05:14:34+08:00

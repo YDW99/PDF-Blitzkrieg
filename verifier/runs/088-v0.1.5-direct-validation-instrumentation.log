@@ -1,0 +1,29 @@
+2026-12-06T05:14:44+08:00
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest:
+INSTRUMENTATION_STATUS: test=directVisualTextCallerCannotBypassGeometryValidation
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.PdfForgeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=directVisualTextCallerCannotBypassGeometryValidation
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 0.495
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+INSTRUMENT_EXIT=0
+== generated files ==
+/sdcard/Android/data/dev.pdfblitzkrieg.core.test/files/acceptance/visual-text-layer.pdf
+/sdcard/Android/data/dev.pdfblitzkrieg.core.test/files/acceptance/visual-image-only.pdf
+2026-12-06T05:15:38+08:00
