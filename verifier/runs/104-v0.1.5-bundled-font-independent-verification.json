@@ -1,0 +1,24 @@
+{
+  "status": "PASS",
+  "device": "Android 10 / API 29 emulator",
+  "productionFontAsset": "core/src/main/assets/blitzkrieg_text.otf",
+  "extractedText": "可选中文文本\nSelectable English\n\n1",
+  "cjkOccurrences": 1,
+  "englishOccurrences": 1,
+  "kangxiRadicalU2F42Present": false,
+  "hostPixelComparison": "IDENTICAL",
+  "hostRenderSize": [
+    1190,
+    1684
+  ],
+  "deviceBitmapSameAs": "PASS (instrumentation 103)",
+  "realPdfReaderSelection": "NOT RUN",
+  "104-v0.1.5-bundled-font-visual-text-layer.pdf": {
+    "bytes": 378242,
+    "sha256": "04a8c57c07f61c25a1c9ce33415b4d3238464bf7420e6ed5ee64c8b421a85d33"
+  },
+  "104-v0.1.5-bundled-font-visual-image-only.pdf": {
+    "bytes": 183952,
+    "sha256": "ebfc87c885b3d1547c6a4955378ff7672cb25c32496ebb7c14d7af831a6a879e"
+  }
+}
