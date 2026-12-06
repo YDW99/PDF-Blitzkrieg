@@ -44,12 +44,14 @@ class MainActivity : Activity() {
     private lateinit var tokenValue: TextView
     private lateinit var toggleButton: Button
     private lateinit var outputValue: TextView
+    private lateinit var cleanupValue: TextView
     private lateinit var openButton: Button
     private lateinit var sharedSection: LinearLayout
     private lateinit var sharedPreview: TextView
     private var sharedPayload: SharedPayload? = null
     private var lastUri: Uri? = null
     private var directTask: RenderTask? = null
+    private var cleanupRunning = false
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -156,6 +158,14 @@ class MainActivity : Activity() {
         generateCard += openButton
         content += generateCard
 
+        val cleanupCard = card()
+        cleanupCard += text("存储与临时文件", 17, INK, true)
+        cleanupCard += text("一键删除本 App 的私有缓存和未提交输出。正在生成的文件会受到保护，已完成的 PDF 不会被删除。", 13, MUTED)
+        cleanupCard += action("清理临时文件", false) { cleanupTemporaryFiles(it as Button) }
+        cleanupValue = text("尚未手动清理", 13, MUTED).apply { id = R.id.cleanup_status }
+        cleanupCard += cleanupValue
+        content += cleanupCard
+
         sharedSection = card().apply { visibility = View.GONE }
         sharedSection += text("已接收分享内容", 17, INK, true)
         sharedPreview = text("", 14, MUTED).apply { maxLines = 5 }
@@ -254,6 +264,38 @@ class MainActivity : Activity() {
                 directTask = null
             }
         }
+    }
+
+    private fun cleanupTemporaryFiles(button: Button) {
+        if (cleanupRunning) return
+        cleanupRunning = true
+        button.isEnabled = false
+        cleanupValue.text = "正在清理；活动 PDF 写入会受到保护…"
+        worker.execute {
+            val result = try { OutputStore.cleanupTemporaryFiles(applicationContext) } catch (error: Throwable) {
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    cleanupValue.text = "清理失败：${error.message ?: error.javaClass.simpleName}"
+                    button.isEnabled = true
+                    cleanupRunning = false
+                }
+                return@execute
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                cleanupValue.text = "已删除 ${result.deletedFiles} 个临时文件 · 释放 ${formatBytes(result.reclaimedBytes)}\n" +
+                    "跳过活动输出 ${result.skippedActive} 项 · 失败 ${result.failures} 项"
+                button.isEnabled = true
+                cleanupRunning = false
+                toast(if (result.failures == 0) "临时文件清理完成" else "清理完成，${result.failures} 项未能删除")
+            }
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024 * 1024 -> "${(bytes / 1024.0 / 1024.0 * 10).roundToInt() / 10.0} MiB"
+        bytes >= 1024 -> "${(bytes / 1024.0 * 10).roundToInt() / 10.0} KiB"
+        else -> "$bytes B"
     }
 
     private fun openLastPdf() {
