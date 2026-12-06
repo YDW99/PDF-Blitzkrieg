@@ -1,9 +1,26 @@
 "use strict";
-(() => {
+var PDFVisual = (() => {
   var __defProp = Object.defineProperty;
+  var __defProps = Object.defineProperties;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
   var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getOwnPropSymbols = Object.getOwnPropertySymbols;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __propIsEnum = Object.prototype.propertyIsEnumerable;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __spreadValues = (a, b) => {
+    for (var prop in b || (b = {}))
+      if (__hasOwnProp.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    if (__getOwnPropSymbols)
+      for (var prop of __getOwnPropSymbols(b)) {
+        if (__propIsEnum.call(b, prop))
+          __defNormalProp(a, prop, b[prop]);
+      }
+    return a;
+  };
+  var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
   var __export = (target, all) => {
     for (var name in all)
       __defProp(target, name, { get: all[name], enumerable: true });
@@ -25,6 +42,170 @@
     layoutVisualTextRuns: () => layoutVisualTextRuns,
     planVisualSlices: () => planVisualSlices
   });
+
+  // src/bridge.ts
+  var PORTS = Array.from({ length: 11 }, (_, index) => 47500 + index);
+  function fetchRequester(options) {
+    const controller = new AbortController();
+    const onload = options.onload;
+    const onerror = options.onerror;
+    const onabort = options.onabort;
+    void fetch(String(options.url), {
+      method: String(options.method || "GET"),
+      headers: options.headers,
+      body: options.data,
+      credentials: "omit",
+      cache: "no-store",
+      signal: controller.signal
+    }).then(async (response) => {
+      const responseHeaders = Array.from(response.headers.entries()).map(([key, value]) => `${key}: ${value}`).join("\r\n");
+      if (options.responseType === "arraybuffer") {
+        onload == null ? void 0 : onload({ status: response.status, responseText: "", response: await response.arrayBuffer(), responseHeaders });
+      } else {
+        const responseText = await response.text();
+        onload == null ? void 0 : onload({ status: response.status, responseText, response: responseText, responseHeaders });
+      }
+    }).catch((error) => {
+      if (controller.signal.aborted) onabort == null ? void 0 : onabort();
+      else onerror == null ? void 0 : onerror(error);
+    });
+    return { abort: () => controller.abort() };
+  }
+  function requester() {
+    if (typeof GM_xmlhttpRequest === "function") return (options) => GM_xmlhttpRequest(options);
+    const modern = typeof GM !== "undefined" ? GM : void 0;
+    if (typeof (modern == null ? void 0 : modern.xmlHttpRequest) === "function") {
+      return (options) => modern.xmlHttpRequest(options);
+    }
+    if (typeof fetch === "function") return fetchRequester;
+    throw new Error("BRIDGE_API_UNAVAILABLE");
+  }
+  function rawRequest(options) {
+    return new Promise((resolve, reject) => {
+      var _a;
+      let request;
+      try {
+        request = requester();
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      let settled = false;
+      let abort;
+      let timer;
+      const finish = (callback) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== void 0) clearTimeout(timer);
+        callback();
+      };
+      const timeoutMs = Number(options.timeout || 0);
+      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        timer = setTimeout(() => {
+          try {
+            abort == null ? void 0 : abort();
+          } catch (e) {
+          }
+          finish(() => reject(new Error("TIMEOUT")));
+        }, timeoutMs);
+      }
+      try {
+        const handle = request(__spreadProps(__spreadValues({}, options), {
+          onload: (response) => finish(() => resolve(response)),
+          onerror: () => finish(() => reject(new Error("NETWORK"))),
+          onabort: () => finish(() => reject(new Error("CANCELLED"))),
+          ontimeout: () => finish(() => reject(new Error("TIMEOUT")))
+        }));
+        abort = (_a = handle == null ? void 0 : handle.abort) == null ? void 0 : _a.bind(handle);
+      } catch (error) {
+        finish(() => reject(error instanceof Error ? error : new Error("NETWORK")));
+      }
+    });
+  }
+
+  // src/extractor.ts
+  function bestSrcset(value) {
+    if (!value) return "";
+    let best = "";
+    let bestDensity = -1;
+    for (const item of value.split(",")) {
+      const parts = item.trim().split(/\s+/);
+      if (!parts[0]) continue;
+      const density = Number.parseFloat(parts[1] || "1x") || 1;
+      if (density > bestDensity) {
+        best = parts[0];
+        bestDensity = density;
+      }
+    }
+    return best;
+  }
+  function placeholder(source) {
+    return !source || source === "about:blank" || /^data:image\/gif;base64,R0lGODlhAQAB/i.test(source);
+  }
+  function imageSource(image) {
+    const candidates = [
+      image.getAttribute("data-original"),
+      image.getAttribute("data-lazy-src"),
+      image.getAttribute("data-src"),
+      image.getAttribute("data-url"),
+      image.getAttribute("data-fullsrc"),
+      image.getAttribute("data-large_image"),
+      image.getAttribute("data-actualsrc"),
+      image.currentSrc,
+      bestSrcset(image.getAttribute("srcset")),
+      bestSrcset(image.getAttribute("data-srcset")),
+      image.getAttribute("src")
+    ];
+    return candidates.find((candidate) => Boolean(candidate && !placeholder(candidate))) || "";
+  }
+  function base64(bytes) {
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 32768) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+    }
+    return btoa(binary);
+  }
+  function mimeOf(bytes, declared) {
+    if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return "image/png";
+    if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+    if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
+    return declared.split(";", 1)[0].toLowerCase();
+  }
+  function validateImage(bytes, declared) {
+    if (bytes.length === 0) throw new Error("EMPTY_IMAGE");
+    if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
+    const mime = mimeOf(bytes, declared);
+    if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
+    return { mime, data: base64(bytes) };
+  }
+  async function imageResource(image) {
+    var _a, _b;
+    if (image.url.startsWith("data:")) {
+      const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(image.url);
+      if (!match) throw new Error("INVALID_IMAGE");
+      let bytes2;
+      if (match[2]) {
+        const binary = atob(match[3]);
+        bytes2 = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      } else bytes2 = new TextEncoder().encode(decodeURIComponent(match[3]));
+      return validateImage(bytes2, match[1] || "");
+    }
+    if (!/^https?:\/\//i.test(image.url)) throw new Error("UNSUPPORTED_IMAGE_URL");
+    const response = await rawRequest({ method: "GET", url: image.url, responseType: "arraybuffer", timeout: 2e4 });
+    if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
+    let bytes;
+    if (response.response instanceof ArrayBuffer) bytes = new Uint8Array(response.response);
+    else if (response.response instanceof Blob) bytes = new Uint8Array(await response.response.arrayBuffer());
+    else {
+      const text = response.responseText || "";
+      bytes = Uint8Array.from(text, (character) => character.charCodeAt(0) & 255);
+    }
+    const headers = String(response.responseHeaders || "");
+    const declared = ((_b = (_a = /content-type:\s*([^\r\n]+)/i.exec(headers)) == null ? void 0 : _a[1]) == null ? void 0 : _b.trim()) || "";
+    return validateImage(bytes, declared);
+  }
+
+  // src/visual.ts
   var PDF_CONTENT_RATIO = 746 / 499;
   var MAX_VISUAL_PAGES = 200;
   var MAX_INLINE_RESOURCES = 1500;
@@ -654,163 +835,5 @@
       warnings
     };
   }
-
-  // src/bridge.ts
-  function requester() {
-    if (typeof GM_xmlhttpRequest === "function") return (options) => GM_xmlhttpRequest(options);
-    const modern = typeof GM !== "undefined" ? GM : void 0;
-    if (typeof (modern == null ? void 0 : modern.xmlHttpRequest) === "function") {
-      return (options) => modern.xmlHttpRequest(options);
-    }
-    if (typeof fetch === "function") return fetchRequester;
-    throw new Error("BRIDGE_API_UNAVAILABLE");
-  }
-  function rawRequest(options) {
-    return new Promise((resolve, reject) => {
-      var _a;
-      let request;
-      try {
-        request = requester();
-      } catch (error) {
-        reject(error);
-        return;
-      }
-      let settled = false;
-      let abort;
-      let timer;
-      const finish = (callback) => {
-        if (settled) return;
-        settled = true;
-        if (timer !== void 0) clearTimeout(timer);
-        callback();
-      };
-      const timeoutMs = Number(options.timeout || 0);
-      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
-        timer = setTimeout(() => {
-          try {
-            abort == null ? void 0 : abort();
-          } catch (e) {
-          }
-          finish(() => reject(new Error("TIMEOUT")));
-        }, timeoutMs);
-      }
-      try {
-        const handle = request({ ...options, onload: (response) => finish(() => resolve(response)), onerror: () => finish(() => reject(new Error("NETWORK"))), onabort: () => finish(() => reject(new Error("CANCELLED"))), ontimeout: () => finish(() => reject(new Error("TIMEOUT"))) });
-        abort = (_a = handle == null ? void 0 : handle.abort) == null ? void 0 : _a.bind(handle);
-      } catch (error) {
-        finish(() => reject(error instanceof Error ? error : new Error("NETWORK")));
-      }
-    });
-  }
-  function fetchRequester(options) {
-    const controller = new AbortController();
-    const onload = options.onload;
-    const onerror = options.onerror;
-    const onabort = options.onabort;
-    void fetch(String(options.url), {
-      method: String(options.method || "GET"),
-      headers: options.headers,
-      body: options.data,
-      credentials: "omit",
-      cache: "no-store",
-      signal: controller.signal
-    }).then(async (response) => {
-      const responseHeaders = Array.from(response.headers.entries()).map(([key, value]) => `${key}: ${value}`).join("\r\n");
-      if (options.responseType === "arraybuffer") {
-        onload == null ? void 0 : onload({ status: response.status, responseText: "", response: await response.arrayBuffer(), responseHeaders });
-      } else {
-        const responseText = await response.text();
-        onload == null ? void 0 : onload({ status: response.status, responseText, response: responseText, responseHeaders });
-      }
-    }).catch((error) => {
-      if (controller.signal.aborted) onabort == null ? void 0 : onabort();
-      else onerror == null ? void 0 : onerror(error);
-    });
-    return { abort: () => controller.abort() };
-  }
-
-  // src/extractor.ts
-  function imageSource(image) {
-    const candidates = [
-      image.getAttribute("data-original"),
-      image.getAttribute("data-lazy-src"),
-      image.getAttribute("data-src"),
-      image.getAttribute("data-url"),
-      image.getAttribute("data-fullsrc"),
-      image.getAttribute("data-large_image"),
-      image.getAttribute("data-actualsrc"),
-      image.currentSrc,
-      bestSrcset(image.getAttribute("srcset")),
-      bestSrcset(image.getAttribute("data-srcset")),
-      image.getAttribute("src")
-    ];
-    return candidates.find((candidate) => Boolean(candidate && !placeholder(candidate))) || "";
-  }
-  function placeholder(source) {
-    return !source || source === "about:blank" || /^data:image\/gif;base64,R0lGODlhAQAB/i.test(source);
-  }
-  function bestSrcset(value) {
-    if (!value) return "";
-    let best = "";
-    let bestDensity = -1;
-    for (const item of value.split(",")) {
-      const parts = item.trim().split(/\s+/);
-      if (!parts[0]) continue;
-      const density = Number.parseFloat(parts[1] || "1x") || 1;
-      if (density > bestDensity) {
-        best = parts[0];
-        bestDensity = density;
-      }
-    }
-    return best;
-  }
-  async function imageResource(image) {
-    var _a, _b;
-    if (image.url.startsWith("data:")) {
-      const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(image.url);
-      if (!match) throw new Error("INVALID_IMAGE");
-      let bytes2;
-      if (match[2]) {
-        const binary = atob(match[3]);
-        bytes2 = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-      } else bytes2 = new TextEncoder().encode(decodeURIComponent(match[3]));
-      return validateImage(bytes2, match[1] || "");
-    }
-    if (!/^https?:\/\//i.test(image.url)) throw new Error("UNSUPPORTED_IMAGE_URL");
-    const response = await rawRequest({ method: "GET", url: image.url, responseType: "arraybuffer", timeout: 2e4 });
-    if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
-    let bytes;
-    if (response.response instanceof ArrayBuffer) bytes = new Uint8Array(response.response);
-    else if (response.response instanceof Blob) bytes = new Uint8Array(await response.response.arrayBuffer());
-    else {
-      const text = response.responseText || "";
-      bytes = Uint8Array.from(text, (character) => character.charCodeAt(0) & 255);
-    }
-    const headers = String(response.responseHeaders || "");
-    const declared = ((_b = (_a = /content-type:\s*([^\r\n]+)/i.exec(headers)) == null ? void 0 : _a[1]) == null ? void 0 : _b.trim()) || "";
-    return validateImage(bytes, declared);
-  }
-  function validateImage(bytes, declared) {
-    if (bytes.length === 0) throw new Error("EMPTY_IMAGE");
-    if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
-    const mime = mimeOf(bytes, declared);
-    if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
-    return { mime, data: base64(bytes) };
-  }
-  function mimeOf(bytes, declared) {
-    if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return "image/png";
-    if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
-    if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
-    return declared.split(";", 1)[0].toLowerCase();
-  }
-  function base64(bytes) {
-    let binary = "";
-    for (let offset = 0; offset < bytes.length; offset += 32768) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
-    }
-    return btoa(binary);
-  }
-
-  // src/entry.ts
-  window.PdfBlitzkriegVisual = __toCommonJS(visual_exports);
+  return __toCommonJS(visual_exports);
 })();
