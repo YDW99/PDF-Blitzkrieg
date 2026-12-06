@@ -1,0 +1,13 @@
+Artifact root: /mnt/agents/output/app
+APK: /mnt/agents/output/PDF-Blitzkrieg-v0.1.6-调试版.apk | 13320821 bytes | SHA-256 00b03646445d2f93b87d38f0a270a09fec1e654302eeef48ea854d2fe8aa8100
+Userscript: /mnt/agents/output/Blitzkrieg-Extractor.user.js | 72583 bytes | SHA-256 38543be06b9e236a63c069762a000dce2d7d0ecdbce11ba6c27b5de57395635f
+
+== Clean-build result and JVM tests ==
+Traceback (most recent call last):
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 279, in <module>
+    main()
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 49, in main
+    require("226f23081eba18a9ed9ba1b2833216234dda0ee5e82fd4c821817b45cdc4805b" in build_log,
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 37, in require
+    raise AssertionError(message)
+AssertionError: Clean-build font input hash is missing

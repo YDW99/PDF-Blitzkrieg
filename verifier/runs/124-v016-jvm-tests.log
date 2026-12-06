@@ -1,0 +1,66 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :bridge:generateDebugResValues UP-TO-DATE
+> Task :bridge:generateDebugResources UP-TO-DATE
+> Task :bridge:packageDebugResources UP-TO-DATE
+> Task :bridge:parseDebugLocalResources UP-TO-DATE
+> Task :bridge:generateDebugRFile UP-TO-DATE
+> Task :bridge:javaPreCompileDebug UP-TO-DATE
+> Task :bridge:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:javaPreCompileDebugUnitTest
+> Task :core:verifyVisualTextFont
+> Task :core:preBuild
+> Task :core:preDebugBuild
+> Task :core:generateDebugResValues UP-TO-DATE
+> Task :core:generateDebugResources UP-TO-DATE
+> Task :core:packageDebugResources UP-TO-DATE
+> Task :core:parseDebugLocalResources UP-TO-DATE
+> Task :core:generateDebugRFile UP-TO-DATE
+> Task :core:compileDebugKotlin UP-TO-DATE
+> Task :core:javaPreCompileDebug UP-TO-DATE
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:preDebugUnitTestBuild
+> Task :core:writeDebugAarMetadata UP-TO-DATE
+> Task :bridge:generateDebugUnitTestStubRFile
+> Task :bridge:compileDebugKotlin UP-TO-DATE
+> Task :bridge:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :bridge:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :bridge:compileDebugUnitTestKotlin
+> Task :bridge:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :bridge:processDebugJavaRes UP-TO-DATE
+> Task :bridge:processDebugUnitTestJavaRes
+> Task :core:compileDebugLibraryResources UP-TO-DATE
+> Task :core:generateDebugUnitTestResValues
+> Task :core:checkDebugUnitTestAarMetadata
+> Task :core:mapDebugUnitTestSourceSetPaths
+> Task :core:generateDebugUnitTestResources
+> Task :core:mergeDebugUnitTestResources
+> Task :core:extractDeepLinksDebug UP-TO-DATE
+> Task :core:processDebugManifest UP-TO-DATE
+> Task :core:processDebugUnitTestManifest
+> Task :core:javaPreCompileDebugUnitTest
+> Task :core:mergeDebugShaders UP-TO-DATE
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets UP-TO-DATE
+> Task :core:processDebugUnitTestResources
+> Task :core:mergeDebugUnitTestAssets
+> Task :core:packageDebugUnitTestForUnitTest
+> Task :core:generateDebugUnitTestConfig
+> Task :core:processDebugJavaRes UP-TO-DATE
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugUnitTestJavaRes
+> Task :bridge:testDebugUnitTest
+> Task :core:testDebugUnitTest
+
+BUILD SUCCESSFUL in 1m 40s
+49 actionable tasks: 23 executed, 26 up-to-date

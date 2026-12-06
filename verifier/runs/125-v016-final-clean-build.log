@@ -1,0 +1,210 @@
+> Task :core:clean
+> Task :bridge:clean
+> Task :app:clean
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :bridge:generateDebugResValues
+> Task :bridge:generateDebugResources
+> Task :bridge:packageDebugResources
+> Task :bridge:parseDebugLocalResources
+> Task :bridge:generateDebugRFile
+> Task :bridge:javaPreCompileDebug
+> Task :bridge:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:javaPreCompileDebugUnitTest
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :bridge:writeDebugAarMetadata
+> Task :app:generateDebugResValues
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:parseDebugLocalResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :bridge:extractDeepLinksDebug
+> Task :bridge:processDebugManifest
+> Task :bridge:compileDebugLibraryResources
+> Task :app:javaPreCompileDebug
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :bridge:mergeDebugShaders
+> Task :bridge:compileDebugShaders NO-SOURCE
+> Task :bridge:generateDebugAssets UP-TO-DATE
+> Task :bridge:packageDebugAssets
+> Task :app:desugarDebugFileDependencies
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeExtDexDebug
+> Task :app:mergeDebugJniLibFolders
+> Task :bridge:mergeDebugJniLibFolders
+> Task :bridge:mergeDebugNativeLibs NO-SOURCE
+> Task :bridge:copyDebugJniLibsProjectOnly
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:preDebugAndroidTestBuild SKIPPED
+> Task :app:generateDebugAndroidTestResValues
+> Task :app:mapDebugAndroidTestSourceSetPaths
+> Task :app:generateDebugAndroidTestResources
+> Task :app:mergeDebugAndroidTestResources
+> Task :app:javaPreCompileDebugAndroidTest
+> Task :app:mergeDebugAndroidTestShaders
+> Task :app:compileDebugAndroidTestShaders NO-SOURCE
+> Task :app:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :app:desugarDebugAndroidTestFileDependencies
+> Task :app:checkDebugAndroidTestDuplicateClasses
+> Task :app:mergeExtDexDebugAndroidTest
+> Task :app:mergeDebugAndroidTestJniLibFolders
+> Task :app:validateSigningDebugAndroidTest
+> Task :app:writeDebugAndroidTestSigningConfigVersions
+> Task :core:verifyVisualTextFont
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:preBuild
+> Task :core:preDebugBuild
+> Task :core:generateDebugResValues
+> Task :core:generateDebugResources
+> Task :core:packageDebugResources
+> Task :app:mapDebugSourceSetPaths
+> Task :core:parseDebugLocalResources
+> Task :core:javaPreCompileDebug
+> Task :core:generateDebugRFile
+> Task :app:mergeDebugResources
+> Task :core:preDebugUnitTestBuild
+> Task :core:writeDebugAarMetadata
+> Task :core:checkDebugUnitTestAarMetadata
+> Task :core:compileDebugLibraryResources
+> Task :core:generateDebugUnitTestResValues
+> Task :core:mapDebugUnitTestSourceSetPaths
+> Task :core:generateDebugUnitTestResources
+
+> Task :core:compileDebugKotlin
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfForge.kt:54:17 The value 'chunk' assigned to 'var inTransit: PreparedChunk? defined in dev.pdfblitzkrieg.core.PdfForge.generate' is never used
+
+> Task :core:mergeDebugUnitTestResources
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:generateDebugUnitTestStubRFile
+> Task :app:checkDebugAarMetadata
+> Task :core:bundleLibCompileToJarDebug
+> Task :core:bundleLibRuntimeToJarDebug
+> Task :core:extractDeepLinksDebug
+> Task :core:processDebugManifest
+> Task :core:processDebugUnitTestManifest
+> Task :core:processDebugUnitTestResources
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:javaPreCompileDebugUnitTest
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:mergeDebugShaders
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets
+> Task :core:mergeDebugUnitTestAssets
+> Task :bridge:compileDebugKotlin
+> Task :bridge:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:bundleLibRuntimeToJarDebug
+> Task :bridge:bundleLibCompileToJarDebug
+> Task :core:packageDebugUnitTestForUnitTest
+> Task :core:generateDebugUnitTestConfig
+> Task :core:processDebugJavaRes
+> Task :core:processDebugUnitTestJavaRes
+> Task :bridge:compileDebugUnitTestKotlin
+> Task :bridge:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :bridge:processDebugJavaRes
+> Task :bridge:processDebugUnitTestJavaRes
+> Task :core:testDebugUnitTest
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :app:processDebugResources
+> Task :bridge:testDebugUnitTest
+> Task :app:mergeDebugAssets
+> Task :app:compressDebugAssets
+> Task :bridge:bundleLibRuntimeToDirDebug
+> Task :core:bundleLibRuntimeToDirDebug
+> Task :app:mergeLibDexDebug
+> Task :core:mergeDebugJniLibFolders
+> Task :core:mergeDebugNativeLibs NO-SOURCE
+> Task :core:copyDebugJniLibsProjectOnly
+> Task :app:mergeDebugNativeLibs NO-SOURCE
+> Task :app:stripDebugDebugSymbols NO-SOURCE
+> Task :core:preDebugAndroidTestBuild
+> Task :core:checkDebugAndroidTestAarMetadata
+> Task :core:generateDebugAndroidTestResValues
+> Task :core:mapDebugAndroidTestSourceSetPaths
+> Task :core:generateDebugAndroidTestResources
+> Task :core:mergeDebugAndroidTestResources
+> Task :core:processDebugAndroidTestManifest
+> Task :core:processDebugAndroidTestResources
+
+> Task :app:compileDebugKotlin
+w: file:///mnt/agents/output/app/app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt:65:16 'setter for statusBarColor: Int' is deprecated. Deprecated in Java
+w: file:///mnt/agents/output/app/app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt:66:16 'setter for navigationBarColor: Int' is deprecated. Deprecated in Java
+
+> Task :app:compileDebugJavaWithJavac
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:compileDebugUnitTestKotlin NO-SOURCE
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:compileDebugAndroidTestKotlin
+> Task :core:javaPreCompileDebugAndroidTest
+> Task :core:compileDebugAndroidTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugJavaRes
+> Task :app:processDebugUnitTestJavaRes NO-SOURCE
+> Task :app:testDebugUnitTest NO-SOURCE
+> Task :core:mergeDebugAndroidTestShaders
+> Task :core:compileDebugAndroidTestShaders NO-SOURCE
+> Task :core:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :core:mergeDebugAndroidTestAssets
+> Task :app:dexBuilderDebug
+> Task :app:mergeDebugGlobalSynthetics
+> Task :core:compressDebugAndroidTestAssets
+> Task :app:mergeProjectDexDebug
+> Task :core:desugarDebugAndroidTestFileDependencies
+> Task :core:dexBuilderDebugAndroidTest
+> Task :app:mergeDebugJavaResource
+> Task :core:mergeDebugAndroidTestGlobalSynthetics
+> Task :core:processDebugAndroidTestJavaRes
+> Task :core:mergeDebugAndroidTestJavaResource
+> Task :core:checkDebugAndroidTestDuplicateClasses
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+> Task :core:mergeExtDexDebugAndroidTest
+> Task :core:mergeLibDexDebugAndroidTest
+> Task :core:mergeProjectDexDebugAndroidTest
+> Task :core:mergeDebugAndroidTestJniLibFolders
+> Task :core:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :core:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :app:processDebugAndroidTestManifest
+> Task :core:validateSigningDebugAndroidTest
+> Task :app:generateDebugAndroidTestBuildConfig
+> Task :core:writeDebugAndroidTestSigningConfigVersions
+> Task :app:checkDebugAndroidTestAarMetadata
+> Task :app:processDebugAndroidTestResources
+> Task :core:packageDebugAndroidTest
+> Task :core:createDebugAndroidTestApkListingFileRedirect
+> Task :core:assembleDebugAndroidTest
+> Task :app:mergeDebugAndroidTestAssets
+> Task :app:compressDebugAndroidTestAssets
+> Task :app:mergeLibDexDebugAndroidTest
+> Task :app:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :app:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :app:compileDebugAndroidTestKotlin
+> Task :app:compileDebugAndroidTestJavaWithJavac
+> Task :app:dexBuilderDebugAndroidTest
+> Task :app:mergeDebugAndroidTestGlobalSynthetics
+> Task :app:processDebugAndroidTestJavaRes
+> Task :app:mergeProjectDexDebugAndroidTest
+> Task :app:mergeDebugAndroidTestJavaResource
+> Task :app:packageDebugAndroidTest
+> Task :app:createDebugAndroidTestApkListingFileRedirect
+> Task :app:assembleDebugAndroidTest
+
+BUILD SUCCESSFUL in 33s
+157 actionable tasks: 157 executed
