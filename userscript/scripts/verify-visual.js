@@ -41,7 +41,7 @@ async page => {
   };
 
   await page.addScriptTag({ path: "dist/visual-browser.js" });
-  await page.screenshot({ path: `${output}/076-v015-portal-source.png`, fullPage: true });
+  await page.screenshot({ path: `${output}/117-v016-portal-source.png`, fullPage: true });
   const copyCheck = await page.evaluate(() => {
     const element = document.querySelector(".copy-check");
     const range = document.createRange();
@@ -80,7 +80,7 @@ async page => {
     if (!resource || resource.mime !== "image/jpeg" || !resource.data) throw new Error(`slice ${index} resource missing`);
     const size = await page.evaluate(data => atob(data).length, resource.data);
     if (size === 0 || size > 5 * 1024 * 1024) throw new Error(`slice ${index} byte limit mismatch`);
-    await saveHref(`076-v015-portal-slice-${index + 1}.jpg`, `data:image/jpeg;base64,${resource.data}`);
+    await saveHref(`117-v016-portal-slice-${index + 1}.jpg`, `data:image/jpeg;base64,${resource.data}`);
   }
   const joinedText = documentRuns.map(run => run.text).join("");
   for (const expected of ["城市门户", "热门头条", "焦点头条必须在横幅下方保持原有层级", "Selectable English text", "中文换行文本必须按浏览器实际行框保存"]) {
@@ -95,7 +95,7 @@ async page => {
     return center >= copyCheck.top && center <= copyCheck.bottom && run.x < copyCheck.right && run.x + run.width > copyCheck.left;
   });
   if (wrappedRuns.length !== copyCheck.lineBoxes) throw new Error(`wrapped line mismatch: browser=${copyCheck.lineBoxes}, contract=${wrappedRuns.length}`);
-  await saveJson("076-v015-portal-contract.json", contract);
+  await saveJson("117-v016-portal-contract.json", contract);
 
   const crossSlice = await page.evaluate(async boundary => {
     const marker = "跨页唯一定位句不得重复";
@@ -174,6 +174,6 @@ async page => {
     realAndroidTextExtraction: "not_run_by_this_browser_check",
     pdfReaderSelection: "not_run_by_this_browser_check"
   };
-  await saveJson("076-v015-browser-visual.json", report);
+  await saveJson("117-v016-browser-visual.json", report);
   return report;
 }
