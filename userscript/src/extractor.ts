@@ -4,8 +4,8 @@ export interface PendingImage { ref: string; url: string; widthHint: number }
 export interface ExtractionResult {
   contract: {
     contract: "pdf-blitzkrieg/page-content";
-    version: 1;
-    meta: { title: string; sourceUrl: string; createdAt: string; layout?: "visual" | "article" };
+    version: 1 | 2;
+    meta: { title: string; sourceUrl: string; createdAt: string; layout?: "structured" | "visual" | "article" };
     pages: { blocks: Record<string, unknown>[] }[];
     resources: Record<string, { mime: string; data: string }>;
   };
@@ -253,7 +253,6 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
       if (!ref) {
         ref = `img://${images.length}`;
         refsByUrl.set(url, ref);
-        images.push({ ref, url, widthHint });
       }
       blocks.push({ type: "image", ref, widthHint });
     }
