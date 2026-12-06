@@ -1,5 +1,6 @@
 package dev.pdfblitzkrieg.bridge
 
+import android.content.res.AssetManager
 import dev.pdfblitzkrieg.core.ContractException
 import dev.pdfblitzkrieg.core.ImageLimitException
 import dev.pdfblitzkrieg.core.Limits
@@ -15,9 +16,10 @@ class BridgeServer(
     outputProvider: OutputProvider,
     private val syncTimeoutMs: Long = 120_000,
     jobStore: JobStore? = null,
+    visualTextAssets: AssetManager? = null,
 ) {
     private val auth = BridgeAuth(tokenProvider)
-    private val jobs = jobStore ?: JobStore(outputProvider)
+    private val jobs = jobStore ?: JobStore(outputProvider, visualTextAssets = visualTextAssets)
     private val handler = RequestHandler(appVersion, auth, jobs, syncTimeoutMs)
     private var server: Httpd? = null
     @Volatile var boundPort: Int? = null; private set

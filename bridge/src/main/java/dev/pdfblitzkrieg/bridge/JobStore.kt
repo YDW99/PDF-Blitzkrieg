@@ -1,5 +1,7 @@
 package dev.pdfblitzkrieg.bridge
 
+import android.content.res.AssetManager
+import dev.pdfblitzkrieg.core.GenerationOptions
 import dev.pdfblitzkrieg.core.PageContentContract
 import dev.pdfblitzkrieg.core.PdfForge
 import dev.pdfblitzkrieg.core.RenderTask
@@ -26,6 +28,7 @@ class JobStore(
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "PDF-Blitzkrieg-Timeout").apply { isDaemon = true }
     },
+    private val visualTextAssets: AssetManager? = null,
 ) {
     enum class State { QUEUED, RUNNING, COMPLETE, FAILED, CANCELLED }
 
@@ -48,7 +51,13 @@ class JobStore(
     private val submitLock = Any()
     @Volatile private var closed = false
     internal var generator: (PageContentContract, OutputStream, (Int, Int) -> Unit, RenderTask) -> dev.pdfblitzkrieg.core.GenerationStats =
-        { contract, stream, progress, task -> PdfForge.generate(contract, stream, progress = progress, task = task) }
+        { contract, stream, progress, task ->
+            PdfForge.generate(
+                contract, stream,
+                options = GenerationOptions(visualTextAssets = visualTextAssets),
+                progress = progress, task = task,
+            )
+        }
 
     fun submit(contract: PageContentContract): String {
         prune()
