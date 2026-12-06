@@ -1,0 +1,55 @@
+Picked up JAVA_TOOL_OPTIONS: -Duser.home=/mnt/agents/work/pb-tools/home
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :bridge:clean UP-TO-DATE
+> Task :app:clean UP-TO-DATE
+> Task :core:clean UP-TO-DATE
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :bridge:generateDebugResValues
+> Task :bridge:generateDebugResources
+> Task :bridge:packageDebugResources
+> Task :bridge:parseDebugLocalResources
+> Task :bridge:generateDebugRFile
+> Task :bridge:javaPreCompileDebug
+> Task :bridge:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:javaPreCompileDebugUnitTest
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :bridge:writeDebugAarMetadata
+> Task :app:generateDebugResValues
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:parseDebugLocalResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :bridge:extractDeepLinksDebug
+> Task :bridge:processDebugManifest
+> Task :bridge:compileDebugLibraryResources FAILED
+> Task :core:verifyVisualTextFont
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':bridge:compileDebugLibraryResources'.
+> A failure occurred while executing com.android.build.gradle.tasks.CompileLibraryResourcesTask$CompileLibraryResourcesAction
+   > Could not isolate value com.android.build.gradle.tasks.CompileLibraryResourcesTask$CompileLibraryResourcesParams_Decorated@2d8c66ed of type CompileLibraryResourcesTask.CompileLibraryResourcesParams
+      > Could not resolve all files for configuration ':bridge:detachedConfiguration2'.
+         > Could not resolve com.android.tools.build:aapt2:8.7.3-12006047.
+           Required by:
+               project :bridge
+            > No cached version of com.android.tools.build:aapt2:8.7.3-12006047 available for offline mode.
+            > No cached version of com.android.tools.build:aapt2:8.7.3-12006047 available for offline mode.
+            > No cached version of com.android.tools.build:aapt2:8.7.3-12006047 available for offline mode.
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 14s
+24 actionable tasks: 21 executed, 3 up-to-date

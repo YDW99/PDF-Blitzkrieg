@@ -1,0 +1,13 @@
+Artifact root: /mnt/agents/output/app
+APK: /mnt/agents/output/PDF-Blitzkrieg-v0.2.0-调试版.apk | 13337781 bytes | SHA-256 3fdf316d23e0b1d158baa46334b2738b22b196b0f013ae565c076204afd058a8
+Userscript: /mnt/agents/output/Blitzkrieg-Extractor.user.js | 94195 bytes | SHA-256 b10d6cf9aaad1154699bf5049f5a6544b6cda853b4cce869c803357796cc8ec0
+
+== Clean-build result and JVM tests ==
+Traceback (most recent call last):
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 312, in <module>
+    main()
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 50, in main
+    require("--no-build-cache" in build_log, "Clean-build command did not disable the build cache")
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 38, in require
+    raise AssertionError(message)
+AssertionError: Clean-build command did not disable the build cache

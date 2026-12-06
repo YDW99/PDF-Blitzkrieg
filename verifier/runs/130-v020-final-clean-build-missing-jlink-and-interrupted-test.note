@@ -1,0 +1,1 @@
+App Java compilation failed because the runtime lacked bin/jlink. Core test worker 21733 was intentionally terminated after sustained slow persistent-mount Robolectric reads; exit 143 is an infrastructure retry, not a test assertion result.
