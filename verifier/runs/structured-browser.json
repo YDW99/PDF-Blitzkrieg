@@ -1,0 +1,64 @@
+{
+  "status": "passed",
+  "browser": "Chromium via playwright-cli",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.0.0 Safari/537.36",
+  "fixture": "08-structured-elements.html",
+  "viewportCss": {
+    "width": 390,
+    "height": 844
+  },
+  "contractVersion": 2,
+  "layout": "structured",
+  "sourcePages": 2,
+  "elementCounts": {
+    "rect": 8,
+    "text": 17,
+    "image": 4,
+    "role:image": 1,
+    "role:icon": 1,
+    "role:fallback": 2
+  },
+  "localResourceRefs": [
+    "img://icon-0",
+    "img://fallback-1",
+    "img://fallback-2"
+  ],
+  "localResourcesBoundedToOwnRegions": true,
+  "legacyWholePageImageBlocks": 0,
+  "hiddenTextExcluded": true,
+  "domOrderRetained": true,
+  "crossPageImages": [
+    {
+      "pageIndex": 0,
+      "type": "image",
+      "ref": "img://structured-0",
+      "x": 250,
+      "y": 438,
+      "width": 100,
+      "height": 70,
+      "role": "image",
+      "fit": "cover",
+      "radius": 0
+    },
+    {
+      "pageIndex": 1,
+      "type": "image",
+      "ref": "img://structured-0",
+      "x": 250,
+      "y": -20,
+      "width": 100,
+      "height": 70,
+      "role": "image",
+      "fit": "cover",
+      "radius": 0
+    }
+  ],
+  "warnings": [
+    "2 处画布或复杂背景已按独立局部图像保留，未生成整页截图"
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "realXBrowser": "not_run: no physical X Browser device attached",
+  "realAndroidPdf": "not_run_by_this_browser_check",
+  "pdfReaderSelection": "not_run_by_this_browser_check"
+}

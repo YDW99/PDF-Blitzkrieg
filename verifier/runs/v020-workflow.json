@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "browser": "Chromium via playwright-cli",
+  "userscriptVersion": "0.2.0",
+  "bridge": "mocked HTTP responses; not an Android device test",
+  "menus": [
+    "设置本地桥令牌",
+    "使用元素保真布局（默认）",
+    "使用整页快照（兼容模式）",
+    "使用正文重排（文章模式）"
+  ],
+  "structured": {
+    "contractVersion": 2,
+    "sourcePages": 3,
+    "textElements": 48,
+    "rectElements": 30,
+    "imageElements": 7,
+    "ordinaryResourceCount": 1,
+    "status": "元素保真 PDF 已生成 · 1 条警告"
+  },
+  "article": {
+    "sourcePages": 1,
+    "status": "正文重排 PDF 已生成 · 1 页"
+  },
+  "visualCompatibility": {
+    "contractVersion": 1,
+    "sourcePages": 3,
+    "status": "整页快照 PDF 已生成 · 3 页"
+  },
+  "fallback": {
+    "sourcePages": 1,
+    "status": "正文重排 PDF 已生成 · 1 条警告"
+  },
+  "pageErrors": [],
+  "consoleErrors": [],
+  "realSohu": "not_run",
+  "realXBrowser": "not_run"
+}
