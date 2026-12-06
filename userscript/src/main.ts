@@ -2,7 +2,8 @@ import { findBridge, jsonRequest, readValue, writeValue } from "./bridge";
 import { extractDocument, imageResource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
 import { preparePage } from "./readiness";
-import { captureVisualDocument } from "./visual";
+import { captureVisualDocument, normalizeImageResource } from "./visual";
+import { captureStructuredDocument } from "./structured";
 
 const BUTTON_ID = "pdf-blitzkrieg-generate";
 const STYLE_ID = "pdf-blitzkrieg-style";
@@ -11,10 +12,11 @@ const PAGE_BUDGET_MS = 180_000;
 const IMAGE_BUDGET_MS = 90_000;
 const TOTAL_BUDGET_MS = 8 * 60_000;
 
-type LayoutMode = "visual" | "article";
+type LayoutMode = "structured" | "visual" | "article";
 
 function layoutMode(): LayoutMode {
-  return readValue<string>("layoutMode", "visual") === "article" ? "article" : "visual";
+  const saved = readValue<string>("layoutMode", "structured");
+  return saved === "visual" || saved === "article" ? saved : "structured";
 }
 
 function token(): string {
@@ -52,9 +54,13 @@ function install(): void {
       writeValue("bridgePort", 0);
       alert("令牌已保存");
     });
-    GM_registerMenuCommand("使用原版网页布局（默认）", () => {
+    GM_registerMenuCommand("使用元素保真布局（默认）", () => {
+      writeValue("layoutMode", "structured");
+      alert("已选择元素保真：文本、图片、图标和容器按原顺序独立输出");
+    });
+    GM_registerMenuCommand("使用整页快照（兼容模式）", () => {
       writeValue("layoutMode", "visual");
-      alert("已选择原版网页布局：保留栏目、卡片、图片和相对位置");
+      alert("已选择整页快照：保留外观，但页面主体是位图，仅建议兼容复杂页面时使用");
     });
     GM_registerMenuCommand("使用正文重排（文章模式）", () => {
       writeValue("layoutMode", "article");
@@ -145,8 +151,19 @@ export class Workflow {
             if (extracted.contract.pages[0].blocks.length === 0) throw new Error("EMPTY_PAGE");
             return extracted;
           }
-          this.status("正在保留网页视觉布局…");
+          const mode = layoutMode();
+          this.status(mode === "structured" ? "正在提取独立网页元素…" : "正在保留整页视觉快照…");
           try {
+            if (mode === "structured") {
+              const structured = await captureStructuredDocument(document, {
+                shouldCancel,
+                onProgress: (completed, total) => {
+                  if (this.running && total > 0) this.status(`处理独立图标与局部内容 ${completed}/${total}…`);
+                },
+              });
+              if (!structured.contract.pages.length) throw new Error("EMPTY_PAGE");
+              return structured;
+            }
             const visual = await captureVisualDocument(document, {
               shouldCancel,
               onProgress: (completed, total, phase) => {
@@ -159,12 +176,14 @@ export class Workflow {
             if (!visual.contract.pages.length) throw new Error("EMPTY_PAGE");
             return visual;
           } catch (error) {
-            const code = error instanceof Error ? error.message : "VISUAL_RENDER_FAILED";
+            const code = error instanceof Error ? error.message : "STRUCTURED_RENDER_FAILED";
             if (code === "CANCELLED" || code === "PAGE_TIMEOUT") throw error;
-            console.warn("PDF Blitzkrieg visual capture failed; using article fallback", error);
-            this.status("视觉快照不可用，正在降级为正文重排…");
+            console.warn(`PDF Blitzkrieg ${mode} capture failed; using article fallback`, error);
+            this.status(mode === "structured" ? "元素提取不可用，正在降级为正文重排…" : "视觉快照不可用，正在降级为正文重排…");
             const fallback = extractDocument(document);
-            fallback.warnings.unshift(`原版网页布局生成失败（${code}），已降级为正文重排；PDF 不保留网页原版布局`);
+            fallback.warnings.unshift(mode === "structured"
+              ? `元素保真生成失败（${code}），已降级为正文重排；PDF 不保留网页原布局`
+              : `整页快照生成失败（${code}），已降级为正文重排；PDF 不保留网页原版布局`);
             if (fallback.contract.pages[0].blocks.length === 0) throw new Error("EMPTY_PAGE");
             return fallback;
           }
@@ -184,6 +203,7 @@ export class Workflow {
   private async loadImages(extracted: ExtractionResult): Promise<void> {
     let cursor = 0;
     let completed = 0;
+    let totalCharacters = Object.values(extracted.contract.resources).reduce((sum, resource) => sum + resource.data.length, 0);
     const deadline = Date.now() + IMAGE_BUDGET_MS;
     const worker = async () => {
       while (cursor < extracted.images.length) {
@@ -193,14 +213,22 @@ export class Workflow {
         const image = extracted.images[index];
         this.status(`处理图片 ${Math.min(completed + 1, extracted.images.length)}/${extracted.images.length}…`);
         try {
-          const resource = await imageResource(image);
+          let resource = await imageResource(image, { allowBrowserFormats: extracted.contract.version === 2 });
+          if (extracted.contract.version === 2) resource = await normalizeImageResource(document, resource);
           this.checkpoint();
+          totalCharacters += resource.data.length;
+          if (totalCharacters > 44 * 1024 * 1024) throw new Error("TOO_LARGE");
           extracted.contract.resources[image.ref] = resource;
         } catch (error) {
-          if (error instanceof Error && error.message === "CANCELLED") throw error;
+          if (error instanceof Error && ["CANCELLED", "TOO_LARGE"].includes(error.message)) throw error;
           extracted.warnings.push(`已跳过图片 ${image.ref}`);
           for (const page of extracted.contract.pages) {
-            page.blocks = page.blocks.filter((block: Record<string, any>) => block.ref !== image.ref);
+            page.blocks = page.blocks.map((block: Record<string, any>) => {
+              if (block.type === "layout" && Array.isArray(block.elements)) {
+                return { ...block, elements: block.elements.filter((element: Record<string, any>) => element.ref !== image.ref) };
+              }
+              return block;
+            }).filter((block: Record<string, any>) => block.ref !== image.ref);
           }
         } finally {
           completed++;
@@ -291,7 +319,8 @@ export class Workflow {
     const failedPages = Number(result.failedPages || 0);
     const warningCount = Number(result.warnings?.length || 0) + extracted.warnings.length + failedPages;
     this.button.style.background = warningCount ? "#a15c00" : "#18794e";
-    const layoutLabel = extracted.contract.meta.layout === "visual" ? "原版布局" : "正文重排";
+    const layoutLabel = extracted.contract.meta.layout === "structured" ? "元素保真"
+      : extracted.contract.meta.layout === "visual" ? "整页快照" : "正文重排";
     this.status(warningCount
       ? `${layoutLabel} PDF 已生成 · ${warningCount} 条警告`
       : `${layoutLabel} PDF 已生成 · ${result.pages || 0} 页`);
@@ -360,7 +389,7 @@ export class Workflow {
     switch (code) {
       case "CANCELLED": return "已取消，未保留未完成 PDF";
       case "TIMEOUT": return "生成超时，已取消并清理";
-      case "PAGE_TIMEOUT": return "页面展开或视觉快照超时，请减少内容后重试";
+      case "PAGE_TIMEOUT": return "页面展开或元素提取超时，请减少内容后重试";
       case "IMAGE_TIMEOUT": return "图片处理超时，请重试";
       case "EMPTY_PAGE": return "未读取到可生成内容，请展开页面后重试";
       case "NO_BRIDGE": return "仍未连接本地桥：请打开 App 并保持同机浏览器";
