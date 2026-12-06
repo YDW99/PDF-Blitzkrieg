@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>结构化元素布局回归</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 390px; background: #fff; }
+    body { color: #172033; font: 16px/1.5 Arial, "Noto Sans CJK SC", sans-serif; }
+    header { height: 72px; padding: 12px 16px; color: #fff; background: #173d7a; }
+    header h1 { margin: 0; font-size: 22px; line-height: 28px; }
+    header p { margin: 3px 0 0; font-size: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; }
+    .card { height: 176px; padding: 10px; border: 2px solid #9db4d8; border-radius: 9px; background: #eef4ff; }
+    .card h2 { margin: 0 0 8px; font-size: 16px; }
+    .card p { margin: 6px 0; font-size: 13px; }
+    .photo { display: block; width: 72px; height: 42px; object-fit: cover; border-radius: 5px; }
+    .icon { display: block; width: 28px; height: 28px; }
+    #canvas-region { display: block; width: 96px; height: 48px; margin: 8px 12px; }
+    #complex-region { width: 340px; height: 116px; margin: 14px 16px; padding: 14px; border-radius: 14px;
+      color: #fff; background: linear-gradient(135deg, #7b2ff7 0%, #f107a3 55%, #ff8a00 100%); }
+    #complex-region p { margin: 0; font-size: 17px; font-weight: 700; }
+    #complex-region small { display: block; margin-top: 8px; color: #fff; }
+    .filler { margin: 12px 16px; padding: 12px; border-left: 4px solid #25a; background: #f5f7fb; }
+    .filler p { margin: 0 0 18px; }
+    #tail { margin: 18px 16px; padding: 14px; border: 1px solid #ccd5e1; }
+    .hidden { display: none; }
+    .invisible { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>STRUCT_FIRST 元素保真</h1>
+    <p>文本、装饰、图片与图标保持浏览器顺序</p>
+  </header>
+  <main>
+    <section class="grid">
+      <article class="card">
+        <h2>STRUCT_SECOND 卡片</h2>
+        <img class="photo" id="ordinary-photo" alt="独立普通图片" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAKklEQVR4nGP8//8/AzGAiShVDAwM/0kBI0Datm0bIcDIyEiCu6IhVQQAGm8xC3X1nE8AAAAASUVORK5CYII=">
+        <p>Selectable English text</p>
+      </article>
+      <article class="card">
+        <svg class="icon" id="svg-icon" viewBox="0 0 24 24" role="img" aria-label="独立图标">
+          <circle cx="12" cy="12" r="10" fill="#ffb300"></circle>
+          <path d="M7 12.5 10.2 16 17 8" fill="none" stroke="#173d7a" stroke-width="2.5"></path>
+        </svg>
+        <p>SVG 必须是独立局部资源</p>
+        <p>不是整页截图</p>
+      </article>
+    </section>
+    <canvas id="canvas-region" width="192" height="96"></canvas>
+    <section id="complex-region">
+      <p>STRUCT_THIRD 复杂背景中的文字仍是文本</p>
+      <small>渐变仅保留为自己的局部装饰图像</small>
+    </section>
+    <p class="hidden">HIDDEN_DISPLAY 不得出现</p>
+    <p class="invisible">HIDDEN_VISIBILITY 不得出现</p>
+    <section class="filler">
+      <p>第四段：分页只改变页面归属，不改变元素顺序。</p>
+      <p>第五段：跨页图片保留同一个源几何，由输出页裁剪。</p>
+      <p>第六段：中英文均可选择、搜索与复制。</p>
+      <p>第七段：卡片背景与边框使用原生矩形绘制。</p>
+    </section>
+    <section id="tail">TAIL_TEXT 尾部独立文字</section>
+  </main>
+  <script>
+    const canvas = document.getElementById("canvas-region");
+    const context = canvas.getContext("2d");
+    const gradient = context.createLinearGradient(0, 0, 192, 96);
+    gradient.addColorStop(0, "#00c6ff");
+    gradient.addColorStop(1, "#0072ff");
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 192, 96);
+    context.fillStyle = "#fff";
+    context.font = "22px sans-serif";
+    context.fillText("CANVAS", 42, 55);
+  </script>
+</body>
+</html>

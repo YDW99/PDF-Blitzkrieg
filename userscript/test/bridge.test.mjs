@@ -14,7 +14,7 @@ function store(initial = {}) {
 }
 
 function success(options) {
-  options.onload({ status: 200, responseText: JSON.stringify({ ok: true, contractVersions: [1] }), response: null });
+  options.onload({ status: 200, responseText: JSON.stringify({ ok: true, contractVersions: [1, 2] }), response: null });
 }
 
 afterEach(() => {
@@ -31,7 +31,7 @@ test("fetch fallback discovers the bridge without any GM API", async () => {
     urls.push(String(url));
     assert.equal(options.credentials, "omit");
     if (String(url).startsWith("http://127.0.0.1:47504/")) {
-      return new Response(JSON.stringify({ ok: true, contractVersions: [1] }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, contractVersions: [1, 2] }), { status: 200 });
     }
     throw new Error("closed");
   };
@@ -79,6 +79,17 @@ test("legacy GM API accepts a healthy cached port", async () => {
   assert.equal(await findBridge(), 47503);
   assert.deepEqual(urls, ["http://127.0.0.1:47503/v1/health"]);
   assert.equal(values.bridgePort, 47503);
+});
+
+test("a legacy v1-only App is not mistaken for the structured bridge", async () => {
+  store({ bridgePort: 47503 });
+  const urls = [];
+  globalThis.GM_xmlhttpRequest = (options) => {
+    urls.push(options.url);
+    options.onload({ status: 200, responseText: JSON.stringify({ ok: true, contractVersions: [1] }), response: null });
+  };
+  assert.equal(await findBridge(), null);
+  assert.equal(urls.length, 11);
 });
 
 test("modern GM API probes all candidates together and persists the lowest healthy port", async () => {
