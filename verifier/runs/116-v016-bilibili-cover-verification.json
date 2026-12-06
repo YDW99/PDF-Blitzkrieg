@@ -1,0 +1,93 @@
+{
+  "status": "passed",
+  "browser": "Chromium via playwright-cli",
+  "fixture": "07-bilibili-covers.html",
+  "placeholder": {
+    "width": 1,
+    "height": 1
+  },
+  "requestCounts": {
+    "cover": 1,
+    "avif": 1,
+    "retry": 2,
+    "missing": 1
+  },
+  "duplicateCoverRequests": 1,
+  "retry": {
+    "attempts": 2,
+    "recovered": true
+  },
+  "avif": {
+    "requests": 1,
+    "decodedAndNormalized": true
+  },
+  "permanentFailure": {
+    "requests": 1,
+    "brokenIconOrAltPixels": false,
+    "bounded": true
+  },
+  "pixels": {
+    "mime": "image/jpeg",
+    "width": 390,
+    "height": 481,
+    "results": [
+      {
+        "id": "cover-a",
+        "red": 210.8,
+        "green": 66.2,
+        "blue": 72.6,
+        "dark": 0,
+        "samples": 25
+      },
+      {
+        "id": "cover-b",
+        "red": 210.8,
+        "green": 66.2,
+        "blue": 72.6,
+        "dark": 0,
+        "samples": 25
+      },
+      {
+        "id": "cover-c",
+        "red": 210.16,
+        "green": 66.68,
+        "blue": 72.6,
+        "dark": 0,
+        "samples": 25
+      },
+      {
+        "id": "cover-avif",
+        "red": 221.12,
+        "green": 59.12,
+        "blue": 81.4,
+        "dark": 0,
+        "samples": 25
+      },
+      {
+        "id": "cover-retry",
+        "red": 210.44,
+        "green": 66.04,
+        "blue": 73.4,
+        "dark": 0,
+        "samples": 25
+      },
+      {
+        "id": "cover-missing",
+        "red": 240,
+        "green": 240,
+        "blue": 240,
+        "dark": 0,
+        "samples": 25
+      }
+    ]
+  },
+  "warnings": [
+    "1 个视觉资源地址不可用，已保留其布局位置"
+  ],
+  "textRuns": 9,
+  "pageErrors": [],
+  "realBilibili": "not_run: deterministic local fixture only",
+  "realXBrowser": "not_run",
+  "realTampermonkey": "not_run",
+  "pdfReaderSelection": "not_run_by_this_browser_check"
+}
