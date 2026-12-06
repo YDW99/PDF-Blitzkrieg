@@ -33,7 +33,10 @@ class BridgeForegroundService : Service() {
         return try {
             OutputStore.cleanupOrphans(applicationContext)
             val tokens = TokenStore(this)
-            val bridge = BridgeServer(BuildConfig.VERSION_NAME, tokens::token, OutputStore(applicationContext))
+            val bridge = BridgeServer(
+                BuildConfig.VERSION_NAME, tokens::token, OutputStore(applicationContext),
+                visualTextAssets = applicationContext.assets,
+            )
             bridge.start()
             server = bridge
             activeServer = bridge

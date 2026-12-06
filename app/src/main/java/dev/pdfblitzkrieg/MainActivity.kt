@@ -25,6 +25,7 @@ import android.widget.TextView
 import android.widget.Toast
 import dev.pdfblitzkrieg.bridge.OutputTransaction
 import dev.pdfblitzkrieg.core.Block
+import dev.pdfblitzkrieg.core.GenerationOptions
 import dev.pdfblitzkrieg.core.Meta
 import dev.pdfblitzkrieg.core.PageContent
 import dev.pdfblitzkrieg.core.PageContentContract
@@ -224,7 +225,13 @@ class MainActivity : Activity() {
                 task.cancellation.throwIfCancelled()
                 val activeTransaction = OutputStore(applicationContext).create(contract.meta.title)
                 transaction = activeTransaction
-                val stats = activeTransaction.outputStream.use { PdfForge.generate(contract, it, task = task) }
+                val stats = activeTransaction.outputStream.use {
+                    PdfForge.generate(
+                        contract, it,
+                        options = GenerationOptions(visualTextAssets = applicationContext.assets),
+                        task = task,
+                    )
+                }
                 task.cancellation.throwIfCancelled()
                 val result = activeTransaction.commit(stats)
                 committed = true

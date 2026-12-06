@@ -46,7 +46,7 @@ class AppUiTest {
                     val body = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                     assertTrue(body.getBoolean("ok"))
                     assertEquals(1, body.getJSONArray("contractVersions").getInt(0))
-                    assertEquals("0.1.4", body.getString("appVersion"))
+                    assertEquals("0.1.5", body.getString("appVersion"))
                 } finally { connection.disconnect() }
             }
         } finally {
