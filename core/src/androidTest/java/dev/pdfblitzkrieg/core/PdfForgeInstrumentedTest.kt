@@ -1,7 +1,9 @@
 package dev.pdfblitzkrieg.core
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.util.Base64
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -46,6 +48,92 @@ class PdfForgeInstrumentedTest {
         }
         renderer.close()
         assertEquals(0, RenderTaskRegistry.size())
+    }
+
+    @Test fun visualTextLayerPreservesPixelsAndWritesExtractableTextObjects() {
+        val image = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(32, 87, 168)) }
+        val encoded = ByteArrayOutputStream().use { output ->
+            image.compress(Bitmap.CompressFormat.PNG, 100, output)
+            Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        }
+        image.recycle()
+        val resources = mapOf("img://visual-text" to ImageResource("image/png", encoded))
+        val imageBlock = Block.Image("img://visual-text", 499)
+        val textBlock = Block.Image(
+            "img://visual-text", 499, 100f, 100f,
+            listOf(
+                VisualTextRun("可选中文文本", 5f, 10f, 60f, 15f, 12f),
+                VisualTextRun("Selectable English", 5f, 35f, 80f, 15f, 12f, true),
+            ),
+        )
+        val directory = File(context.getExternalFilesDir(null), "acceptance").apply { mkdirs() }
+        val textFile = File(directory, "visual-text-layer.pdf")
+        val imageOnlyFile = File(directory, "visual-image-only.pdf")
+        val options = GenerationOptions(visualTextAssets = context.assets)
+        textFile.outputStream().use { output ->
+            val stats = PdfForge.generate(
+                PageContentContract(Meta("Visual text"), listOf(PageContent(listOf(textBlock))), resources),
+                output, options = options,
+            )
+            assertEquals(1, stats.pages)
+        }
+        imageOnlyFile.outputStream().use { output ->
+            PdfForge.generate(
+                PageContentContract(Meta("Image only"), listOf(PageContent(listOf(imageBlock))), resources),
+                output, options = options,
+            )
+        }
+        val textBitmap = renderSinglePage(textFile)
+        val imageBitmap = renderSinglePage(imageOnlyFile)
+        try {
+            assertTrue("The opaque visual image must determine every rendered pixel", textBitmap.sameAs(imageBitmap))
+        } finally {
+            textBitmap.recycle(); imageBitmap.recycle()
+        }
+        // The host pulls this file and independently checks Chinese/English extraction with pdftotext.
+        System.out.println("VISUAL_TEXT_PDF=${textFile.absolutePath}")
+        System.out.println("VISUAL_IMAGE_ONLY_PDF=${imageOnlyFile.absolutePath}")
+        assertTrue(textFile.length() > imageOnlyFile.length())
+        assertEquals(0, RenderTaskRegistry.size())
+    }
+
+    @Test fun directVisualTextCallerCannotBypassGeometryValidation() {
+        val image = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        val encoded = ByteArrayOutputStream().use { output ->
+            image.compress(Bitmap.CompressFormat.PNG, 100, output)
+            Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        }
+        image.recycle()
+        val invalid = Block.Image(
+            "img://invalid", 499, 0f, 100f,
+            listOf(VisualTextRun("must reject", 0f, 0f, 20f, 10f, 10f)),
+        )
+        val contract = PageContentContract(Meta("Invalid"), listOf(PageContent(listOf(invalid))),
+            mapOf("img://invalid" to ImageResource("image/png", encoded)))
+        try {
+            ByteArrayOutputStream().use { PdfForge.generate(contract, it) }
+            fail("Invalid direct visual text geometry must be rejected")
+        } catch (_: ContractException) {
+            // Expected: direct construction receives the same validation as parsed JSON.
+        }
+        assertEquals(0, RenderTaskRegistry.size())
+    }
+
+    private fun renderSinglePage(file: File): Bitmap {
+        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = PdfRenderer(descriptor)
+        try {
+            assertEquals(1, renderer.pageCount)
+            val page = renderer.openPage(0)
+            try {
+                val bitmap = Bitmap.createBitmap(298, 421, Bitmap.Config.ARGB_8888)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                return bitmap
+            } finally { page.close() }
+        } finally {
+            renderer.close()
+            descriptor.close()
+        }
     }
 
     @Test fun repeatedForcedGcAlwaysSettlesAndRegistryDrains() {
