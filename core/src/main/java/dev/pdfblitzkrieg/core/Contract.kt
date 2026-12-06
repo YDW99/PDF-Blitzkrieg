@@ -22,10 +22,27 @@ data class ImageResource(val mime: String, val data: String)
 sealed interface Block {
     data class Heading(val level: Int, val text: String) : Block
     data class Paragraph(val runs: List<TextRun>) : Block
-    data class Image(val ref: String, val widthHint: Int) : Block
+    data class Image(
+        val ref: String,
+        val widthHint: Int,
+        val sourceWidth: Float = 0f,
+        val sourceHeight: Float = 0f,
+        val textRuns: List<VisualTextRun> = emptyList(),
+    ) : Block
     data class Table(val rows: List<List<String>>, val headerRow: Boolean) : Block
 }
 data class TextRun(val text: String, val bold: Boolean = false, val size: Float = 16f, val color: String = "#111111")
+
+/** A browser-laid-out line in the source coordinate system of a visual image block. */
+data class VisualTextRun(
+    val text: String,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+    val fontSize: Float,
+    val bold: Boolean = false,
+)
 
 open class ContractException(message: String) : IllegalArgumentException(message)
 class UnsupportedContractVersion(val requested: Int) : ContractException("Unsupported contract version: $requested")
@@ -37,6 +54,33 @@ object Limits {
     const val MAX_PAGES = 500
     const val MAX_BLOCKS_PER_PAGE = 2_000
     const val MAX_TOTAL_BLOCKS = 20_000
+    const val MAX_VISUAL_TEXT_RUNS_PER_IMAGE = 2_000
+    const val MAX_VISUAL_TEXT_RUNS = 30_000
+    const val MAX_VISUAL_TEXT_CHARS = 600_000
+    const val MAX_VISUAL_TEXT_RUN_CHARS = 2_000
+}
+
+internal fun validateVisualText(image: Block.Image) {
+    if (image.textRuns.isEmpty() && image.sourceWidth == 0f && image.sourceHeight == 0f) return
+    if (!image.sourceWidth.isFinite() || !image.sourceHeight.isFinite() ||
+        image.sourceWidth < 1f || image.sourceHeight < 1f ||
+        image.sourceWidth > 2_000_000f || image.sourceHeight > 2_000_000f) {
+        throw ContractException("Invalid visual source dimensions: ${image.ref}")
+    }
+    if (image.textRuns.size > Limits.MAX_VISUAL_TEXT_RUNS_PER_IMAGE) {
+        throw ContractException("Too many visual text runs: ${image.ref}")
+    }
+    image.textRuns.forEach { run ->
+        if (run.text.isBlank() || run.text.length > Limits.MAX_VISUAL_TEXT_RUN_CHARS ||
+            !run.x.isFinite() || !run.y.isFinite() || !run.width.isFinite() ||
+            !run.height.isFinite() || !run.fontSize.isFinite() ||
+            run.x < 0f || run.y < 0f || run.width <= 0f || run.height <= 0f ||
+            run.fontSize !in 1f..512f ||
+            run.x + run.width > image.sourceWidth + 0.5f ||
+            run.y + run.height > image.sourceHeight + 0.5f) {
+            throw ContractException("Invalid visual text run: ${image.ref}")
+        }
+    }
 }
 
 object ContractParser {
@@ -83,6 +127,11 @@ object ContractParser {
             if (totalBlocks > Limits.MAX_TOTAL_BLOCKS) throw ContractException("Too many total blocks")
             PageContent((0 until blocksJson.length()).map { parseBlock(blocksJson.getJSONObject(it), resources) })
         }
+        val visualRuns = pages.flatMap { page -> page.blocks.filterIsInstance<Block.Image>().flatMap { it.textRuns } }
+        if (visualRuns.size > Limits.MAX_VISUAL_TEXT_RUNS) throw ContractException("Too many total visual text runs")
+        if (visualRuns.sumOf { it.text.length } > Limits.MAX_VISUAL_TEXT_CHARS) {
+            throw ContractException("Too much visual text")
+        }
         return PageContentContract(meta, pages, resources)
     }
 
@@ -111,7 +160,31 @@ object ContractParser {
             if (ref !in resources) throw ContractException("Missing image resource: $ref")
             val width = json.optInt("widthHint", 800)
             if (width !in 16..8_192) throw ContractException("Invalid widthHint")
-            Block.Image(ref, width)
+            val runsJson = json.optJSONArray("textRuns")
+            if (!json.has("sourceWidth") && !json.has("sourceHeight") && runsJson == null) {
+                Block.Image(ref, width)
+            } else {
+                val sourceWidth = json.optDouble("sourceWidth", Double.NaN).toFloat()
+                val sourceHeight = json.optDouble("sourceHeight", Double.NaN).toFloat()
+                if (runsJson != null && runsJson.length() > Limits.MAX_VISUAL_TEXT_RUNS_PER_IMAGE) {
+                    throw ContractException("Too many visual text runs: $ref")
+                }
+                val textRuns = runsJson?.let { runs ->
+                    (0 until runs.length()).map { index ->
+                        val run = runs.getJSONObject(index)
+                        VisualTextRun(
+                            text = run.optString("text"),
+                            x = run.optDouble("x", Double.NaN).toFloat(),
+                            y = run.optDouble("y", Double.NaN).toFloat(),
+                            width = run.optDouble("width", Double.NaN).toFloat(),
+                            height = run.optDouble("height", Double.NaN).toFloat(),
+                            fontSize = run.optDouble("fontSize", Double.NaN).toFloat(),
+                            bold = run.optBoolean("bold"),
+                        )
+                    }
+                } ?: emptyList()
+                Block.Image(ref, width, sourceWidth, sourceHeight, textRuns).also { validateVisualText(it) }
+            }
         }
         "table" -> {
             val rowsJson = json.optJSONArray("rows") ?: throw ContractException("Table rows required")

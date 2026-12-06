@@ -1,5 +1,6 @@
 package dev.pdfblitzkrieg.core
 
+import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.text.SpannableString
@@ -10,7 +11,10 @@ import android.text.style.StyleSpan
 import android.util.Base64
 
 /** Runs exclusively on the fixed preparer pool; never constructs or touches PdfDocument. */
-internal class PagePreparer(private val cancellation: CancellationToken) {
+internal class PagePreparer(
+    private val cancellation: CancellationToken,
+    private val visualTextAssets: AssetManager?,
+) {
 
     fun prepare(index: Int, content: PageContent, resources: Map<String, ImageResource>): PreparedChunk {
         cancellation.throwIfCancelled()
@@ -79,6 +83,8 @@ internal class PagePreparer(private val cancellation: CancellationToken) {
         }
 
         private fun addImage(block: Block.Image) {
+            // Direct Kotlin callers bypass the JSON parser; enforce the same geometry contract.
+            validateVisualText(block)
             val resource = resources.getValue(block.ref)
             val bytes = Base64.decode(resource.data, Base64.DEFAULT)
             if (bytes.size > Limits.IMAGE_BYTES) throw ImageLimitException(block.ref)
@@ -106,6 +112,14 @@ internal class PagePreparer(private val cancellation: CancellationToken) {
             }
             if (y + height > Style.CONTENT_BOTTOM && y > Style.MARGIN) newPage()
             val left = Style.MARGIN + (Style.CONTENT_WIDTH - width) / 2
+            if (block.textRuns.isNotEmpty()) {
+                // Keep real, opaque PDF text below the opaque visual bitmap. The bitmap remains
+                // responsible for appearance; these runs provide selection, search and copying.
+                ops += VisualTextOp(
+                    block.textRuns, left, y, width, height,
+                    block.sourceWidth, block.sourceHeight, visualTextAssets,
+                )
+            }
             ops += ImageOp(bitmap, left, y, width, height)
             estimatedBytes += bitmap.allocationByteCount.toLong()
             y += height + 12

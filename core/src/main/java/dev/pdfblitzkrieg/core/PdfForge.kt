@@ -36,7 +36,7 @@ object PdfForge {
             preparer = Executors.newFixedThreadPool(options.preparerThreads) { runnable ->
                 Thread(runnable, "PDF-Blitzkrieg-Preparer-${System.nanoTime()}").apply { isDaemon = true }
             }
-            val engine = PagePreparer(task.cancellation)
+            val engine = PagePreparer(task.cancellation, options.visualTextAssets)
             var next = 0
 
             fun submitOne() {

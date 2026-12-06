@@ -1,5 +1,6 @@
 package dev.pdfblitzkrieg.core
 
+import android.content.res.AssetManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.TextPaint
@@ -26,6 +27,8 @@ data class GenerationOptions(
     val memoryBudgetBytes: Long = 64L * 1024 * 1024,
     val estimatedChunkBytes: Long = 8L * 1024 * 1024,
     val preparerThreads: Int = defaultPreparerThreads(),
+    /** App assets containing the OFL visual-text font; required only for CJK visual text. */
+    val visualTextAssets: AssetManager? = null,
 ) {
     val queueCapacity: Int = (memoryBudgetBytes / estimatedChunkBytes)
         .toInt().coerceIn(2, 16)
