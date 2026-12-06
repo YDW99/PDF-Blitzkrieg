@@ -97,6 +97,48 @@ class PdfForgeInstrumentedTest {
         assertEquals(0, RenderTaskRegistry.size())
     }
 
+    @Test fun structuredLayoutWritesSelectableTextAndIndependentImages() {
+        fun resource(width: Int, height: Int, color: Int): ImageResource {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+            try {
+                return ByteArrayOutputStream().use { output ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                    ImageResource("image/png", Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP))
+                }
+            } finally { bitmap.recycle() }
+        }
+        val layout = Block.Layout(390f, 800f, listOf(
+            LayoutElement.Rect(0f, 0f, 390f, 800f, fill = "#FFFFFFFF"),
+            LayoutElement.Rect(12f, 12f, 180f, 120f, fill = "#FFEEF4FF", stroke = "#FF173D7A", strokeWidth = 2f, radius = 8f),
+            LayoutElement.Text("结构化文本可选择", 20f, 24f, 150f, 24f, 16f, bold = true, color = "#FF172033"),
+            LayoutElement.Text("Selectable structured English", 20f, 58f, 160f, 22f, 14f, color = "#FF172033"),
+            LayoutElement.Image("img://structured-photo", 220f, 20f, 48f, 48f, role = "image", fit = "fill"),
+            LayoutElement.Image("img://structured-icon", 220f, 80f, 24f, 24f, role = "icon", fit = "contain"),
+        ))
+        val contract = PageContentContract(
+            Meta("Structured elements", layout = "structured"), listOf(PageContent(listOf(layout))),
+            mapOf(
+                "img://structured-photo" to resource(8, 8, Color.RED),
+                "img://structured-icon" to resource(12, 12, Color.GREEN),
+            ), version = 2,
+        )
+        val file = File(context.getExternalFilesDir(null), "acceptance/structured-elements.pdf").apply { parentFile?.mkdirs() }
+        file.outputStream().use { output ->
+            val stats = PdfForge.generate(contract, output, options = GenerationOptions(visualTextAssets = context.assets))
+            assertEquals(1, stats.pages)
+            assertEquals("PDF-Blitzkrieg-Writer", stats.writerThread)
+        }
+        val bitmap = renderSinglePage(file)
+        try {
+            // Coordinates are the centres of the two independent source images after A4 scaling.
+            assertEquals("The ordinary image must be drawn at its own coordinates", Color.RED, bitmap.getPixel(172, 45))
+            assertEquals("The icon must remain a second independent image", Color.GREEN, bitmap.getPixel(172, 67))
+        } finally { bitmap.recycle() }
+        // The host independently checks text objects and image XObjects with Poppler.
+        System.out.println("STRUCTURED_PDF=${file.absolutePath}")
+        assertEquals(0, RenderTaskRegistry.size())
+    }
+
     @Test fun directVisualTextCallerCannotBypassGeometryValidation() {
         val image = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
         val encoded = ByteArrayOutputStream().use { output ->
