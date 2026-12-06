@@ -57,7 +57,7 @@ export function promoteLazyImages(document: Document): void {
     const lazySrcset = image.getAttribute("data-srcset");
     if (lazySrcset && !image.getAttribute("srcset")) image.srcset = lazySrcset;
     const current = image.currentSrc || image.getAttribute("src") || "";
-    if (!placeholder(current) && image.complete) continue;
+    if (!placeholder(current) && image.complete && image.naturalWidth > 0) continue;
     const candidate = [
       image.getAttribute("data-original"),
       image.getAttribute("data-lazy-src"),

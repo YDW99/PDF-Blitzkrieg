@@ -103,7 +103,9 @@ function placeholder(source: string): boolean {
 }
 
 export function imageSource(image: HTMLImageElement): string {
-  const candidates = [
+  // Prefer pixels the browser has already decoded. Stale data-* attributes can otherwise
+  // replace a valid lazy-loaded cover with an expired or lower-quality URL.
+  const lazy = [
     image.getAttribute("data-original"),
     image.getAttribute("data-lazy-src"),
     image.getAttribute("data-src"),
@@ -111,12 +113,21 @@ export function imageSource(image: HTMLImageElement): string {
     image.getAttribute("data-fullsrc"),
     image.getAttribute("data-large_image"),
     image.getAttribute("data-actualsrc"),
+  ];
+  const loadedCandidate = image.currentSrc || image.getAttribute("src") || "";
+  const loaded = image.complete && image.naturalWidth > 0 &&
+    !(loadedCandidate.startsWith("data:") && lazy.some(value => value && !placeholder(value)))
+    ? loadedCandidate
+    : "";
+  const candidates = [
+    loaded,
+    ...lazy,
     image.currentSrc,
     bestSrcset(image.getAttribute("srcset")),
     bestSrcset(image.getAttribute("data-srcset")),
     image.getAttribute("src"),
   ];
-  return candidates.find((candidate): candidate is string => Boolean(candidate && !placeholder(candidate))) || "";
+  return candidates.find((candidate): candidate is string => Boolean(candidate?.trim() && !placeholder(candidate.trim())))?.trim() || "";
 }
 
 function base64(bytes: Uint8Array): string {
@@ -131,18 +142,26 @@ function mimeOf(bytes: Uint8Array, declared: string): string {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp") {
+    const brand = String.fromCharCode(...bytes.subarray(8, 12));
+    if (brand === "avif" || brand === "avis") return "image/avif";
+  }
   return declared.split(";", 1)[0].toLowerCase();
 }
 
-function validateImage(bytes: Uint8Array, declared: string): { mime: string; data: string } {
+export interface ImageResourceOptions { allowBrowserFormats?: boolean }
+
+function validateImage(bytes: Uint8Array, declared: string, allowBrowserFormats = false): { mime: string; data: string } {
   if (bytes.length === 0) throw new Error("EMPTY_IMAGE");
   if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
   const mime = mimeOf(bytes, declared);
-  if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
+  const supported = ["image/png", "image/jpeg", "image/webp"];
+  if (allowBrowserFormats) supported.push("image/avif");
+  if (!supported.includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
   return { mime, data: base64(bytes) };
 }
 
-export async function imageResource(image: PendingImage): Promise<{ mime: string; data: string }> {
+export async function imageResource(image: PendingImage, options: ImageResourceOptions = {}): Promise<{ mime: string; data: string }> {
   if (image.url.startsWith("data:")) {
     const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(image.url);
     if (!match) throw new Error("INVALID_IMAGE");
@@ -151,21 +170,44 @@ export async function imageResource(image: PendingImage): Promise<{ mime: string
       const binary = atob(match[3]);
       bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     } else bytes = new TextEncoder().encode(decodeURIComponent(match[3]));
-    return validateImage(bytes, match[1] || "");
+    return validateImage(bytes, match[1] || "", options.allowBrowserFormats === true);
   }
   if (!/^https?:\/\//i.test(image.url)) throw new Error("UNSUPPORTED_IMAGE_URL");
-  const response = await rawRequest({ method: "GET", url: image.url, responseType: "arraybuffer", timeout: 20_000 });
-  if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
-  let bytes: Uint8Array;
-  if (response.response instanceof ArrayBuffer) bytes = new Uint8Array(response.response);
-  else if (response.response instanceof Blob) bytes = new Uint8Array(await response.response.arrayBuffer());
-  else {
-    const text = response.responseText || "";
-    bytes = Uint8Array.from(text, (character) => character.charCodeAt(0) & 0xff);
+  let lastError: unknown = new Error("NETWORK");
+  // One bounded retry covers transient mobile-network and CDN failures without allowing a
+  // permanent failure to stall the whole capture. Contract-invalid images are never retried.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await rawRequest({
+        method: "GET", url: image.url, responseType: "arraybuffer", timeout: 10_000 + attempt * 2_000,
+        headers: { Accept: options.allowBrowserFormats
+          ? "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8"
+          : "image/webp,image/png,image/jpeg,*/*;q=0.8" },
+      });
+      if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
+      const body = response.response;
+      let bytes: Uint8Array;
+      if (body instanceof ArrayBuffer) bytes = new Uint8Array(body);
+      else if (ArrayBuffer.isView(body)) bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+      else if (typeof Blob !== "undefined" && body instanceof Blob) bytes = new Uint8Array(await body.arrayBuffer());
+      else if (body && typeof (body as { arrayBuffer?: unknown }).arrayBuffer === "function") {
+        bytes = new Uint8Array(await (body as { arrayBuffer: () => Promise<ArrayBuffer> }).arrayBuffer());
+      } else {
+        const text = response.responseText || (typeof body === "string" ? body : "");
+        bytes = Uint8Array.from(text, (character) => character.charCodeAt(0) & 0xff);
+      }
+      const headers = String((response as RawResponseWithHeaders).responseHeaders || "");
+      const declared = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() || "";
+      return validateImage(bytes, declared, options.allowBrowserFormats === true);
+    } catch (error) {
+      lastError = error;
+      const code = error instanceof Error ? error.message : "NETWORK";
+      const retryable = code === "NETWORK" || code === "TIMEOUT" || code === "IMAGE_HTTP_429" || /^IMAGE_HTTP_5\d\d$/.test(code);
+      if (!retryable || attempt === 1) throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    }
   }
-  const headers = String((response as RawResponseWithHeaders).responseHeaders || "");
-  const declared = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() || "";
-  return validateImage(bytes, declared);
+  throw lastError;
 }
 
 interface RawResponseWithHeaders { responseHeaders?: string }
