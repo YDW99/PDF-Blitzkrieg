@@ -29,7 +29,13 @@ userscript/test/.build/
 # Benchmark PDFs are reproducible; retain JSON/CSV measurements
 benchmark/results/**/*.pdf
 
+# Reproducible OFL font build product; retain generator, metadata and license
+core/src/main/assets/blitzkrieg_text.otf
+
 # Device evidence may contain large binaries or ephemeral UI tokens
 verifier/runs/*.png
 verifier/runs/*.jpg
 verifier/runs/*.pdf
+
+# Large text log is retained losslessly as deterministic gzip + Base64 plus manifest
+verifier/runs/084-v0.1.5-emulator-restart.log

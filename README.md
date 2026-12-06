@@ -2,54 +2,71 @@
 
 **把网页视觉布局或可读正文直接变成原生 PDF：绕过系统打印 Spooler，以并行准备、单线程写入和有界内存完成本机生成。**
 
-## v0.1 范围
+## v0.1.5 范围
 
-- `:core`：Contract v1、富文本/图片/简单表格布局、固定 preparer 池、有界滑动窗口、唯一 `PdfDocument` writer、GC 强引用注册表。
+- `:core`：Contract v1、富文本／图片／简单表格布局、固定 preparer 池、有界滑动窗口、唯一 `PdfDocument` writer、GC 强引用注册表。
 - `:bridge`：仅 `127.0.0.1` 的 HTTP 桥、token 鉴权、50 MiB 请求限制、5 MiB 单图限制、单活动任务、超时取消与任务查询。
-- `:app`：前台服务、MediaStore Downloads / FileProvider 输出、测试 PDF、系统分享、`pdfblitzkrieg://connect` 与旧 `blitzkrieg://generate` 深链；失败、取消和超时会回滚未完成输出。
-- `userscript/`：Tampermonkey 兼容提取器，默认把浏览器已排版的 DOM、计算样式和内联资源渲染为视觉快照切片，保留栏目、卡片、图片、文字样式和相对位置；菜单可主动切换为正文重排。兼容旧式 `GM_xmlhttpRequest` 与新式 `GM.xmlHttpRequest`（包括非 `globalThis` 属性的词法绑定）；无 GM 时可回退到标准 `fetch` 和内存存储。包含有界页面展开、常见懒加载正文/图片提取、4 路资源并发和桥自动重连。
-- `benchmark/`：core、桥 E2E、PrintManager 和 Puppeteer 四路 harness，以及独立 PDFBox 检查器。
+- `:app`：前台服务、MediaStore Downloads／FileProvider 输出、测试 PDF、系统分享、`pdfblitzkrieg://connect` 与旧 `blitzkrieg://generate` 深链；失败、取消和超时会回滚未完成输出。
+- `userscript/`：Tampermonkey 兼容提取器。默认保留浏览器已排版的 DOM、计算样式和内联资源，生成视觉快照切片，同时按真实文本行框写入可选择文本层；菜单可主动切换为正文重排。兼容旧式 `GM_xmlhttpRequest` 与新式 `GM.xmlHttpRequest`（包括非 `globalThis` 属性的词法绑定）；无 GM 时可回退到标准 `fetch` 和内存存储。
+- `benchmark/`：core、桥 E2E、PrintManager 和 Puppeteer 四路 harness，以及独立 PDFBox 检查器。PrintManager 仅存在于独立 benchmark。
 
-v0.1.4 默认使用浏览器内 SVG `<foreignObject>` 视觉快照，不再把正文重排冒充网页原版。每页切片按 A4 内容区比例规划，并优先在完整卡片、列表项或容器边界分页；切片作为 Contract v1 图片块交给 Android，App 不重抓网页。视觉路径失败时可降级到正文重排，但状态会明确显示警告，且该结果不保留网页原版布局。复杂 iframe、跨域资源、Web Font、fixed/sticky 元素及浏览器安全策略仍可能影响保真；本地 fixture 验收不等于真实搜狐或真实 X 浏览器验收。
+默认“原版网页布局”不是把正文重排冒充网页原版，也不是把纯图片页声称为可选择文本。浏览器通过 TreeWalker 和 `Range.getClientRects()` 采集可见文本行框；Android 在不透明视觉图片下方写入真实 `Canvas.drawText()` 文本对象。最终视觉像素由网页快照决定，文本层用于选择、搜索、复制和提取。视觉路径失败时可降级到正文重排，但状态会明确显示警告。
+
+CJK 文本使用随 App 打包、按 SIL OFL 1.1 修改并重命名为 `Blitzkrieg Text` 的字体子集，避免 Skia 将“文”（U+6587）错误反向映射为“⽂”（U+2F42）。缺少正式字体时，CJK 文本层生成会失败，不会静默回退到已知错误映射。
+
+复杂 BiDi、垂直文字、CSS 伪元素、iframe／object／embed、Web Font、跨域资源、fixed／sticky 元素、登录墙和浏览器安全策略仍可能造成文本层或视觉差异。文本提取通过不等于真实 PDF 阅读器中的鼠标／触摸选择已经通过。
 
 ## 构建
 
-要求：JDK 17、Gradle 8.9、Android SDK 35、Node.js 20+。
+要求：JDK 17、Gradle 8.9、Android SDK 35、Node.js 20+、Python 3 与 fontTools。
+
+生成的 OTF 不作为文本源码提交。fresh checkout 必须先取得固定上游 Noto TTC 并重建字体；脚本会拒绝哈希不匹配的上游文件，Gradle `preBuild` 会拒绝缺失或哈希不匹配的生成字体。
 
 ```bash
-# 油猴脚本；同时复制到 App raw resource
+# 1. 重建 OFL 字体（输入必须是元数据指定的 Noto Sans CJK SC face index 2）
+python3 -m pip install fonttools
+python3 core/tools/build_visual_text_font.py \
+  /path/to/NotoSansCJK-Regular.ttc \
+  core/src/main/assets/blitzkrieg_text.otf \
+  --metadata core/tools/visual_text_font_source.json
+
+# 2. 油猴脚本；同时复制到 App raw resource
 cd userscript
 npm ci
 npm run typecheck
 npm test
 npm run build
 
-# 回到工程根目录，构建 debug APK
+# 3. 回到工程根目录，构建 debug APK
 cd ..
 gradle :app:assembleDebug
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
+上游 TTC SHA-256：`b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a`。生成 OTF SHA-256：`226f23081eba18a9ed9ba1b2833216234dda0ee5e82fd4c821817b45cdc4805b`。许可随字体打包为 `assets/blitzkrieg_text_OFL.txt`。
+
 ## 使用
 
-1. 安装 APK（minSdk 26 / Android 8.0+），打开 PDF Blitzkrieg。
+1. 安装 APK（minSdk 26／Android 8.0+），打开 PDF Blitzkrieg。
 2. 点击“生成测试 PDF”，无需浏览器即可验证核心与 Downloads 输出。
-3. 在油猴管理器安装 `userscript/dist/Blitzkrieg-Extractor.user.js`，或打开经逐字节核验的 v0.1.4 固定提交安装地址：https://cdn.jsdelivr.net/gh/YDW99/PDF-Blitzkrieg-Userscript@69b9fe0532e2d7b1b27191d39670082d4b8a4b6f/Blitzkrieg-Extractor.user.js 。`@main` CDN 地址可能继续命中旧缓存，不作为本次安装入口。
-4. 保持 App 的本地桥已启动；首次在网页点击“生成 PDF”时，脚本会尝试通过深链打开 App 并同步随机令牌，随后自动重连。无 GM 的宿主会尝试 `fetch` 回退，但仍受浏览器 CORS、HTTPS 混合内容和私有网络访问策略约束，不能据此保证所有浏览器可用。
+3. 在油猴管理器安装 `userscript/dist/Blitzkrieg-Extractor.user.js`，或使用公开分发仓库 README 中经独立回读核验的固定提交安装地址。`@main` CDN 可能命中旧缓存，不作为安装入口。
+4. 保持 App 的本地桥已启动；首次在网页点击“生成 PDF”时，脚本会尝试通过深链打开 App 并同步随机令牌，随后自动重连。无 GM 的宿主会尝试 `fetch` 回退，但仍受浏览器 CORS、HTTPS 混合内容和私有网络访问策略约束。
 5. 若浏览器拦截深链，手动打开 App 后重试；也可复制访问令牌，通过脚本菜单“设置本地桥令牌”保存。
-6. 默认菜单为“使用原版网页布局（默认）”；阅读长文时可主动选择“使用正文重排（文章模式）”。若视觉路径失败并降级，成功状态会带警告，不能将该 PDF 视为原版布局。
+6. 默认菜单为“使用原版网页布局（默认）”；阅读长文时可主动选择“使用正文重排（文章模式）”。若视觉路径失败并降级，成功状态会带警告。
 7. 生成期间再次点击按钮可取消；不支持扩展的浏览器可使用“分享 → PDF Blitzkrieg”。
+
+**签名注意：** v0.1.5 的 debug 证书与 v0.1.2／v0.1.3／v0.1.4 不同，不能覆盖安装这些旧 debug 版。先备份需要保留的应用数据，卸载旧版后再安装 v0.1.5；不要为绕过签名检查而使用非正式修改包。
 
 输出位置：
 
 - Android 10+：`Downloads / PDF Blitzkrieg`。
-- Android 8/9：应用专属 Download 目录；打开文件时由 FileProvider 授权。
+- Android 8／9：应用专属 Download 目录；打开文件时由 FileProvider 授权。
 
 ### 页面展开与临时文件边界
 
 脚本会等待 DOM 稳定，并在默认 24 轮、12 秒预算内滚动触发懒加载，最后恢复原滚动位置；不会无限点击“加载更多”。动态站点、登录墙或宿主禁止图片读取时仍可能有缺漏，结果会显示警告，不能把有警告的 PDF 当作完整复刻。
 
-Android 10+ 生成期间使用 MediaStore pending 项；只有成功提交才公开正式 PDF。失败、取消、超时和桥停止都会删除未提交项，服务启动及新生成前会清理本应用所有、指定输出目录中超过 10 分钟的 pending 孤儿项。Android 8/9 使用 `.pdf.partial` 部分文件并在成功后改名。清理不会选择已提交 PDF 或其他应用的文件。
+Android 10+ 生成期间使用 MediaStore pending 项；只有成功提交才公开正式 PDF。失败、取消、超时和桥停止都会删除未提交项，服务启动及新生成前会清理本应用所有、指定输出目录中超过 10 分钟的 pending 孤儿项。Android 8／9 使用 `.pdf.partial` 部分文件并在成功后改名。清理不会选择已提交 PDF 或其他应用的文件。
 
 ## 验证
 
@@ -65,7 +82,9 @@ adb shell am instrument -w -r -e class dev.pdfblitzkrieg.BridgeEndToEndTest dev.
 adb shell am instrument -w -r -e class dev.pdfblitzkrieg.AppUiTest dev.pdfblitzkrieg.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Robolectric 的 `PdfDocument` spike 失败保留在 `docs/ADR-001-测试基建.md`，不能算作通过；真实平台字节由 L3 裁决。所有验证记录位于 `verifier/runs/`，包括失败、跳过与超时。
+当前最终 APK 验收：`verifier/runs/114-v0.1.5-final-clean-build.log` 与 `115-v0.1.5-final-artifact-verification.log`。设备文本层证据见 103／104；浏览器证据见 076／077。Robolectric 的 `PdfDocument` spike 失败保留在 `docs/ADR-001-测试基建.md`，跳过项不算通过。所有验证记录位于 `verifier/runs/`，包括失败、跳过与超时。
+
+真实搜狐首页、真实哔哩哔哩、真实 X 浏览器、真实 Android Tampermonkey 和真实 PDF 阅读器鼠标／触摸选择尚未执行，不得由本地 fixture、mock 桥或 `pdftotext` 结果代证。
 
 ## 隐私与安全边界
 
