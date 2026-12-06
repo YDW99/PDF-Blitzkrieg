@@ -1,0 +1,103 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:preBuild UP-TO-DATE
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :core:preDebugBuild UP-TO-DATE
+> Task :core:generateDebugResValues UP-TO-DATE
+> Task :bridge:generateDebugResValues UP-TO-DATE
+> Task :core:generateDebugResources UP-TO-DATE
+> Task :bridge:generateDebugResources UP-TO-DATE
+> Task :bridge:javaPreCompileDebug UP-TO-DATE
+> Task :bridge:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:packageDebugResources UP-TO-DATE
+> Task :bridge:packageDebugResources UP-TO-DATE
+> Task :core:parseDebugLocalResources UP-TO-DATE
+> Task :bridge:parseDebugLocalResources UP-TO-DATE
+> Task :core:generateDebugRFile UP-TO-DATE
+> Task :bridge:generateDebugRFile UP-TO-DATE
+> Task :bridge:generateDebugUnitTestStubRFile UP-TO-DATE
+> Task :core:compileDebugKotlin UP-TO-DATE
+> Task :core:javaPreCompileDebug UP-TO-DATE
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:writeDebugAarMetadata UP-TO-DATE
+> Task :bridge:compileDebugKotlin UP-TO-DATE
+> Task :bridge:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :bridge:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :bridge:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :bridge:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :bridge:processDebugJavaRes UP-TO-DATE
+> Task :bridge:processDebugUnitTestJavaRes UP-TO-DATE
+> Task :core:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :core:compileDebugLibraryResources UP-TO-DATE
+> Task :core:generateDebugUnitTestResValues UP-TO-DATE
+> Task :core:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :core:generateDebugUnitTestResources UP-TO-DATE
+> Task :core:mergeDebugUnitTestResources UP-TO-DATE
+> Task :core:extractDeepLinksDebug UP-TO-DATE
+> Task :core:processDebugManifest UP-TO-DATE
+> Task :core:processDebugUnitTestManifest UP-TO-DATE
+> Task :core:processDebugUnitTestResources UP-TO-DATE
+> Task :core:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :core:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:mergeDebugShaders UP-TO-DATE
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets UP-TO-DATE
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets UP-TO-DATE
+> Task :core:mergeDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :core:generateDebugUnitTestConfig UP-TO-DATE
+> Task :core:processDebugJavaRes UP-TO-DATE
+> Task :core:processDebugUnitTestJavaRes UP-TO-DATE
+> Task :bridge:testDebugUnitTest UP-TO-DATE
+> Task :core:testDebugUnitTest
+> Task :core:preDebugAndroidTestBuild UP-TO-DATE
+> Task :core:checkDebugAndroidTestAarMetadata UP-TO-DATE
+> Task :core:generateDebugAndroidTestResValues UP-TO-DATE
+> Task :core:mapDebugAndroidTestSourceSetPaths UP-TO-DATE
+> Task :core:generateDebugAndroidTestResources UP-TO-DATE
+> Task :core:mergeDebugAndroidTestResources UP-TO-DATE
+> Task :core:processDebugAndroidTestManifest UP-TO-DATE
+> Task :core:processDebugAndroidTestResources UP-TO-DATE
+> Task :core:compileDebugAndroidTestKotlin UP-TO-DATE
+> Task :core:javaPreCompileDebugAndroidTest
+> Task :core:mergeDebugAndroidTestShaders
+> Task :core:compileDebugAndroidTestJavaWithJavac NO-SOURCE
+> Task :core:compileDebugAndroidTestShaders NO-SOURCE
+> Task :core:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :core:mergeDebugAndroidTestAssets
+> Task :core:desugarDebugAndroidTestFileDependencies
+> Task :core:dexBuilderDebugAndroidTest
+> Task :core:compressDebugAndroidTestAssets
+> Task :core:mergeDebugAndroidTestGlobalSynthetics
+> Task :core:processDebugAndroidTestJavaRes
+> Task :core:checkDebugAndroidTestDuplicateClasses
+> Task :core:mergeDebugAndroidTestJavaResource
+> Task :core:mergeExtDexDebugAndroidTest
+> Task :core:mergeProjectDexDebugAndroidTest
+> Task :core:bundleLibRuntimeToDirDebug
+> Task :core:mergeDebugJniLibFolders
+> Task :core:mergeDebugNativeLibs NO-SOURCE
+> Task :core:copyDebugJniLibsProjectOnly
+> Task :core:mergeDebugAndroidTestJniLibFolders
+> Task :core:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :core:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :core:validateSigningDebugAndroidTest
+> Task :core:writeDebugAndroidTestSigningConfigVersions
+> Task :core:mergeLibDexDebugAndroidTest
+> Task :core:packageDebugAndroidTest
+> Task :core:createDebugAndroidTestApkListingFileRedirect
+> Task :core:assembleDebugAndroidTest
+
+BUILD SUCCESSFUL in 1m 51s
+77 actionable tasks: 24 executed, 53 up-to-date
