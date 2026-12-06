@@ -26,6 +26,7 @@ class BridgeContractTest {
         val response = request("GET", "/v1/health")
         assertEquals(200, response.status)
         assertTrue(response.body.contains("\"appVersion\":\"0.1.0-test\""))
+        assertTrue(response.body.contains("\"contractVersions\":[1,2]"))
         assertTrue(!response.body.contains(token))
         assertEquals("*", response.headers["access-control-allow-origin"])
     }
@@ -55,9 +56,22 @@ class BridgeContractTest {
     }
 
     @Test fun unknownVersionReturns415AndSupportList() {
-        val response = request("POST", "/v1/generate", body = contract(version = 2), token = token)
+        val response = request("POST", "/v1/generate", body = contract(version = 3), token = token)
         assertEquals(415, response.status)
         assertTrue(response.body.contains("supportedVersions"))
+    }
+
+    @Test fun structuredV2ContractIsAccepted() {
+        val structured = """
+            {"contract":"pdf-blitzkrieg/page-content","version":2,
+             "meta":{"title":"Structured","layout":"structured"},
+             "pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
+               {"type":"text","text":"Independent","x":10,"y":10,"width":100,"height":20,"fontSize":14}
+             ]}]}],"resources":{}}
+        """.trimIndent()
+        val response = request("POST", "/v1/generate", body = structured, token = token)
+        assertEquals(response.body, 200, response.status)
+        assertTrue(response.body.contains("\"state\":\"COMPLETE\""))
     }
 
     @Test fun malformedContractIs400NotInternalError() {

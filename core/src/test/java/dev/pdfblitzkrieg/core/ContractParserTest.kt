@@ -131,9 +131,60 @@ class ContractParserTest {
         assertInvalid(visual((1..count).joinToString(",") { run }))
     }
 
+    @Test fun parsesStructuredV2WithIndependentTextImageAndDecoration() {
+        val parsed = ContractParser.parse("""
+            {"contract":"pdf-blitzkrieg/page-content","version":2,
+             "meta":{"title":"Structured","layout":"structured"},
+             "pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
+               {"type":"rect","x":0,"y":0,"width":390,"height":800,"fill":"#FFFFFFFF","radius":0},
+               {"type":"text","text":"独立文本","x":12,"y":20,"width":160,"height":24,"fontSize":18,"bold":true,"color":"#FF112233"},
+               {"type":"image","ref":"img://icon","x":200,"y":20,"width":24,"height":24,"role":"icon","fit":"contain","radius":0}
+             ]}]}],
+             "resources":{"img://icon":{"mime":"image/png","data":"AA=="}}}
+        """.trimIndent())
+        assertEquals(2, parsed.version)
+        assertEquals("structured", parsed.meta.layout)
+        val layout = parsed.pages.single().blocks.single() as Block.Layout
+        assertEquals(3, layout.elements.size)
+        assertTrue(layout.elements[0] is LayoutElement.Rect)
+        assertTrue(layout.elements[1] is LayoutElement.Text)
+        assertEquals("icon", (layout.elements[2] as LayoutElement.Image).role)
+    }
+
+    @Test fun structuredLayoutIsRejectedByLegacyV1() {
+        val layout = """
+            {"contract":"pdf-blitzkrieg/page-content","version":1,"pages":[{"blocks":[
+              {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[]}
+            ]}],"resources":{}}
+        """.trimIndent()
+        assertInvalid(layout)
+    }
+
+    @Test fun rejectsStructuredImageWithMissingResource() {
+        val missing = """
+            {"contract":"pdf-blitzkrieg/page-content","version":2,"pages":[{"blocks":[
+              {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
+                {"type":"image","ref":"img://missing","x":0,"y":0,"width":20,"height":20}
+              ]}
+            ]}],"resources":{}}
+        """.trimIndent()
+        assertInvalid(missing)
+    }
+
+    @Test fun rejectsStructuredTextOutsideEverySourceSlice() {
+        val outside = """
+            {"contract":"pdf-blitzkrieg/page-content","version":2,"pages":[{"blocks":[
+              {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
+                {"type":"text","text":"outside","x":0,"y":800,"width":20,"height":20,"fontSize":12}
+              ]}
+            ]}],"resources":{}}
+        """.trimIndent()
+        assertInvalid(outside)
+    }
+
     @Test(expected = UnsupportedContractVersion::class)
     fun rejectsUnknownMajorVersion() {
-        ContractParser.parse(valid.replace("\"version\":1", "\"version\":2"))
+        ContractParser.parse(valid.replace("\"version\":1", "\"version\":3"))
     }
 
     @Test(expected = ContractException::class)

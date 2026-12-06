@@ -217,6 +217,7 @@ class BenchmarkInstrumentedTest {
                                 block.rows.forEach { row -> put(JSONArray(row)) }
                             }).put("headerRow", block.headerRow)
                             is Block.Image -> error("Benchmark text fixtures contain no images")
+                            is Block.Layout -> error("Benchmark text fixtures contain no structured layouts")
                         })
                     }
                 }))
