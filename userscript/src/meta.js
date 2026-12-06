@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.1.6
-// @description  Preserve web layout or extract readable articles, then generate PDF through the local Android bridge.
+// @version      0.2.0
+// @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_notification

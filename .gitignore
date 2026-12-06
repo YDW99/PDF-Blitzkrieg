@@ -24,6 +24,7 @@ captures/
 
 # JavaScript dependencies and transient test output
 node_modules/
+**/.playwright-cli/
 userscript/test/.build/
 
 # Benchmark PDFs are reproducible; retain JSON/CSV measurements
