@@ -1,0 +1,5 @@
+
+> blitzkrieg-extractor@0.1.5 typecheck
+> tsc --noEmit
+
+sh: 1: tsc: not found
