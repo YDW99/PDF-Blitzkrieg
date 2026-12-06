@@ -16,7 +16,9 @@ const MAX_VISUAL_TEXT_NODE_CHARS = 200_000;
 const MAX_VISUAL_TEXT_JSON_BYTES = 2 * 1024 * 1024;
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const SVG_NS = "http://www.w3.org/2000/svg";
-const TRANSPARENT_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL9WQAAAABJRU5ErkJggg==";
+// Valid, independently decoded 1×1 transparent PNG. The previous placeholder had a broken
+// IDAT stream and itself produced a broken-image icon with alt text in Chromium.
+export const TRANSPARENT_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
 const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
 
 export interface VisualSlice { top: number; height: number }
@@ -310,12 +312,16 @@ function cloneVisual(document: Document, width: number, height: number, options:
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
   const resources = new Map<string, string>();
+  const tokensByUrl = new Map<string, string>();
   let resourceCount = 0;
   const tokenFor = (url: string): string => {
+    const existing = tokensByUrl.get(url);
+    if (existing) return existing;
     if (resourceCount >= MAX_INLINE_RESOURCES) throw new Error("TOO_LARGE");
     // A non-network data token prevents detached clones from requesting relative placeholder URLs.
     const token = `data:application/x-pdf-blitzkrieg,${resourceCount++}`;
     resources.set(token, url);
+    tokensByUrl.set(url, token);
     return token;
   };
   const absoluteUrl = (raw: string): string => raw.startsWith("data:") ? raw : new URL(raw, document.baseURI).href;
@@ -441,6 +447,35 @@ function cloneVisual(document: Document, width: number, height: number, options:
   return { clone: wrapper, resources };
 }
 
+async function browserImageData(document: Document, url: string): Promise<string> {
+  const resource = await imageResource({ ref: "img://visual-source", url, widthHint: 800 }, { allowBrowserFormats: true });
+  if (resource.mime !== "image/avif") return `data:${resource.mime};base64,${resource.data}`;
+  // Contract v1 intentionally remains PNG/JPEG/WebP. Bilibili may negotiate AVIF, so decode
+  // it in the browser and normalize it before SVG rasterization instead of rejecting the cover.
+  const image = await loadImage(document, `data:${resource.mime};base64,${resource.data}`);
+  const sourceWidth = image.naturalWidth;
+  const sourceHeight = image.naturalHeight;
+  if (!(sourceWidth > 0 && sourceHeight > 0)) throw new Error("INVALID_IMAGE");
+  const scale = Math.min(1, 4096 / sourceWidth, 4096 / sourceHeight,
+    Math.sqrt(16_000_000 / (sourceWidth * sourceHeight)));
+  if (!Number.isFinite(scale) || scale <= 0) throw new Error("IMAGE_TOO_LARGE");
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.floor(sourceWidth * scale));
+  canvas.height = Math.max(1, Math.floor(sourceHeight * scale));
+  try {
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) throw new Error("VISUAL_RENDER_FAILED");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const encoded = encodedJpeg(canvas);
+    return `data:${encoded.mime};base64,${encoded.data}`;
+  } finally {
+    canvas.width = 1;
+    canvas.height = 1;
+  }
+}
+
 async function inlineResources(clone: CloneResult, options: CaptureOptions, warnings: string[]): Promise<void> {
   const entries = Array.from(clone.resources.entries());
   const cache = new Map<string, Promise<string>>();
@@ -451,8 +486,7 @@ async function inlineResources(clone: CloneResult, options: CaptureOptions, warn
   const fetchOne = (url: string): Promise<string> => {
     const cached = cache.get(url);
     if (cached) return cached;
-    const promise = imageResource({ ref: "img://visual-source", url, widthHint: 800 })
-      .then((resource) => `data:${resource.mime};base64,${resource.data}`)
+    const promise = browserImageData(clone.clone.ownerDocument, url)
       .catch((error: unknown) => {
         if (error instanceof Error && error.message === "CANCELLED") throw error;
         failures++;
@@ -536,7 +570,7 @@ function mostlyBlank(document: Document, canvas: HTMLCanvasElement): boolean {
   const sample = document.createElement("canvas");
   sample.width = 96;
   sample.height = 96;
-  const context = sample.getContext("2d", { alpha: false });
+  const context = sample.getContext("2d", { alpha: false, willReadFrequently: true });
   if (!context) return true;
   context.fillStyle = "#fff";
   context.fillRect(0, 0, sample.width, sample.height);
@@ -558,7 +592,10 @@ export async function captureVisualDocument(document: Document, options: Capture
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
   const width = Math.ceil(Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, view.innerWidth));
-  const height = Math.ceil(Math.max(document.documentElement.scrollHeight, document.body.scrollHeight));
+  // documentElement.scrollHeight is at least the viewport height in Chromium. Using it for a
+  // short page creates a trailing blank region and a false max-pages truncation warning.
+  const bodyRect = document.body.getBoundingClientRect();
+  const height = Math.ceil(Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY));
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");
   checkpoint(options);
