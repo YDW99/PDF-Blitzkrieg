@@ -1,0 +1,307 @@
+Artifact root: /mnt/agents/output/app
+APK: /mnt/agents/output/PDF-Blitzkrieg-v0.1.6-调试版.apk | 13320821 bytes | SHA-256 00b03646445d2f93b87d38f0a270a09fec1e654302eeef48ea854d2fe8aa8100
+Userscript: /mnt/agents/output/Blitzkrieg-Extractor.user.js | 72583 bytes | SHA-256 38543be06b9e236a63c069762a000dce2d7d0ecdbce11ba6c27b5de57395635f
+
+== Clean-build result and JVM tests ==
+core: suites=4 tests=16 failures=0 errors=0 skipped=1
+bridge: suites=2 tests=15 failures=0 errors=0 skipped=0
+app: suites=0 tests=0 failures=0 errors=0 skipped=0
+CLEAN_BUILD_AND_TEST_XML_CHECK=PASS
+
+== APK signature ==
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: aa1687c22a4629b3d4064c4a129305d204e4e903c8c4ba0cb0805fa18d595540
+Signer #1 certificate SHA-1 digest: a2a64305e98bdde2fcd98f897c5af755d10e630a
+Signer #1 certificate MD5 digest: 958d729537ac41da2cf4490dd57fa6ac
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: 7d2350836d6a94b7fdec26f3b66ace9f7f7c57e0eca6bdd139474fd940e99ac9
+Signer #1 public key SHA-1 digest: f1e123742def2a8c87bfd37a216d00b54cfb6c60
+Signer #1 public key MD5 digest: c1bba22638e030a7d9fb2ab4853b200e
+V015_TO_V016_SIGNATURE_MATCH=NO_UNINSTALL_OLD_DEBUG_BUILD_FIRST
+
+== ZIP alignment ==
+Verifying alignment of /mnt/agents/output/PDF-Blitzkrieg-v0.1.6-调试版.apk (4)...
+      87 META-INF/com/android/build/gradle/app-metadata.properties (OK - compressed)
+     180 classes.dex (OK - compressed)
+ 1866958 classes2.dex (OK - compressed)
+ 1886751 classes3.dex (OK - compressed)
+ 1931624 classes4.dex (OK - compressed)
+ 1937535 classes5.dex (OK - compressed)
+ 1972739 assets/blitzkrieg_text.otf (OK - compressed)
+13178859 assets/blitzkrieg_text_OFL.txt (OK - compressed)
+13180900 AndroidManifest.xml (OK - compressed)
+13183179 res/drawable-anydpi-v21/ic_call_answer.xml (OK - compressed)
+13183918 res/drawable-anydpi-v21/ic_call_answer_low.xml (OK - compressed)
+13184640 res/drawable-anydpi-v21/ic_call_answer_video.xml (OK - compressed)
+13185143 res/drawable-anydpi-v21/ic_call_answer_video_low.xml (OK - compressed)
+13185617 res/drawable-anydpi-v21/ic_call_decline.xml (OK - compressed)
+13186428 res/drawable-anydpi-v21/ic_call_decline_low.xml (OK - compressed)
+13187212 res/drawable-hdpi-v4/ic_call_answer.png (OK)
+13187760 res/drawable-hdpi-v4/ic_call_answer_low.png (OK)
+13188308 res/drawable-hdpi-v4/ic_call_answer_video.png (OK)
+13188644 res/drawable-hdpi-v4/ic_call_answer_video_low.png (OK)
+13188968 res/drawable-hdpi-v4/ic_call_decline.png (OK)
+13189420 res/drawable-hdpi-v4/ic_call_decline_low.png (OK)
+13189880 res/drawable-hdpi-v4/notification_bg_low_normal.9.png (OK)
+13190176 res/drawable-hdpi-v4/notification_bg_low_pressed.9.png (OK)
+13190480 res/drawable-hdpi-v4/notification_bg_normal.9.png (OK)
+13190780 res/drawable-hdpi-v4/notification_bg_normal_pressed.9.png (OK)
+13191096 res/drawable-hdpi-v4/notification_oversize_large_icon_bg.png (OK)
+13192096 res/drawable-hdpi-v4/notify_panel_notification_icon_bg.png (OK)
+13192272 res/drawable-ldpi-v4/ic_call_answer.png (OK)
+13192616 res/drawable-ldpi-v4/ic_call_answer_low.png (OK)
+13192964 res/drawable-ldpi-v4/ic_call_answer_video.png (OK)
+13193244 res/drawable-ldpi-v4/ic_call_answer_video_low.png (OK)
+13193516 res/drawable-ldpi-v4/ic_call_decline.png (OK)
+13193792 res/drawable-ldpi-v4/ic_call_decline_low.png (OK)
+13194064 res/drawable-mdpi-v4/ic_call_answer.png (OK)
+13194456 res/drawable-mdpi-v4/ic_call_answer_low.png (OK)
+13194848 res/drawable-mdpi-v4/ic_call_answer_video.png (OK)
+13195136 res/drawable-mdpi-v4/ic_call_answer_video_low.png (OK)
+13195412 res/drawable-mdpi-v4/ic_call_decline.png (OK)
+13195752 res/drawable-mdpi-v4/ic_call_decline_low.png (OK)
+13196100 res/drawable-mdpi-v4/notification_bg_low_normal.9.png (OK)
+13196400 res/drawable-mdpi-v4/notification_bg_low_pressed.9.png (OK)
+13196704 res/drawable-mdpi-v4/notification_bg_normal.9.png (OK)
+13197008 res/drawable-mdpi-v4/notification_bg_normal_pressed.9.png (OK)
+13197320 res/drawable-mdpi-v4/notify_panel_notification_icon_bg.png (OK)
+13197499 res/drawable-v21/notification_action_background.xml (OK - compressed)
+13198036 res/drawable-xhdpi-v4/ic_call_answer.png (OK)
+13198736 res/drawable-xhdpi-v4/ic_call_answer_low.png (OK)
+13199436 res/drawable-xhdpi-v4/ic_call_answer_video.png (OK)
+13199808 res/drawable-xhdpi-v4/ic_call_answer_video_low.png (OK)
+13200172 res/drawable-xhdpi-v4/ic_call_decline.png (OK)
+13200700 res/drawable-xhdpi-v4/ic_call_decline_low.png (OK)
+13201236 res/drawable-xhdpi-v4/notification_bg_low_normal.9.png (OK)
+13201544 res/drawable-xhdpi-v4/notification_bg_low_pressed.9.png (OK)
+13201876 res/drawable-xhdpi-v4/notification_bg_normal.9.png (OK)
+13202188 res/drawable-xhdpi-v4/notification_bg_normal_pressed.9.png (OK)
+13202524 res/drawable-xhdpi-v4/notify_panel_notification_icon_bg.png (OK)
+13202736 res/drawable-xxhdpi-v4/ic_call_answer.png (OK)
+13203696 res/drawable-xxhdpi-v4/ic_call_answer_low.png (OK)
+13204660 res/drawable-xxhdpi-v4/ic_call_answer_video.png (OK)
+13205128 res/drawable-xxhdpi-v4/ic_call_answer_video_low.png (OK)
+13205584 res/drawable-xxhdpi-v4/ic_call_decline.png (OK)
+13206288 res/drawable-xxhdpi-v4/ic_call_decline_low.png (OK)
+13206988 res/drawable-xxxhdpi-v4/ic_call_answer.png (OK)
+13208236 res/drawable-xxxhdpi-v4/ic_call_answer_low.png (OK)
+13209488 res/drawable-xxxhdpi-v4/ic_call_answer_video.png (OK)
+13210036 res/drawable-xxxhdpi-v4/ic_call_answer_video_low.png (OK)
+13210576 res/drawable-xxxhdpi-v4/ic_call_decline.png (OK)
+13211476 res/drawable-xxxhdpi-v4/ic_call_decline_low.png (OK)
+13212357 res/drawable/ic_launcher.xml (OK - compressed)
+13212862 res/drawable/notification_bg.xml (OK - compressed)
+13213180 res/drawable/notification_bg_low.xml (OK - compressed)
+13213507 res/drawable/notification_icon_background.xml (OK - compressed)
+13213758 res/drawable/notification_tile_bg.xml (OK - compressed)
+13213998 res/layout-v21/notification_action.xml (OK - compressed)
+13214562 res/layout-v21/notification_action_tombstone.xml (OK - compressed)
+13215178 res/layout-v21/notification_template_custom_big.xml (OK - compressed)
+13216045 res/layout-v21/notification_template_icon_group.xml (OK - compressed)
+13216521 res/layout/custom_dialog.xml (OK - compressed)
+13216903 res/layout/ime_base_split_test_activity.xml (OK - compressed)
+13217182 res/layout/ime_secondary_split_test_activity.xml (OK - compressed)
+13217681 res/layout/notification_template_part_chronometer.xml (OK - compressed)
+13218017 res/layout/notification_template_part_time.xml (OK - compressed)
+13218344 res/raw/blitzkrieg_extractor_user.js (OK - compressed)
+13236885 res/xml/file_paths.xml (OK - compressed)
+13237168 res/xml/network_security.xml (OK - compressed)
+13237452 resources.arsc (OK)
+13293351 DebugProbesKt.bin (OK - compressed)
+13294224 META-INF/androidx.annotation_annotation-experimental.version (OK)
+13294308 META-INF/androidx.arch.core_core-runtime.version (OK - compressed)
+13294436 META-INF/androidx.core_core.version (OK)
+13294524 META-INF/androidx.interpolator_interpolator.version (OK)
+13294613 META-INF/androidx.lifecycle_lifecycle-runtime.version (OK - compressed)
+13294764 META-INF/androidx.profileinstaller_profileinstaller.version (OK)
+13294852 META-INF/androidx.startup_startup-runtime.version (OK)
+13294932 META-INF/androidx.tracing_tracing.version (OK)
+13295036 META-INF/androidx.versionedparcelable_versionedparcelable.version (OK)
+13295116 META-INF/kotlinx_coroutines_android.version (OK)
+13295192 META-INF/kotlinx_coroutines_core.version (OK)
+13295274 META-INF/nanohttpd/default-mimetypes.properties (OK - compressed)
+13295657 META-INF/nanohttpd/mimetypes.properties (OK - compressed)
+13295812 META-INF/services/kotlinx.coroutines.CoroutineExceptionHandler (OK - compressed)
+13295959 META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory (OK - compressed)
+13296082 kotlin/annotation/annotation.kotlin_builtins (OK - compressed)
+13296719 kotlin/collections/collections.kotlin_builtins (OK - compressed)
+13298314 kotlin/coroutines/coroutines.kotlin_builtins (OK - compressed)
+13298541 kotlin/internal/internal.kotlin_builtins (OK - compressed)
+13298994 kotlin/kotlin.kotlin_builtins (OK - compressed)
+13304312 kotlin/ranges/ranges.kotlin_builtins (OK - compressed)
+13305672 kotlin/reflect/reflect.kotlin_builtins (OK - compressed)
+Verification succesful
+ZIPALIGN_CHECK=PASS
+
+== Package identity ==
+package: name='dev.pdfblitzkrieg' versionCode='7' versionName='0.1.6' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+minSdkVersion:'26'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='dev.pdfblitzkrieg.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-label:'PDF Blitzkrieg'
+application-label-af:'PDF Blitzkrieg'
+application-label-am:'PDF Blitzkrieg'
+application-label-ar:'PDF Blitzkrieg'
+application-label-as:'PDF Blitzkrieg'
+application-label-az:'PDF Blitzkrieg'
+application-label-be:'PDF Blitzkrieg'
+application-label-bg:'PDF Blitzkrieg'
+application-label-bn:'PDF Blitzkrieg'
+application-label-bs:'PDF Blitzkrieg'
+application-label-ca:'PDF Blitzkrieg'
+application-label-cs:'PDF Blitzkrieg'
+application-label-da:'PDF Blitzkrieg'
+application-label-de:'PDF Blitzkrieg'
+application-label-el:'PDF Blitzkrieg'
+application-label-en-AU:'PDF Blitzkrieg'
+application-label-en-CA:'PDF Blitzkrieg'
+application-label-en-GB:'PDF Blitzkrieg'
+application-label-en-IN:'PDF Blitzkrieg'
+application-label-en-XC:'PDF Blitzkrieg'
+application-label-es:'PDF Blitzkrieg'
+application-label-es-US:'PDF Blitzkrieg'
+application-label-et:'PDF Blitzkrieg'
+application-label-eu:'PDF Blitzkrieg'
+application-label-fa:'PDF Blitzkrieg'
+application-label-fi:'PDF Blitzkrieg'
+application-label-fr:'PDF Blitzkrieg'
+application-label-fr-CA:'PDF Blitzkrieg'
+application-label-gl:'PDF Blitzkrieg'
+application-label-gu:'PDF Blitzkrieg'
+application-label-hi:'PDF Blitzkrieg'
+application-label-hr:'PDF Blitzkrieg'
+application-label-hu:'PDF Blitzkrieg'
+application-label-hy:'PDF Blitzkrieg'
+application-label-in:'PDF Blitzkrieg'
+application-label-is:'PDF Blitzkrieg'
+application-label-it:'PDF Blitzkrieg'
+application-label-iw:'PDF Blitzkrieg'
+application-label-ja:'PDF Blitzkrieg'
+application-label-ka:'PDF Blitzkrieg'
+application-label-kk:'PDF Blitzkrieg'
+application-label-km:'PDF Blitzkrieg'
+application-label-kn:'PDF Blitzkrieg'
+application-label-ko:'PDF Blitzkrieg'
+application-label-ky:'PDF Blitzkrieg'
+application-label-lo:'PDF Blitzkrieg'
+application-label-lt:'PDF Blitzkrieg'
+application-label-lv:'PDF Blitzkrieg'
+application-label-mk:'PDF Blitzkrieg'
+application-label-ml:'PDF Blitzkrieg'
+application-label-mn:'PDF Blitzkrieg'
+application-label-mr:'PDF Blitzkrieg'
+application-label-ms:'PDF Blitzkrieg'
+application-label-my:'PDF Blitzkrieg'
+application-label-nb:'PDF Blitzkrieg'
+application-label-ne:'PDF Blitzkrieg'
+application-label-nl:'PDF Blitzkrieg'
+application-label-or:'PDF Blitzkrieg'
+application-label-pa:'PDF Blitzkrieg'
+application-label-pl:'PDF Blitzkrieg'
+application-label-pt:'PDF Blitzkrieg'
+application-label-pt-BR:'PDF Blitzkrieg'
+application-label-pt-PT:'PDF Blitzkrieg'
+application-label-ro:'PDF Blitzkrieg'
+application-label-ru:'PDF Blitzkrieg'
+application-label-si:'PDF Blitzkrieg'
+application-label-sk:'PDF Blitzkrieg'
+application-label-sl:'PDF Blitzkrieg'
+application-label-sq:'PDF Blitzkrieg'
+application-label-sr:'PDF Blitzkrieg'
+application-label-sr-Latn:'PDF Blitzkrieg'
+application-label-sv:'PDF Blitzkrieg'
+application-label-sw:'PDF Blitzkrieg'
+application-label-ta:'PDF Blitzkrieg'
+application-label-te:'PDF Blitzkrieg'
+application-label-th:'PDF Blitzkrieg'
+application-label-tl:'PDF Blitzkrieg'
+application-label-tr:'PDF Blitzkrieg'
+application-label-uk:'PDF Blitzkrieg'
+application-label-ur:'PDF Blitzkrieg'
+application-label-uz:'PDF Blitzkrieg'
+application-label-vi:'PDF Blitzkrieg'
+application-label-zh-CN:'PDF Blitzkrieg'
+application-label-zh-HK:'PDF Blitzkrieg'
+application-label-zh-TW:'PDF Blitzkrieg'
+application-label-zu:'PDF Blitzkrieg'
+application-icon-120:'res/drawable/ic_launcher.xml'
+application-icon-160:'res/drawable/ic_launcher.xml'
+application-icon-240:'res/drawable/ic_launcher.xml'
+application-icon-320:'res/drawable/ic_launcher.xml'
+application-icon-480:'res/drawable/ic_launcher.xml'
+application-icon-640:'res/drawable/ic_launcher.xml'
+application-icon-65534:'res/drawable/ic_launcher.xml'
+application: label='PDF Blitzkrieg' icon='res/drawable/ic_launcher.xml'
+application-debuggable
+launchable-activity: name='dev.pdfblitzkrieg.MainActivity'  label='' icon=''
+feature-group: label=''
+  uses-feature: name='android.hardware.faketouch'
+  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'
+main
+other-receivers
+other-services
+supports-screens: 'small' 'normal' 'large' 'xlarge'
+supports-any-density: 'true'
+locales: '--_--' 'af' 'am' 'ar' 'as' 'az' 'be' 'bg' 'bn' 'bs' 'ca' 'cs' 'da' 'de' 'el' 'en-AU' 'en-CA' 'en-GB' 'en-IN' 'en-XC' 'es' 'es-US' 'et' 'eu' 'fa' 'fi' 'fr' 'fr-CA' 'gl' 'gu' 'hi' 'hr' 'hu' 'hy' 'in' 'is' 'it' 'iw' 'ja' 'ka' 'kk' 'km' 'kn' 'ko' 'ky' 'lo' 'lt' 'lv' 'mk' 'ml' 'mn' 'mr' 'ms' 'my' 'nb' 'ne' 'nl' 'or' 'pa' 'pl' 'pt' 'pt-BR' 'pt-PT' 'ro' 'ru' 'si' 'sk' 'sl' 'sq' 'sr' 'sr-Latn' 'sv' 'sw' 'ta' 'te' 'th' 'tl' 'tr' 'uk' 'ur' 'uz' 'vi' 'zh-CN' 'zh-HK' 'zh-TW' 'zu'
+densities: '120' '160' '240' '320' '480' '640' '65534'
+package: name='dev.pdfblitzkrieg' versionCode='7' versionName='0.1.6' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+minSdkVersion:'26'
+targetSdkVersion:'35'
+application-label:'PDF Blitzkrieg'
+PACKAGE_IDENTITY_CHECK=PASS
+
+== Userscript byte identity ==
+BUNDLED_OFL_FONT_AND_LICENSE_MATCH=YES
+38543be06b9e236a63c069762a000dce2d7d0ecdbce11ba6c27b5de57395635f  /mnt/agents/output/Blitzkrieg-Extractor.user.js
+38543be06b9e236a63c069762a000dce2d7d0ecdbce11ba6c27b5de57395635f  /mnt/agents/output/app/userscript/dist/Blitzkrieg-Extractor.user.js
+38543be06b9e236a63c069762a000dce2d7d0ecdbce11ba6c27b5de57395635f  /mnt/agents/output/app/app/src/main/res/raw/blitzkrieg_extractor_user.js
+DELIVERY_EQUALS_DIST=YES
+DELIVERY_EQUALS_RAW=YES
+EMBEDDED_USERSCRIPT_MATCH=YES
+
+== Static security boundaries ==
+PRODUCTION_PRINT_API_SCAN=PASS
+LOOPBACK_BINDING_SCAN=PASS
+CONSTANT_TIME_TOKEN_SCAN=PASS
+
+== v0.1.6 local Chromium cover, visual and workflow evidence ==
+LOCAL_CHROMIUM_COVER_PIXELS=PASS_DEDUP_RETRY_AVIF_AND_VALID_PLACEHOLDER
+SHORT_PAGE_FALSE_TRUNCATION=ABSENT
+LOCAL_CHROMIUM_VISUAL_FIXTURE=PASS_3_SLICES_48_TEXT_RUNS
+HIDDEN_TEXT_EXCLUSION_AND_CROSS_SLICE_UNIQUENESS=PASS
+PER_SLICE_TEXT_BUDGET_AND_WARNING=PASS
+LOCAL_CHROMIUM_WORKFLOW=PASS_VISUAL_ARTICLE_AND_WARNED_FALLBACK
+MOCK_BRIDGE_ONLY=YES
+
+== v0.1.6 cleanup implementation and compiled-test presence ==
+CLEANUP_SOURCE_AND_TEST_APK_COMPILE_CHECK=PASS
+CLEANUP_DEVICE_EXECUTION=NOT_RUN
+
+== Historical v0.1.5 Android visual-text acceptance (not v0.1.6 device evidence) ==
+HISTORICAL_V015_ANDROID_10_API29_TWO_INSTRUMENTATION_TESTS=PASS
+HISTORICAL_V015_DEVICE_AND_HOST_VISUAL_PIXEL_COMPARISON=IDENTICAL
+HISTORICAL_V015_STRICT_CJK_AND_ENGLISH_EXTRACTION=PASS
+HISTORICAL_V015_DIRECT_GEOMETRY_BYPASS_REJECTION=PASS
+REAL_PDF_READER_MOUSE_OR_TOUCH_SELECTION=NOT_RUN
+
+== Explicit execution boundaries ==
+HISTORICAL_FONT_EVIDENCE=HASH_VERIFIED_BUT_NOT_CURRENT_VERSION_DEVICE_REGRESSION
+CURRENT_V016_DEVICE_AND_CLEANUP_UI_INSTRUMENTATION=NOT_RUN_ENVIRONMENT_UNAVAILABLE
+REAL_SOHU_VALIDATION=NOT_RUN_LIMIT_PAGE
+REAL_BILIBILI_VALIDATION=NOT_RUN
+REAL_TAMPERMONKEY_AND_ANDROID_BROWSER_VALIDATION=NOT_RUN
+XBROWSER_DEVICE_VALIDATION=NOT_RUN
+RESULT=PASS_FOR_ARTIFACT_JVM_AND_LOCAL_CHROMIUM_CHECKS_ONLY
