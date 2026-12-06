@@ -1,0 +1,36 @@
+Artifact root: /mnt/agents/output/app
+APK: /mnt/agents/output/PDF-Blitzkrieg-v0.1.5-调试版.apk | 13313829 bytes | SHA-256 7d8e7bb463bf30544180b879d834d7096aeb09de8a0a406b23d5c9290e23a63e
+Userscript: /mnt/agents/output/Blitzkrieg-Extractor.user.js | 69023 bytes | SHA-256 02e803c060dd16d9cd659d73b6c9bbff0dd5c7e7aaba87351ba2680470a69418
+
+== Clean-build result and JVM tests ==
+core: suites=4 tests=16 failures=0 errors=0 skipped=1
+bridge: suites=2 tests=15 failures=0 errors=0 skipped=0
+app: suites=0 tests=0 failures=0 errors=0 skipped=0
+CLEAN_BUILD_AND_TEST_XML_CHECK=PASS
+
+== APK signature ==
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: a79bcbb32e632b896542fb8033a69375a279f0400b345107beb0c5ff853f56a9
+Signer #1 certificate SHA-1 digest: bb5b14513ac603d8eb073878ea9291e0a0629626
+Signer #1 certificate MD5 digest: ad72867a97af1525a427929c3185f728
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: 1aada9caadc3818156c09a0605fe51996601864d13db65570f165a0ca4b7cbed
+Signer #1 public key SHA-1 digest: 384890d276decdc57f95bd0680725f751436db58
+Signer #1 public key MD5 digest: 11cc7f2598ee24340714677601794a66
+Traceback (most recent call last):
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 234, in <module>
+    main()
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 84, in main
+    require("d0ff148f4f17813ff3701b79fa0016349c5a1f498f30d59512ccd8ec9faabc7f" in signature,
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 37, in require
+    raise AssertionError(message)
+AssertionError: Debug certificate differs from v0.1.3
