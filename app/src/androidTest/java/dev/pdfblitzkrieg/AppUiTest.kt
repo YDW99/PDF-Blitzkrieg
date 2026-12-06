@@ -15,6 +15,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -46,7 +47,7 @@ class AppUiTest {
                     val body = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                     assertTrue(body.getBoolean("ok"))
                     assertEquals(1, body.getJSONArray("contractVersions").getInt(0))
-                    assertEquals("0.1.5", body.getString("appVersion"))
+                    assertEquals("0.1.6", body.getString("appVersion"))
                 } finally { connection.disconnect() }
             }
         } finally {
@@ -75,6 +76,32 @@ class AppUiTest {
                 }
             }
         }
+    }
+
+    @Test fun cleanupButtonDeletesPrivateTemporaryFilesAndReportsResult() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val temporary = File(context.cacheDir, "ui-cleanup-test.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val cleanup = findButton(activity, "清理临时文件")
+                    assertNotNull(cleanup)
+                    assertTrue(cleanup!!.isShown)
+                    assertTrue(cleanup.performClick())
+                    assertFalse(cleanup.isEnabled)
+                }
+                eventually {
+                    scenario.onActivity { activity ->
+                        val status = activity.findViewById<TextView>(R.id.cleanup_status)
+                        assertTrue(status.text.toString().contains("已删除"))
+                        assertTrue(status.text.toString().contains("跳过活动输出"))
+                        assertTrue(findButton(activity, "清理临时文件")!!.isEnabled)
+                    }
+                }
+                assertFalse(temporary.exists())
+            }
+        } finally { temporary.delete() }
     }
 
     private fun findButton(activity: MainActivity, label: String): Button? = findButton(activity.window.decorView, label)
