@@ -28,6 +28,9 @@ export interface CaptureOptions {
   shouldCancel?: () => boolean;
   onProgress?: (completed: number, total: number, phase: VisualProgressPhase) => void;
   maxPages?: number;
+  /** Internal standalone-element capture controls; never used for the legacy whole-page mode. */
+  transparentBackground?: boolean;
+  decorationOnly?: boolean;
 }
 
 export interface VisualTextRun {
@@ -40,20 +43,20 @@ export interface VisualTextRun {
   bold: boolean;
 }
 
-interface TextLine { text: string; rect: DOMRect }
+export interface TextLine { text: string; rect: DOMRect }
 interface VisualTextCollection { runs: VisualTextRun[]; truncated: boolean; hasVisibleText: boolean }
 export interface VisualTextLayout { slices: VisualTextRun[][]; truncated: boolean }
 
 function normalizedText(value: string): string { return value.replace(/\s+/g, " ").trim(); }
 function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
 
-function visibleTextParent(element: Element, view: Window): boolean {
+export function visibleTextParent(element: Element, view: Window): boolean {
   let current: Element | null = element;
   while (current) {
     if (current.matches(OWN_UI) || current.closest(OWN_UI) ||
       current.closest("[hidden],[aria-hidden='true'],[inert],script,style,noscript,iframe,object,embed")) return false;
     const style = view.getComputedStyle(current);
-    if (style.display === "none" || style.visibility !== "visible" ||
+    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" ||
       style.contentVisibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
     if (current === element.ownerDocument.body) break;
     current = current.parentElement;
@@ -62,7 +65,7 @@ function visibleTextParent(element: Element, view: Window): boolean {
 }
 
 /** Split a text node at the browser's actual line boxes without measuring every character. */
-function textNodeLines(document: Document, node: Text, options: CaptureOptions): { lines: TextLine[]; complete: boolean } {
+export function textNodeLines(document: Document, node: Text, options: CaptureOptions): { lines: TextLine[]; complete: boolean } {
   const value = node.textContent || "";
   const range = document.createRange();
   const rectangles = (): DOMRect[] => Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
@@ -266,7 +269,7 @@ function checkpoint(options: CaptureOptions): void {
   if (options.shouldCancel?.()) throw new Error("CANCELLED");
 }
 
-function boundariesOf(document: Document, width: number): number[] {
+export function boundariesOf(document: Document, width: number): number[] {
   const view = document.defaultView;
   if (!view || !document.body) return [];
   const scrollY = view.scrollY || 0;
@@ -308,9 +311,9 @@ function pseudoText(content: string): string | null {
 interface CloneResult { clone: Element; resources: Map<string, string>; xml?: string }
 
 /** Clone the browser's resolved layout; no JavaScript from the page is copied. */
-function cloneVisual(document: Document, width: number, height: number, options: CaptureOptions): CloneResult {
+function cloneVisual(document: Document, width: number, height: number, options: CaptureOptions, root: Element = document.body): CloneResult {
   const view = document.defaultView;
-  if (!view || !document.body) throw new Error("EMPTY_PAGE");
+  if (!view || !root) throw new Error("EMPTY_PAGE");
   const resources = new Map<string, string>();
   const tokensByUrl = new Map<string, string>();
   let resourceCount = 0;
@@ -436,22 +439,23 @@ function cloneVisual(document: Document, width: number, height: number, options:
     return target;
   };
 
-  const body = cloneNode(document.body) as HTMLElement | null;
+  const body = cloneNode(root) as HTMLElement | null;
   if (!body) throw new Error("EMPTY_PAGE");
+  if (options.decorationOnly) while (body.firstChild) body.removeChild(body.firstChild);
   const wrapper = document.createElementNS(XHTML_NS, "div");
   const bodyBackground = view.getComputedStyle(document.body).backgroundColor;
   const htmlBackground = view.getComputedStyle(document.documentElement).backgroundColor;
   const background = bodyBackground && bodyBackground !== "transparent" && bodyBackground !== "rgba(0, 0, 0, 0)" ? bodyBackground : htmlBackground;
-  wrapper.setAttribute("style", `box-sizing:border-box;width:${width}px;min-height:${height}px;margin:0;padding:0;background-color:${background || "#fff"}`);
+  wrapper.setAttribute("style", `box-sizing:border-box;width:${width}px;min-height:${height}px;margin:0;padding:0;background-color:${options.transparentBackground ? "transparent" : (background || "#fff")}`);
   wrapper.append(body);
   return { clone: wrapper, resources };
 }
 
-async function browserImageData(document: Document, url: string): Promise<string> {
-  const resource = await imageResource({ ref: "img://visual-source", url, widthHint: 800 }, { allowBrowserFormats: true });
-  if (resource.mime !== "image/avif") return `data:${resource.mime};base64,${resource.data}`;
-  // Contract v1 intentionally remains PNG/JPEG/WebP. Bilibili may negotiate AVIF, so decode
-  // it in the browser and normalize it before SVG rasterization instead of rejecting the cover.
+/** Normalize browser-only image formats before they enter either PDF contract. */
+export async function normalizeImageResource(document: Document, resource: { mime: string; data: string }): Promise<{ mime: string; data: string }> {
+  if (resource.mime !== "image/avif") return resource;
+  // Bilibili may negotiate AVIF. Decode in the browser and normalize to JPEG instead of
+  // rejecting an otherwise valid cover; the bridge still receives only PNG/JPEG/WebP.
   const image = await loadImage(document, `data:${resource.mime};base64,${resource.data}`);
   const sourceWidth = image.naturalWidth;
   const sourceHeight = image.naturalHeight;
@@ -468,12 +472,17 @@ async function browserImageData(document: Document, url: string): Promise<string
     context.fillStyle = "#fff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const encoded = encodedJpeg(canvas);
-    return `data:${encoded.mime};base64,${encoded.data}`;
+    return encodedJpeg(canvas);
   } finally {
     canvas.width = 1;
     canvas.height = 1;
   }
+}
+
+async function browserImageData(document: Document, url: string): Promise<string> {
+  const resource = await imageResource({ ref: "img://visual-source", url, widthHint: 800 }, { allowBrowserFormats: true });
+  const normalized = await normalizeImageResource(document, resource);
+  return `data:${normalized.mime};base64,${normalized.data}`;
 }
 
 async function inlineResources(clone: CloneResult, options: CaptureOptions, warnings: string[]): Promise<void> {
@@ -540,14 +549,16 @@ function loadImage(document: Document, url: string): Promise<HTMLImageElement> {
   });
 }
 
-async function renderSlice(document: Document, xml: string, width: number, totalHeight: number, slice: VisualSlice, scale: number): Promise<HTMLCanvasElement> {
+async function renderSlice(document: Document, xml: string, width: number, totalHeight: number, slice: VisualSlice, scale: number, transparent = false): Promise<HTMLCanvasElement> {
   const output = document.createElement("canvas");
   output.width = Math.max(1, Math.floor(width * scale));
   output.height = Math.max(1, Math.floor(slice.height * scale));
-  const context = output.getContext("2d", { alpha: false });
+  const context = output.getContext("2d", { alpha: transparent });
   if (!context) throw new Error("VISUAL_RENDER_FAILED");
-  context.fillStyle = "#fff";
-  context.fillRect(0, 0, output.width, output.height);
+  if (!transparent) {
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, output.width, output.height);
+  }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${output.width}" height="${output.height}" viewBox="0 ${slice.top} ${width} ${slice.height}"><foreignObject x="0" y="0" width="${width}" height="${totalHeight}">${xml}</foreignObject></svg>`;
   // Chromium taints foreignObject canvases loaded through blob: URLs, while an
   // equivalent data: URL remains origin-clean. All subresources are already data URLs.
@@ -564,6 +575,37 @@ function encodedJpeg(canvas: HTMLCanvasElement): { mime: "image/jpeg"; data: str
     if (data && data.length * 3 / 4 <= 5 * 1024 * 1024) return { mime: "image/jpeg", data };
   }
   throw new Error("TOO_LARGE");
+}
+
+function encodedPng(canvas: HTMLCanvasElement): { mime: "image/png"; data: string } {
+  const data = canvas.toDataURL("image/png").split(",", 2)[1] || "";
+  if (!data || data.length * 3 / 4 > 5 * 1024 * 1024) throw new Error("TOO_LARGE");
+  return { mime: "image/png", data };
+}
+
+/** Rasterize only one replaced element or one decoration layer, never the document. */
+export async function rasterizeIndependentElement(
+  document: Document,
+  element: Element,
+  options: CaptureOptions = {},
+): Promise<{ mime: string; data: string }> {
+  const view = document.defaultView;
+  if (!view) throw new Error("EMPTY_PAGE");
+  const rect = element.getBoundingClientRect();
+  const width = Math.ceil(rect.width);
+  const height = Math.ceil(rect.height);
+  if (width < 1 || height < 1) throw new Error("EMPTY_IMAGE");
+  const scaleLimit = Math.min(2, 4096 / width, 8192 / height, Math.sqrt(16_000_000 / (width * height)));
+  const scale = Math.min(Math.max(0.75, Math.min(view.devicePixelRatio || 1, 2)), scaleLimit);
+  if (!Number.isFinite(scale) || scale < 0.75) throw new Error("TOO_LARGE");
+  const localOptions = { ...options, transparentBackground: true };
+  const cloned = cloneVisual(document, width, height, localOptions, element);
+  const warnings: string[] = [];
+  await inlineResources(cloned, localOptions, warnings);
+  if (!cloned.xml) throw new Error("VISUAL_RENDER_FAILED");
+  const canvas = await renderSlice(document, cloned.xml, width, height, { top: 0, height }, scale, true);
+  try { return encodedPng(canvas); }
+  finally { canvas.width = 1; canvas.height = 1; }
 }
 
 function mostlyBlank(document: Document, canvas: HTMLCanvasElement): boolean {
