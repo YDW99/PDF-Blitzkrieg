@@ -36,6 +36,7 @@ internal class PagePreparer(
         private var y = Style.MARGIN.toFloat()
         private var estimatedBytes = 0L
         private val fullHeight = Style.CONTENT_BOTTOM - Style.MARGIN
+        private val decodedBitmaps = mutableMapOf<String, Bitmap>()
 
         fun build(): List<PreparedPage> {
             if (content.blocks.isEmpty()) {
@@ -53,6 +54,7 @@ internal class PagePreparer(
                         is Block.Paragraph -> addText(block)
                         is Block.Image -> addImage(block)
                         is Block.Table -> addTable(block)
+                        is Block.Layout -> addLayout(block)
                     }
                 }
             }
@@ -82,26 +84,36 @@ internal class PagePreparer(
             y += spaceAfter
         }
 
-        private fun addImage(block: Block.Image) {
-            // Direct Kotlin callers bypass the JSON parser; enforce the same geometry contract.
-            validateVisualText(block)
-            val resource = resources.getValue(block.ref)
+        private fun decodeBitmap(ref: String, requestedWidth: Int): Bitmap {
+            val targetWidth = requestedWidth.coerceIn(16, 2048)
+            val key = "$ref@$targetWidth"
+            decodedBitmaps[key]?.let { return it }
+            val resource = resources[ref] ?: throw ContractException("Missing image resource: $ref")
             val bytes = Base64.decode(resource.data, Base64.DEFAULT)
-            if (bytes.size > Limits.IMAGE_BYTES) throw ImageLimitException(block.ref)
+            if (bytes.size > Limits.IMAGE_BYTES) throw ImageLimitException(ref)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ContractException("Cannot decode image: ${block.ref}")
-            val targetWidth = minOf(block.widthHint, Style.CONTENT_WIDTH * 2, 2048)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ContractException("Cannot decode image: $ref")
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= targetWidth && bounds.outHeight / (sample * 2) >= 1 && sample < 32) sample *= 2
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
-            }) ?: throw ContractException("Cannot decode image: ${block.ref}")
+            }) ?: throw ContractException("Cannot decode image: $ref")
             try { cancellation.throwIfCancelled() } catch (error: Throwable) {
                 bitmap.recycle()
                 throw error
             }
+            decodedBitmaps[key] = bitmap
+            estimatedBytes += bitmap.allocationByteCount.toLong()
+            return bitmap
+        }
+
+        private fun addImage(block: Block.Image) {
+            // Direct Kotlin callers bypass the JSON parser; enforce the same geometry contract.
+            validateVisualText(block)
+            val targetWidth = minOf(block.widthHint, Style.CONTENT_WIDTH * 2, 2048)
+            val bitmap = decodeBitmap(block.ref, targetWidth)
 
             var width = minOf(block.widthHint.toFloat(), Style.CONTENT_WIDTH.toFloat())
             var height = width * bitmap.height.toFloat() / bitmap.width.toFloat()
@@ -121,8 +133,31 @@ internal class PagePreparer(
                 )
             }
             ops += ImageOp(bitmap, left, y, width, height)
-            estimatedBytes += bitmap.allocationByteCount.toLong()
             y += height + 12
+        }
+
+        private fun addLayout(layout: Block.Layout) {
+            validateLayout(layout)
+            if (ops.isNotEmpty() || y != Style.MARGIN.toFloat()) newPage()
+            layout.elements.forEach { element ->
+                cancellation.throwIfCancelled()
+                when (element) {
+                    is LayoutElement.Text -> ops += StructuredTextOp(
+                        element, layout.sourceWidth, layout.sourceHeight, visualTextAssets,
+                    )
+                    is LayoutElement.Image -> {
+                        val bitmap = decodeBitmap(element.ref, (element.width * 2f).toInt())
+                        ops += StructuredImageOp(bitmap, element, layout.sourceWidth, layout.sourceHeight)
+                    }
+                    is LayoutElement.Rect -> ops += StructuredRectOp(
+                        element, layout.sourceWidth, layout.sourceHeight,
+                    )
+                }
+            }
+            finishPage()
+            ops = mutableListOf()
+            y = Style.MARGIN.toFloat()
+            estimatedBytes = 0
         }
 
         private fun addTable(table: Block.Table) {
