@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
 import extractor from "../dist/extractor.cjs";
-const { extractDocument, selectArticle } = extractor;
+const { extractDocument, selectArticle, imageResource, imageSource } = extractor;
+const PNG_BYTES = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
 
 async function load(name) {
   const html = await readFile(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -57,4 +58,68 @@ test("fixture 5: density fallback and valid output", async () => {
   validShell(result);
   assert.equal(result.contract.meta.title, "Fallback content");
   assert.ok(result.contract.pages[0].blocks.some((b) => b.type === "paragraph"));
+});
+
+test("a successfully decoded currentSrc wins over a stale lazy URL", () => {
+  const dom = new JSDOM(`<img data-src="https://example.test/stale.webp" src="https://example.test/loaded.webp">`, { url: "https://example.test/" });
+  const image = dom.window.document.querySelector("img");
+  Object.defineProperties(image, {
+    complete: { configurable: true, get: () => true },
+    naturalWidth: { configurable: true, get: () => 640 },
+    currentSrc: { configurable: true, get: () => "https://example.test/loaded.webp" },
+  });
+  assert.equal(imageSource(image), "https://example.test/loaded.webp");
+  dom.window.close();
+});
+
+test("a data-URL placeholder does not hide a real lazy cover", () => {
+  const dom = new JSDOM(`<img data-src="//i0.hdslb.test/bfs/archive/cover.webp" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==">`, { url: "https://www.bilibili.com/" });
+  const image = dom.window.document.querySelector("img");
+  Object.defineProperties(image, {
+    complete: { configurable: true, get: () => true },
+    naturalWidth: { configurable: true, get: () => 1 },
+    currentSrc: { configurable: true, get: () => image.getAttribute("src") },
+  });
+  assert.equal(imageSource(image), "//i0.hdslb.test/bfs/archive/cover.webp");
+  dom.window.close();
+});
+
+test("image resources retry one transient failure and return binary data", async () => {
+  let calls = 0;
+  globalThis.GM_xmlhttpRequest = options => {
+    calls++;
+    if (calls === 1) options.onerror(new Error("temporary"));
+    else options.onload({ status: 200, response: PNG_BYTES.buffer.slice(0), responseText: "", responseHeaders: "Content-Type: image/png" });
+  };
+  try {
+    const result = await imageResource({ ref: "img://retry", url: "https://cdn.example.test/cover.webp", widthHint: 640 });
+    assert.equal(calls, 2);
+    assert.equal(result.mime, "image/png");
+    assert.ok(result.data.length > 0);
+  } finally { delete globalThis.GM_xmlhttpRequest; }
+});
+
+test("permanent client errors and unsupported contract formats are not retried", async () => {
+  let calls = 0;
+  globalThis.GM_xmlhttpRequest = options => {
+    calls++;
+    options.onload({ status: 404, response: new ArrayBuffer(0), responseText: "", responseHeaders: "" });
+  };
+  try {
+    await assert.rejects(imageResource({ ref: "img://404", url: "https://cdn.example.test/missing.webp", widthHint: 640 }), /IMAGE_HTTP_404/);
+    assert.equal(calls, 1);
+  } finally { delete globalThis.GM_xmlhttpRequest; }
+});
+
+test("AVIF is available only to the browser visual pipeline and remains size-limited", async () => {
+  const bytes = Uint8Array.from([0, 0, 0, 32, 102, 116, 121, 112, 97, 118, 105, 102, 0, 0, 0, 0]);
+  globalThis.GM_xmlhttpRequest = options => options.onload({
+    status: 200, response: bytes.buffer.slice(0), responseText: "", responseHeaders: "Content-Type: image/avif",
+  });
+  try {
+    const image = { ref: "img://avif", url: "https://cdn.example.test/cover.avif", widthHint: 640 };
+    await assert.rejects(imageResource(image), /UNSUPPORTED_IMAGE/);
+    const result = await imageResource(image, { allowBrowserFormats: true });
+    assert.equal(result.mime, "image/avif");
+  } finally { delete globalThis.GM_xmlhttpRequest; }
 });

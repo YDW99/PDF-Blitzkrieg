@@ -5,7 +5,7 @@ import extractor from "../dist/extractor.cjs";
 import readiness from "../dist/readiness.cjs";
 
 const { extractDocument } = extractor;
-const { preparePage } = readiness;
+const { preparePage, promoteLazyImages } = readiness;
 
 test("bounded page preparation activates lazy content and restores scroll", async () => {
   const dom = new JSDOM(`<main><h1>Long article</h1><p>Intro</p><img data-original="https://example.com/full.png"><div id="lazy"></div></main>`, {
@@ -88,5 +88,19 @@ test("page preparation honors cancellation and still restores scroll", async () 
     shouldCancel: () => scrolls > 1,
   }), /CANCELLED/);
   assert.equal(position, 22);
+  dom.window.close();
+});
+
+test("a completed broken image can still be promoted from data-src", () => {
+  const dom = new JSDOM(`<img data-src="https://i0.hdslb.test/bfs/archive/cover.webp" src="https://cdn.example.test/expired.webp">`, { url: "https://www.bilibili.com/" });
+  const image = dom.window.document.querySelector("img");
+  Object.defineProperties(image, {
+    complete: { configurable: true, get: () => true },
+    naturalWidth: { configurable: true, get: () => 0 },
+    currentSrc: { configurable: true, get: () => image.getAttribute("src") },
+  });
+  promoteLazyImages(dom.window.document);
+  assert.equal(image.getAttribute("src"), "https://i0.hdslb.test/bfs/archive/cover.webp");
+  assert.equal(image.loading, "eager");
   dom.window.close();
 });
