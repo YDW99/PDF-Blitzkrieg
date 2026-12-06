@@ -253,6 +253,7 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
       if (!ref) {
         ref = `img://${images.length}`;
         refsByUrl.set(url, ref);
+        images.push({ ref, url, widthHint });
       }
       blocks.push({ type: "image", ref, widthHint });
     }
