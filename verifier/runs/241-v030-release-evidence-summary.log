@@ -1,0 +1,60 @@
+UTC start: 2026-12-24T19:50:33Z
+COMMAND: summarize verified 169/170/187/219 evidence and write release summary JSON with independent hash assertions
+{
+  "apk": {
+    "path": "PDF-Blitzkrieg-v0.3.0-调试版.apk",
+    "size": 22508533,
+    "sha256": "38dc4354c16e4c82a4b77ac2ae2795c78e8db8ec340c71d21b3a818d7f9ded7c",
+    "debugCertificateSha256": "99d340dbe5b8b3eb2f2b1a0be54ca173eea140241ab68ddefdac8b602f1ac48d"
+  },
+  "userscript": {
+    "path": "Blitzkrieg-Extractor.user.js",
+    "size": 111373,
+    "sha256": "5f97420adb895831e53b0a135cc4f8001be9a1330343f37a517988bc133ac21b",
+    "gitBlob": "e1592d4677f00b2b7c991acfd86a31cbd32b4fc6",
+    "tests": "85/85"
+  },
+  "jvm": {
+    "core": {
+      "suites": 8,
+      "tests": 54,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 1
+    },
+    "bridge": {
+      "suites": 2,
+      "tests": 16,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "app": {
+      "suites": 0,
+      "tests": 0,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "build": {
+    "actionableTasks": 157,
+    "executed": 154,
+    "upToDate": 3,
+    "log": "verifier/runs/169-v030-final-clean-build.log"
+  },
+  "preflight": {
+    "platformEntries": 14000,
+    "filesHashed": 11163,
+    "result": "PASS"
+  },
+  "artifactResult": "PASS_FOR_ARTIFACT_JVM_AND_LOCAL_CHROMIUM_CHECKS_ONLY",
+  "deviceAndRealHost": "NOT_RUN",
+  "lowPriorityKnownIssues": [
+    "URI_EMBEDDED_CREDENTIALS",
+    "DESCRIPTION_CONTROL_CHARS"
+  ]
+}
+RELEASE_EVIDENCE_SUMMARY_ASSERTIONS=PASS
+UTC end: 2026-12-24T19:50:34Z
+EXIT_CODE=0

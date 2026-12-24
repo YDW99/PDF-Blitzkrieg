@@ -1,0 +1,10 @@
+UTC start: 2026-12-24T19:51:59Z
+COMMAND: rerun release docs consistency checks after removing unsupported 36/36 text from README
+EVIDENCE_PRESENT 219-v030-userscript-current-source-rebuild.log 16030
+EVIDENCE_PRESENT 187-v030-environment-preflight.log 3506
+EVIDENCE_PRESENT 169-v030-final-clean-build.log 12362
+EVIDENCE_PRESENT 170-v030-final-artifact-verification.log 27454
+SCRIPT_GIT_BLOB e1592d4677f00b2b7c991acfd86a31cbd32b4fc6
+DOCS_CONSISTENCY=PASS
+UTC end: 2026-12-24T19:52:02Z
+EXIT_CODE=0

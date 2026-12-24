@@ -1,0 +1,71 @@
+UTC start: 2026-12-14T05:19:29Z
+COMMAND: REFERENCE_SDK=/tmp/android-sdk-reference python3 verifier/v2/preflight.py
+PROJECT_ROOT=/mnt/agents/output/app
+SOURCE_SDK=/tmp/android-sdk-reference
+PERSISTENT_SDK=/mnt/agents/.tools/android-sdk
+JDK=/mnt/agents/.tools/jdk-17
+ACTIVE_GRADLE_PROCESSES=0
+JDK_TOOL java: exists=True executable=True
+JDK_TOOL javac: exists=True executable=True
+JDK_TOOL jlink: exists=True executable=True
+JDK_TOOL jmod: exists=True executable=True
+$ /mnt/agents/.tools/jdk-17/bin/java -version
+exit=0
+openjdk version "17.0.21.1" 2026-11-17
+OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+$ /mnt/agents/.tools/jdk-17/bin/javac -version
+exit=0
+javac 17.0.21.1
+$ /mnt/agents/.tools/jdk-17/bin/jlink --version
+exit=0
+17.0.21.1
+$ /mnt/agents/.tools/jdk-17/bin/jmod --version
+exit=0
+17.0.21.1
+PLATFORM35_SOURCE_ENTRIES=14000
+PLATFORM35_TARGET_ENTRIES=6109
+PLATFORM35_ONLY_SOURCE=7893
+PLATFORM35_ONLY_TARGET=2
+PLATFORM35_METADATA_MISMATCH=0
+ONLY_SOURCE: data/res/drawable-xhdpi/progressbar_indeterminate_holo2.png
+ONLY_SOURCE: data/res/drawable-xhdpi/progressbar_indeterminate_holo8.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickactions_arrowdown_left_holo_dark.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickactions_arrowdown_left_holo_light.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickactions_arrowdown_right_holo_dark.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickactions_arrowdown_right_holo_light.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickactions_arrowup_left_holo_dark.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickactions_arrowup_left_holo_light.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickactions_arrowup_left_right_holo_dark.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickactions_arrowup_right_holo_light.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickcontact_badge_overlay_focused_dark_am.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickcontact_badge_overlay_focused_light_am.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickcontact_badge_overlay_normal_dark_am.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickcontact_badge_overlay_normal_light_am.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickcontact_badge_overlay_pressed_dark_am.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/quickcontact_badge_overlay_pressed_light_am.9.png
+ONLY_SOURCE: data/res/drawable-xhdpi/radiobutton_off_background.png
+ONLY_SOURCE: data/res/drawable-xhdpi/radiobutton_on_background.png
+ONLY_SOURCE: data/res/drawable-xhdpi/rate_star_big_half.png
+ONLY_SOURCE: data/res/drawable-xhdpi/rate_star_big_half_holo_dark.png
+ONLY_TARGET: .installer
+ONLY_TARGET: .installer/.installData
+PLATFORM35_HASH_SKIPPED=STRUCTURE_DIFFERS
+PLATFORM35_FILES_HASHED=0
+PLATFORM35_CONTENT_MISMATCH=0
+SDK_REQUIRED platforms/android-35/android.jar: file=True size=27092450
+SDK_REQUIRED platforms/android-35/core-for-system-modules.jar: file=True size=1450603
+BUILD_TOOLS_34_DIRS=['34.0.0']
+BUILD_TOOL /mnt/agents/.tools/android-sdk/build-tools/34.0.0/apksigner: file=True executable=True
+BUILD_TOOL /mnt/agents/.tools/android-sdk/build-tools/34.0.0/zipalign: file=True executable=True
+BUILD_TOOLS_35_DIRS=['35.0.0']
+BUILD_TOOL /mnt/agents/.tools/android-sdk/build-tools/35.0.0/apksigner: file=True executable=True
+BUILD_TOOL /mnt/agents/.tools/android-sdk/build-tools/35.0.0/zipalign: file=True executable=True
+LOCAL_PROPERTIES=sdk.dir=/mnt/agents/.tools/android-sdk
+LOCAL_PROPERTIES_EXPECTED=sdk.dir=/mnt/agents/.tools/android-sdk
+TRANSIENT_IO_RETRIES=0
+ERROR_COUNT=1
+ERROR: Platform 35 entry sets or metadata differ
+RESULT=FAIL
+2026-12-14T05:22:16Z
+EXIT_CODE=1

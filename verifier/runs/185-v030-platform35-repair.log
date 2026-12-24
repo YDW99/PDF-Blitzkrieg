@@ -1,0 +1,4 @@
+UTC start: 2026-12-14T05:26:28Z
+COMMAND: copy official Platform 35 to staging; diff -qr --no-dereference; atomically rename only after exact comparison
+STEP=COPY_TO_STAGING
+cp: failed to close '/mnt/agents/.tools/android-sdk/platforms/.android-35.v030-new/data/res/drawable/resolver_outlined_button_bg.xml': Resource temporarily unavailable
