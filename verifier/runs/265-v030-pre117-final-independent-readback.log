@@ -1,0 +1,8 @@
+UTC start: 2026-12-24T22:35:25Z
+COMMAND: record independent 129-map readback at fixed main 21531e9 and boundary checks
+RESULT_JSON_SHA256 26eba9256331f62f391cceab77366d61908fa5a5100ed6566e9d628ab6d92501
+NON_117_MAP_129_OF_129=PASS AT_MAIN=21531e9adcfe9ba56ff73675b54097e9349d0f56
+117_STILL_REMOTE_BLOB=040e3900adfd0e5e9faea3978a29a62101f77193 SIZE=878 EXPECTED_TARGET_BLOB=9176905431945f86e9d444d4e7d5d293671e90ec
+BOUNDARIES {"117_remote_matches_expected_blob_and_size": true, "branch_138a2766ae_sha_matches": true, "github_dir_absent": true, "main_is_fixed_ref": true, "no_root_apk": true, "no_root_local_properties": true, "restore_117_payload_absent": true, "sync_payload_identical_to_baseline": true}
+UTC end: 2026-12-24T22:35:25Z
+EXIT_CODE=0
