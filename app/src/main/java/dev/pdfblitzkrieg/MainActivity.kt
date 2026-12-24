@@ -181,7 +181,7 @@ class MainActivity : Activity() {
         browser += action("分享油猴脚本", false) { shareUserscript() }
         content += browser
 
-        content += text("零遥测 · 不监听局域网 · 不按 URL 重新抓取\nv${BuildConfig.VERSION_NAME} / Contract v1 / Android 8.0+", 12, MUTED).apply {
+        content += text("零遥测 · 不监听局域网 · 不按 URL 重新抓取\nv${BuildConfig.VERSION_NAME} / Contract v1／v2／v3 / Android 8.0+", 12, MUTED).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(22), 0, 0)
         }
@@ -212,7 +212,7 @@ class MainActivity : Activity() {
         statusValue.text = if (running) "桥已运行" else "桥未运行"
         statusValue.setTextColor(if (running) Color.rgb(52, 211, 153) else INK)
         portValue.text = when {
-            running -> "http://127.0.0.1:${BridgeForegroundService.port} · Contract v1"
+            running -> "http://127.0.0.1:${BridgeForegroundService.port} · Contract v1／v2／v3"
             BridgeForegroundService.lastError != null -> "启动失败：${BridgeForegroundService.lastError}"
             else -> "启动后顺序探测端口 47500–47510"
         }
@@ -238,7 +238,11 @@ class MainActivity : Activity() {
                 val stats = activeTransaction.outputStream.use {
                     PdfForge.generate(
                         contract, it,
-                        options = GenerationOptions(visualTextAssets = applicationContext.assets),
+                        options = GenerationOptions(
+                            visualTextAssets = applicationContext.assets,
+                            linkContext = applicationContext,
+                            temporaryDirectory = cacheDir,
+                        ),
                         task = task,
                     )
                 }

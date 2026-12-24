@@ -12,6 +12,7 @@ import dev.pdfblitzkrieg.bridge.OutputProvider
 import dev.pdfblitzkrieg.bridge.OutputResult
 import dev.pdfblitzkrieg.bridge.OutputTransaction
 import dev.pdfblitzkrieg.core.GenerationStats
+import dev.pdfblitzkrieg.core.PdfWorkRegistry
 import java.io.File
 import java.io.OutputStream
 import java.util.UUID
@@ -232,6 +233,10 @@ class OutputStore(private val context: Context) : OutputProvider {
             val path = try { file.canonicalPath } catch (_: Exception) { result.failures++; return }
             if (path == rootPath || !path.startsWith("$rootPath${File.separator}")) {
                 result.failures++
+                return
+            }
+            if (PdfWorkRegistry.protects(path)) {
+                result.skippedActive++
                 return
             }
             val directory = file.isDirectory
