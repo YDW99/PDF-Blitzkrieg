@@ -56,12 +56,16 @@ private data class StructuredTransform(
     val clip: RectF,
 )
 
-private fun structuredTransform(sourceWidth: Float, sourceHeight: Float): StructuredTransform {
-    val scale = minOf(Style.CONTENT_WIDTH / sourceWidth, (Style.CONTENT_BOTTOM - Style.MARGIN) / sourceHeight)
+private fun structuredTransform(
+    sourceWidth: Float,
+    sourceHeight: Float,
+    geometry: PageGeometry,
+): StructuredTransform {
+    val scale = minOf(geometry.contentWidth / sourceWidth, geometry.contentHeight / sourceHeight)
     val width = sourceWidth * scale
     val height = sourceHeight * scale
-    val left = Style.MARGIN + (Style.CONTENT_WIDTH - width) / 2f
-    val top = Style.MARGIN.toFloat()
+    val left = geometry.contentLeft + (geometry.contentWidth - width) / 2f
+    val top = geometry.contentTop
     return StructuredTransform(left, top, scale, RectF(left, top, left + width, top + height))
 }
 
@@ -72,13 +76,49 @@ private fun StructuredTransform.rect(element: LayoutElement): RectF = RectF(
     top + (element.y + element.height) * scale,
 )
 
+internal data class PreparedLink(
+    val fragments: List<RectF>,
+    val action: LayoutAction,
+    val description: String,
+)
+
+internal data class PreparedDestination(val id: String, val top: Float)
+
+/** Link geometry is metadata only: it never becomes a DrawOp or a visible PDF appearance. */
+internal fun prepareStructuredLinkMetadata(
+    layout: Block.Layout,
+    geometry: PageGeometry = PageGeometry.DEFAULT,
+): Pair<List<PreparedLink>, List<PreparedDestination>> {
+    val transform = structuredTransform(layout.sourceWidth, layout.sourceHeight, geometry)
+    fun clip(source: SourceRect): RectF {
+        val sourceLeft = maxOf(0f, source.x)
+        val sourceTop = maxOf(0f, source.y)
+        val sourceRight = minOf(layout.sourceWidth, source.x + source.width)
+        val sourceBottom = minOf(layout.sourceHeight, source.y + source.height)
+        return RectF(
+            transform.left + sourceLeft * transform.scale,
+            transform.top + sourceTop * transform.scale,
+            transform.left + sourceRight * transform.scale,
+            transform.top + sourceBottom * transform.scale,
+        )
+    }
+    val links = layout.links.map { link ->
+        PreparedLink(link.fragments.map(::clip), link.action, link.description)
+    }
+    val destinations = layout.destinations.map { destination ->
+        PreparedDestination(destination.id, transform.top + destination.y * transform.scale)
+    }
+    return links to destinations
+}
+
 /** Native vector decoration: no bitmap is created for card backgrounds, rules or borders. */
 internal class StructuredRectOp(
     private val element: LayoutElement.Rect,
     sourceWidth: Float,
     sourceHeight: Float,
+    geometry: PageGeometry = PageGeometry.DEFAULT,
 ) : DrawOp {
-    private val transform = structuredTransform(sourceWidth, sourceHeight)
+    private val transform = structuredTransform(sourceWidth, sourceHeight, geometry)
     override fun draw(canvas: Canvas) {
         val destination = transform.rect(element)
         val save = canvas.save()
@@ -109,8 +149,9 @@ internal class StructuredImageOp(
     private val element: LayoutElement.Image,
     sourceWidth: Float,
     sourceHeight: Float,
+    geometry: PageGeometry = PageGeometry.DEFAULT,
 ) : DrawOp {
-    private val transform = structuredTransform(sourceWidth, sourceHeight)
+    private val transform = structuredTransform(sourceWidth, sourceHeight, geometry)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     override fun draw(canvas: Canvas) {
         if (bitmap.isRecycled) return
@@ -154,8 +195,9 @@ internal class StructuredTextOp(
     sourceWidth: Float,
     sourceHeight: Float,
     private val assets: AssetManager?,
+    geometry: PageGeometry = PageGeometry.DEFAULT,
 ) : DrawOp {
-    private val transform = structuredTransform(sourceWidth, sourceHeight)
+    private val transform = structuredTransform(sourceWidth, sourceHeight, geometry)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     override fun draw(canvas: Canvas) {
         val save = canvas.save()
@@ -276,7 +318,12 @@ internal class TableRowOp(
     }
 }
 
-internal data class PreparedPage(val ops: List<DrawOp>, val estimatedBytes: Long) {
+internal data class PreparedPage(
+    val ops: List<DrawOp>,
+    val estimatedBytes: Long,
+    val links: List<PreparedLink> = emptyList(),
+    val destinations: List<PreparedDestination> = emptyList(),
+) {
     private val closed = AtomicBoolean(false)
     fun close() {
         if (!closed.compareAndSet(false, true)) return

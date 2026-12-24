@@ -1,17 +1,13 @@
 package dev.pdfblitzkrieg.core
 
+import android.content.Context
 import android.content.res.AssetManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.TextPaint
+import java.io.File
 
 internal object Style {
-    const val PAGE_WIDTH = 595
-    const val PAGE_HEIGHT = 842
-    const val MARGIN = 48
-    const val CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2
-    const val CONTENT_BOTTOM = PAGE_HEIGHT - MARGIN
-
     fun paint(size: Float, color: Int = Color.rgb(17, 24, 39), bold: Boolean = false) = TextPaint().apply {
         isAntiAlias = true
         isSubpixelText = true
@@ -29,6 +25,9 @@ data class GenerationOptions(
     val preparerThreads: Int = defaultPreparerThreads(),
     /** App assets containing the OFL visual-text font; required only for CJK visual text. */
     val visualTextAssets: AssetManager? = null,
+    /** Application context and private work directory required only for Contract v3 link output. */
+    val linkContext: Context? = null,
+    val temporaryDirectory: File? = null,
 ) {
     val queueCapacity: Int = (memoryBudgetBytes / estimatedChunkBytes)
         .toInt().coerceIn(2, 16)
@@ -50,4 +49,6 @@ data class GenerationStats(
     val sizeBytes: Long,
     val durationMs: Long,
     val writerThread: String,
+    val linkAnnotations: Int = 0,
+    val internalDestinations: Int = 0,
 )
