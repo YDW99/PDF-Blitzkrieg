@@ -1,0 +1,12 @@
+UTC start: 2026-12-24T18:19:04Z
+COMMAND: classify run 217 as rejected because its fingerprint computation failed and produced empty values
+SOURCE_FINGERPRINT_BEFORE=
+NPM_CHAIN_EXIT=0
+SOURCE_FINGERPRINT=
+EXPECTED_SCRIPT_HASH_EXIT=0
+EXIT_CODE=0
+RECORDED_217_EXIT=0
+217_ACCEPTED=NO
+217_REASON=SOURCE_FINGERPRINT_BEFORE and SOURCE_FINGERPRINT were empty after fingerprint command failures; wrapper 0 is a wrapper bug, not evidence of source binding.
+UTC end: 2026-12-24T18:19:04Z
+EXIT_CODE=0

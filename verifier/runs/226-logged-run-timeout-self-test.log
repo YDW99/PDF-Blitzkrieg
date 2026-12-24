@@ -1,0 +1,5 @@
+UTC start: 2026-12-24T18:37:47Z
+COMMAND: python3 -c 'import time; time.sleep(5)'
+PROCESS_GROUP_TIMEOUT=YES
+UTC end: 2026-12-24T18:37:48Z
+EXIT_CODE=124
