@@ -1,0 +1,11 @@
+UTC start: 2026-12-24T22:58:29Z
+COMMAND: verify independent final 130/130 JSON and record release sync closure
+RESULT_JSON_SHA256 ed7df5a8a488ceb005021549e186a837487aa746d7b0858205b649a75aa97edf
+VERIFIED_AT_FIXED_MAIN=7912123297710c6d20e3a0b679092dd242aafff5
+USER_UPLOAD_117_COMMIT=7912123297710c6d20e3a0b679092dd242aafff5 MESSAGE="Add files via upload"
+FINAL_SYNC_130_OF_130=PASS MAPPING_129_OF_129=PASS 117_BLOB=9176905431945f86e9d444d4e7d5d293671e90ec 117_SIZE=158687
+BOUNDARIES {"dependabot_branch_sha_matches": true, "github_dir_absent": true, "main_sha_matches_ref": true, "path117_no_trailing_newline": true, "path117_remote_blob_matches_local": true, "restore_117_payload_absent": true, "root_no_local_properties_or_apk": true, "sync_payload_identical_24": true}
+PRIVATE_FINAL_REMOTE_SYNC_RESULT=PASS_FOR_SYNCED_FILES
+LOCAL_RELEASE_CONCLUSION=PASS_FOR_ARTIFACT_JVM_AND_LOCAL_CHROMIUM_CHECKS_ONLY
+UTC end: 2026-12-24T22:58:29Z
+EXIT_CODE=0
