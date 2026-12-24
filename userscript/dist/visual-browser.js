@@ -38,9 +38,15 @@ var PDFVisual = (() => {
   // src/visual.ts
   var visual_exports = {};
   __export(visual_exports, {
+    TRANSPARENT_PIXEL: () => TRANSPARENT_PIXEL,
+    boundariesOf: () => boundariesOf,
     captureVisualDocument: () => captureVisualDocument,
     layoutVisualTextRuns: () => layoutVisualTextRuns,
-    planVisualSlices: () => planVisualSlices
+    normalizeImageResource: () => normalizeImageResource,
+    planVisualSlices: () => planVisualSlices,
+    rasterizeIndependentElement: () => rasterizeIndependentElement,
+    textNodeLines: () => textNodeLines,
+    visibleTextParent: () => visibleTextParent
   });
 
   // src/bridge.ts
@@ -143,20 +149,27 @@ var PDFVisual = (() => {
     return !source || source === "about:blank" || /^data:image\/gif;base64,R0lGODlhAQAB/i.test(source);
   }
   function imageSource(image) {
-    const candidates = [
+    var _a;
+    const lazy = [
       image.getAttribute("data-original"),
       image.getAttribute("data-lazy-src"),
       image.getAttribute("data-src"),
       image.getAttribute("data-url"),
       image.getAttribute("data-fullsrc"),
       image.getAttribute("data-large_image"),
-      image.getAttribute("data-actualsrc"),
+      image.getAttribute("data-actualsrc")
+    ];
+    const loadedCandidate = image.currentSrc || image.getAttribute("src") || "";
+    const loaded = image.complete && image.naturalWidth > 0 && !(loadedCandidate.startsWith("data:") && lazy.some((value) => value && !placeholder(value))) ? loadedCandidate : "";
+    const candidates = [
+      loaded,
+      ...lazy,
       image.currentSrc,
       bestSrcset(image.getAttribute("srcset")),
       bestSrcset(image.getAttribute("data-srcset")),
       image.getAttribute("src")
     ];
-    return candidates.find((candidate) => Boolean(candidate && !placeholder(candidate))) || "";
+    return ((_a = candidates.find((candidate) => Boolean((candidate == null ? void 0 : candidate.trim()) && !placeholder(candidate.trim())))) == null ? void 0 : _a.trim()) || "";
   }
   function base64(bytes) {
     let binary = "";
@@ -169,40 +182,68 @@ var PDFVisual = (() => {
     if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
     if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
+    if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp") {
+      const brand = String.fromCharCode(...bytes.subarray(8, 12));
+      if (brand === "avif" || brand === "avis") return "image/avif";
+    }
     return declared.split(";", 1)[0].toLowerCase();
   }
-  function validateImage(bytes, declared) {
+  function validateImage(bytes, declared, allowBrowserFormats = false) {
     if (bytes.length === 0) throw new Error("EMPTY_IMAGE");
     if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
     const mime = mimeOf(bytes, declared);
-    if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
+    const supported = ["image/png", "image/jpeg", "image/webp"];
+    if (allowBrowserFormats) supported.push("image/avif");
+    if (!supported.includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
     return { mime, data: base64(bytes) };
   }
-  async function imageResource(image) {
+  async function imageResource(image, options = {}) {
     var _a, _b;
     if (image.url.startsWith("data:")) {
       const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(image.url);
       if (!match) throw new Error("INVALID_IMAGE");
-      let bytes2;
+      let bytes;
       if (match[2]) {
         const binary = atob(match[3]);
-        bytes2 = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-      } else bytes2 = new TextEncoder().encode(decodeURIComponent(match[3]));
-      return validateImage(bytes2, match[1] || "");
+        bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      } else bytes = new TextEncoder().encode(decodeURIComponent(match[3]));
+      return validateImage(bytes, match[1] || "", options.allowBrowserFormats === true);
     }
     if (!/^https?:\/\//i.test(image.url)) throw new Error("UNSUPPORTED_IMAGE_URL");
-    const response = await rawRequest({ method: "GET", url: image.url, responseType: "arraybuffer", timeout: 2e4 });
-    if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
-    let bytes;
-    if (response.response instanceof ArrayBuffer) bytes = new Uint8Array(response.response);
-    else if (response.response instanceof Blob) bytes = new Uint8Array(await response.response.arrayBuffer());
-    else {
-      const text = response.responseText || "";
-      bytes = Uint8Array.from(text, (character) => character.charCodeAt(0) & 255);
+    let lastError = new Error("NETWORK");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await rawRequest({
+          method: "GET",
+          url: image.url,
+          responseType: "arraybuffer",
+          timeout: 1e4 + attempt * 2e3,
+          headers: { Accept: options.allowBrowserFormats ? "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8" : "image/webp,image/png,image/jpeg,*/*;q=0.8" }
+        });
+        if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
+        const body = response.response;
+        let bytes;
+        if (body instanceof ArrayBuffer) bytes = new Uint8Array(body);
+        else if (ArrayBuffer.isView(body)) bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+        else if (typeof Blob !== "undefined" && body instanceof Blob) bytes = new Uint8Array(await body.arrayBuffer());
+        else if (body && typeof body.arrayBuffer === "function") {
+          bytes = new Uint8Array(await body.arrayBuffer());
+        } else {
+          const text = response.responseText || (typeof body === "string" ? body : "");
+          bytes = Uint8Array.from(text, (character) => character.charCodeAt(0) & 255);
+        }
+        const headers = String(response.responseHeaders || "");
+        const declared = ((_b = (_a = /content-type:\s*([^\r\n]+)/i.exec(headers)) == null ? void 0 : _a[1]) == null ? void 0 : _b.trim()) || "";
+        return validateImage(bytes, declared, options.allowBrowserFormats === true);
+      } catch (error) {
+        lastError = error;
+        const code = error instanceof Error ? error.message : "NETWORK";
+        const retryable = code === "NETWORK" || code === "TIMEOUT" || code === "IMAGE_HTTP_429" || /^IMAGE_HTTP_5\d\d$/.test(code);
+        if (!retryable || attempt === 1) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
     }
-    const headers = String(response.responseHeaders || "");
-    const declared = ((_b = (_a = /content-type:\s*([^\r\n]+)/i.exec(headers)) == null ? void 0 : _a[1]) == null ? void 0 : _b.trim()) || "";
-    return validateImage(bytes, declared);
+    throw lastError;
   }
 
   // src/visual.ts
@@ -220,7 +261,7 @@ var PDFVisual = (() => {
   var MAX_VISUAL_TEXT_JSON_BYTES = 2 * 1024 * 1024;
   var XHTML_NS = "http://www.w3.org/1999/xhtml";
   var SVG_NS = "http://www.w3.org/2000/svg";
-  var TRANSPARENT_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL9WQAAAABJRU5ErkJggg==";
+  var TRANSPARENT_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
   var OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
   function normalizedText(value) {
     return value.replace(/\s+/g, " ").trim();
@@ -233,7 +274,7 @@ var PDFVisual = (() => {
     while (current) {
       if (current.matches(OWN_UI) || current.closest(OWN_UI) || current.closest("[hidden],[aria-hidden='true'],[inert],script,style,noscript,iframe,object,embed")) return false;
       const style = view.getComputedStyle(current);
-      if (style.display === "none" || style.visibility !== "visible" || style.contentVisibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
+      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || style.contentVisibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
       if (current === element.ownerDocument.body) break;
       current = current.parentElement;
     }
@@ -432,11 +473,12 @@ var PDFVisual = (() => {
     }
     return { slices: output, truncated };
   }
-  function planVisualSlices(width, height, boundaries, maxPages = MAX_VISUAL_PAGES) {
+  function planVisualSlices(width, height, boundaries, maxPages = MAX_VISUAL_PAGES, ratio = PDF_CONTENT_RATIO) {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width < 16 || height < 1) throw new Error("EMPTY_PAGE");
+    if (!Number.isFinite(ratio) || ratio <= 0) throw new Error("EMPTY_PAGE");
     const numericLimit = Number.isFinite(maxPages) ? Math.floor(maxPages) : MAX_VISUAL_PAGES;
     const limit = Math.max(1, Math.min(MAX_VISUAL_PAGES, numericLimit));
-    const idealHeight = width * PDF_CONTENT_RATIO;
+    const idealHeight = width * ratio;
     const sorted = Array.from(new Set(boundaries.filter((value) => Number.isFinite(value) && value > 0 && value < height).map((value) => Math.round(value)))).sort((a, b) => a - b);
     const slices = [];
     let top = 0;
@@ -471,12 +513,12 @@ var PDFVisual = (() => {
     var _a;
     if ((_a = options.shouldCancel) == null ? void 0 : _a.call(options)) throw new Error("CANCELLED");
   }
-  function boundariesOf(document, width) {
+  function boundariesOf(document, width, ratio = PDF_CONTENT_RATIO) {
     const view = document.defaultView;
     if (!view || !document.body) return [];
     const scrollY = view.scrollY || 0;
     const result = [];
-    const maximumElementHeight = width * PDF_CONTENT_RATIO * 1.1;
+    const maximumElementHeight = width * ratio * 1.1;
     for (const element of Array.from(document.body.querySelectorAll("*"))) {
       if (element.matches(OWN_UI) || element.closest(OWN_UI)) continue;
       if (/^(IMG|PICTURE|VIDEO|CANVAS|SVG|H[1-6]|P|SPAN|SMALL|TIME|STRONG|EM|B|I)$/.test(element.tagName)) continue;
@@ -505,15 +547,19 @@ var PDFVisual = (() => {
     if ((quote === '"' || quote === "'") && content.endsWith(quote)) return content.slice(1, -1);
     return null;
   }
-  function cloneVisual(document, width, height, options) {
+  function cloneVisual(document, width, height, options, root = document.body) {
     const view = document.defaultView;
-    if (!view || !document.body) throw new Error("EMPTY_PAGE");
+    if (!view || !root) throw new Error("EMPTY_PAGE");
     const resources = /* @__PURE__ */ new Map();
+    const tokensByUrl = /* @__PURE__ */ new Map();
     let resourceCount = 0;
     const tokenFor = (url) => {
+      const existing = tokensByUrl.get(url);
+      if (existing) return existing;
       if (resourceCount >= MAX_INLINE_RESOURCES) throw new Error("TOO_LARGE");
       const token = `data:application/x-pdf-blitzkrieg,${resourceCount++}`;
       resources.set(token, url);
+      tokensByUrl.set(url, token);
       return token;
     };
     const absoluteUrl = (raw) => raw.startsWith("data:") ? raw : new URL(raw, document.baseURI).href;
@@ -640,15 +686,49 @@ var PDFVisual = (() => {
       }
       return target;
     };
-    const body = cloneNode(document.body);
+    const body = cloneNode(root);
     if (!body) throw new Error("EMPTY_PAGE");
+    if (options.decorationOnly) while (body.firstChild) body.removeChild(body.firstChild);
     const wrapper = document.createElementNS(XHTML_NS, "div");
     const bodyBackground = view.getComputedStyle(document.body).backgroundColor;
     const htmlBackground = view.getComputedStyle(document.documentElement).backgroundColor;
     const background = bodyBackground && bodyBackground !== "transparent" && bodyBackground !== "rgba(0, 0, 0, 0)" ? bodyBackground : htmlBackground;
-    wrapper.setAttribute("style", `box-sizing:border-box;width:${width}px;min-height:${height}px;margin:0;padding:0;background-color:${background || "#fff"}`);
+    wrapper.setAttribute("style", `box-sizing:border-box;width:${width}px;min-height:${height}px;margin:0;padding:0;background-color:${options.transparentBackground ? "transparent" : background || "#fff"}`);
     wrapper.append(body);
     return { clone: wrapper, resources };
+  }
+  async function normalizeImageResource(document, resource) {
+    if (resource.mime !== "image/avif") return resource;
+    const image = await loadImage(document, `data:${resource.mime};base64,${resource.data}`);
+    const sourceWidth = image.naturalWidth;
+    const sourceHeight = image.naturalHeight;
+    if (!(sourceWidth > 0 && sourceHeight > 0)) throw new Error("INVALID_IMAGE");
+    const scale = Math.min(
+      1,
+      4096 / sourceWidth,
+      4096 / sourceHeight,
+      Math.sqrt(16e6 / (sourceWidth * sourceHeight))
+    );
+    if (!Number.isFinite(scale) || scale <= 0) throw new Error("IMAGE_TOO_LARGE");
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.floor(sourceWidth * scale));
+    canvas.height = Math.max(1, Math.floor(sourceHeight * scale));
+    try {
+      const context = canvas.getContext("2d", { alpha: false });
+      if (!context) throw new Error("VISUAL_RENDER_FAILED");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return encodedJpeg(canvas);
+    } finally {
+      canvas.width = 1;
+      canvas.height = 1;
+    }
+  }
+  async function browserImageData(document, url) {
+    const resource = await imageResource({ ref: "img://visual-source", url, widthHint: 800 }, { allowBrowserFormats: true });
+    const normalized = await normalizeImageResource(document, resource);
+    return `data:${normalized.mime};base64,${normalized.data}`;
   }
   async function inlineResources(clone, options, warnings) {
     const entries = Array.from(clone.resources.entries());
@@ -660,7 +740,7 @@ var PDFVisual = (() => {
     const fetchOne = (url) => {
       const cached = cache.get(url);
       if (cached) return cached;
-      const promise = imageResource({ ref: "img://visual-source", url, widthHint: 800 }).then((resource) => `data:${resource.mime};base64,${resource.data}`).catch((error) => {
+      const promise = browserImageData(clone.clone.ownerDocument, url).catch((error) => {
         if (error instanceof Error && error.message === "CANCELLED") throw error;
         failures++;
         return TRANSPARENT_PIXEL;
@@ -716,14 +796,16 @@ var PDFVisual = (() => {
       image.src = url;
     });
   }
-  async function renderSlice(document, xml, width, totalHeight, slice, scale) {
+  async function renderSlice(document, xml, width, totalHeight, slice, scale, transparent = false) {
     const output = document.createElement("canvas");
     output.width = Math.max(1, Math.floor(width * scale));
     output.height = Math.max(1, Math.floor(slice.height * scale));
-    const context = output.getContext("2d", { alpha: false });
+    const context = output.getContext("2d", { alpha: transparent });
     if (!context) throw new Error("VISUAL_RENDER_FAILED");
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, output.width, output.height);
+    if (!transparent) {
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, output.width, output.height);
+    }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${output.width}" height="${output.height}" viewBox="0 ${slice.top} ${width} ${slice.height}"><foreignObject x="0" y="0" width="${width}" height="${totalHeight}">${xml}</foreignObject></svg>`;
     const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     const image = await loadImage(document, url);
@@ -738,11 +820,39 @@ var PDFVisual = (() => {
     }
     throw new Error("TOO_LARGE");
   }
+  function encodedPng(canvas) {
+    const data = canvas.toDataURL("image/png").split(",", 2)[1] || "";
+    if (!data || data.length * 3 / 4 > 5 * 1024 * 1024) throw new Error("TOO_LARGE");
+    return { mime: "image/png", data };
+  }
+  async function rasterizeIndependentElement(document, element, options = {}) {
+    const view = document.defaultView;
+    if (!view) throw new Error("EMPTY_PAGE");
+    const rect = element.getBoundingClientRect();
+    const width = Math.ceil(rect.width);
+    const height = Math.ceil(rect.height);
+    if (width < 1 || height < 1) throw new Error("EMPTY_IMAGE");
+    const scaleLimit = Math.min(2, 4096 / width, 8192 / height, Math.sqrt(16e6 / (width * height)));
+    const scale = Math.min(Math.max(0.75, Math.min(view.devicePixelRatio || 1, 2)), scaleLimit);
+    if (!Number.isFinite(scale) || scale < 0.75) throw new Error("TOO_LARGE");
+    const localOptions = __spreadProps(__spreadValues({}, options), { transparentBackground: true });
+    const cloned = cloneVisual(document, width, height, localOptions, element);
+    const warnings = [];
+    await inlineResources(cloned, localOptions, warnings);
+    if (!cloned.xml) throw new Error("VISUAL_RENDER_FAILED");
+    const canvas = await renderSlice(document, cloned.xml, width, height, { top: 0, height }, scale, true);
+    try {
+      return encodedPng(canvas);
+    } finally {
+      canvas.width = 1;
+      canvas.height = 1;
+    }
+  }
   function mostlyBlank(document, canvas) {
     const sample = document.createElement("canvas");
     sample.width = 96;
     sample.height = 96;
-    const context = sample.getContext("2d", { alpha: false });
+    const context = sample.getContext("2d", { alpha: false, willReadFrequently: true });
     if (!context) return true;
     context.fillStyle = "#fff";
     context.fillRect(0, 0, sample.width, sample.height);
@@ -764,11 +874,12 @@ var PDFVisual = (() => {
     const view = document.defaultView;
     if (!view || !document.body) throw new Error("EMPTY_PAGE");
     const width = Math.ceil(Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, view.innerWidth));
-    const height = Math.ceil(Math.max(document.documentElement.scrollHeight, document.body.scrollHeight));
+    const bodyRect = document.body.getBoundingClientRect();
+    const height = Math.ceil(Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY));
     if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
     if (width > 8192 || height > 2e6) throw new Error("TOO_LARGE");
     checkpoint(options);
-    const plan = planVisualSlices(width, height, boundariesOf(document, width), options.maxPages);
+    const plan = planVisualSlices(width, height, boundariesOf(document, width), options.maxPages, options.contentRatio);
     if (!plan.slices.length) throw new Error("EMPTY_PAGE");
     const warnings = [];
     if (plan.truncated) warnings.push("\u9875\u9762\u8FC7\u957F\uFF0C\u89C6\u89C9\u5FEB\u7167\u5DF2\u8FBE\u5230\u9875\u6570\u4E0A\u9650");
