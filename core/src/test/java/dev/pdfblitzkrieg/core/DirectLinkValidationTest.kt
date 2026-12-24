@@ -1,0 +1,307 @@
+package dev.pdfblitzkrieg.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Direct Kotlin callers bypass the JSON parser; these tests prove the same validator
+ * runs for programmatic contracts, links do not become DrawOps, and the v1/v2 fast
+ * path is preserved.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class DirectLinkValidationTest {
+
+    private fun assertRejects(contract: PageContentContract, messageFragment: String) {
+        try {
+            validateContractLinks(contract)
+            fail("Expected rejection: $messageFragment")
+        } catch (e: ContractException) {
+            assertTrue("Expected '$messageFragment' in '${e.message}'", e.message!!.contains(messageFragment, ignoreCase = true))
+        }
+    }
+
+    private fun assertRejectsLayout(layout: Block.Layout, messageFragment: String) {
+        try {
+            validateLayout(layout)
+            fail("Expected rejection: $messageFragment")
+        } catch (e: ContractException) {
+            assertTrue("Expected '$messageFragment' in '${e.message}'", e.message!!.contains(messageFragment, ignoreCase = true))
+        }
+    }
+
+    private fun layout(
+        links: List<LayoutLink> = emptyList(),
+        destinations: List<LayoutDestination> = emptyList(),
+    ) = Block.Layout(
+        sourceWidth = 390f,
+        sourceHeight = 800f,
+        elements = listOf(
+            LayoutElement.Text("x", 10f, 10f, 100f, 20f, 14f),
+        ),
+        links = links,
+        destinations = destinations,
+    )
+
+    @Test fun directKotlinCallerRejectsDangerousUriSchemes() {
+        val dangerous = listOf(
+            "javascript:alert(1)" to "Unsupported",
+            "data:text/html,hello" to "Unsupported",
+            "file:///sdcard/a" to "Unsupported",
+            "content://downloads/a" to "Unsupported",
+            "intent://scan" to "Unsupported",
+            "mailto:test@example.com" to "Unsupported",
+            "tel:+1234567890" to "Unsupported",
+        )
+        dangerous.forEach { (uri, expected) ->
+            val contract = PageContentContract(
+                meta = Meta("Direct"),
+                pages = listOf(PageContent(listOf(layout(links = listOf(
+                    LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.Uri(uri))
+                ))))),
+                resources = emptyMap(),
+                version = 3,
+            )
+            assertRejects(contract, expected)
+        }
+    }
+
+    @Test fun directKotlinCallerRejectsRelativeUris() {
+        val relatives = listOf("/absolute-path", "../parent", "page.html", "#fragment-only")
+        relatives.forEach { uri ->
+            val contract = PageContentContract(
+                meta = Meta("Direct"),
+                pages = listOf(PageContent(listOf(layout(links = listOf(
+                    LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.Uri(uri))
+                ))))),
+                resources = emptyMap(),
+                version = 3,
+            )
+            assertRejects(contract, "Unsupported")
+        }
+    }
+
+    @Test fun directKotlinCallerRejectsControlCharactersInUri() {
+        val contract = PageContentContract(
+            meta = Meta("Direct"),
+            pages = listOf(PageContent(listOf(layout(links = listOf(
+                LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.Uri("https://example.test/\u0001bad"))
+            ))))),
+            resources = emptyMap(),
+            version = 3,
+        )
+        assertRejects(contract, "Invalid")
+    }
+
+    @Test fun directKotlinCallerRejectsMissingDestination() {
+        val contract = PageContentContract(
+            meta = Meta("Direct"),
+            pages = listOf(PageContent(listOf(layout(links = listOf(
+                LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.GoTo("missing"))
+            ))))),
+            resources = emptyMap(),
+            version = 3,
+        )
+        assertRejects(contract, "Missing")
+    }
+
+    @Test fun directKotlinCallerRejectsDuplicateDestinationIds() {
+        val contract = PageContentContract(
+            meta = Meta("Direct"),
+            pages = listOf(
+                PageContent(listOf(layout(destinations = listOf(LayoutDestination("same", 10f))))),
+                PageContent(listOf(layout(destinations = listOf(LayoutDestination("same", 20f))))),
+            ),
+            resources = emptyMap(),
+            version = 3,
+        )
+        assertRejects(contract, "Duplicate")
+    }
+
+    @Test fun directKotlinCallerEnforcesLinkBudgets() {
+        val fragment = SourceRect(1f, 1f, 20f, 10f)
+        val link = LayoutLink(listOf(fragment), LayoutAction.Uri("https://example.test"))
+
+        // Per-page link limit
+        val tooManyLinks = layout(links = List(Limits.MAX_LAYOUT_LINKS_PER_PAGE + 1) { link })
+        assertRejectsLayout(tooManyLinks, "Too many")
+
+        // Per-link fragment limit
+        val tooManyFragments = layout(links = listOf(
+            LayoutLink(List(Limits.MAX_LINK_FRAGMENTS_PER_LINK + 1) { fragment }, LayoutAction.Uri("https://example.test"))
+        ))
+        assertRejectsLayout(tooManyFragments, "Invalid")
+
+        // Total link limit across pages
+        val pageLink = List(Limits.MAX_LAYOUT_LINKS_PER_PAGE) { link }
+        val contract = PageContentContract(
+            meta = Meta("Direct"),
+            pages = List((Limits.MAX_LAYOUT_LINKS / Limits.MAX_LAYOUT_LINKS_PER_PAGE) + 2) {
+                PageContent(listOf(layout(links = pageLink)))
+            },
+            resources = emptyMap(),
+            version = 3,
+        )
+        assertRejects(contract, "Too many")
+    }
+
+    @Test fun directKotlinCallerEnforcesDestinationBudgets() {
+        val dest = LayoutDestination("id", 10f)
+
+        // Per-page destination limit
+        val tooManyDests = layout(destinations = List(Limits.MAX_LAYOUT_DESTINATIONS_PER_PAGE + 1) { dest })
+        assertRejectsLayout(tooManyDests, "Too many")
+
+        // Total destination limit across pages with globally unique IDs
+        val pagesPerBlock = Limits.MAX_LAYOUT_DESTINATIONS / Limits.MAX_LAYOUT_DESTINATIONS_PER_PAGE
+        val contract = PageContentContract(
+            meta = Meta("Direct"),
+            pages = List(pagesPerBlock + 2) { pageIndex ->
+                val pageDest = List(Limits.MAX_LAYOUT_DESTINATIONS_PER_PAGE) { index ->
+                    LayoutDestination("dest-${pageIndex}-$index", 10f)
+                }
+                PageContent(listOf(layout(destinations = pageDest)))
+            },
+            resources = emptyMap(),
+            version = 3,
+        )
+        assertRejects(contract, "Too many")
+    }
+
+    @Test fun directKotlinCallerEnforcesUriAndDescriptionLength() {
+        val longUri = "https://example.test/" + "a".repeat(Limits.MAX_LINK_URI_CHARS)
+        val longDesc = "d".repeat(Limits.MAX_LINK_DESCRIPTION_CHARS + 1)
+
+        assertRejectsLayout(
+            layout(links = listOf(LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.Uri(longUri)))),
+            "Invalid"
+        )
+        assertRejectsLayout(
+            layout(links = listOf(LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.Uri("https://example.test"), longDesc))),
+            "Invalid"
+        )
+    }
+
+    @Test fun directKotlinCallerRejectsLinksInV1AndV2() {
+        listOf(1, 2).forEach { version ->
+            val contract = PageContentContract(
+                meta = Meta("Direct"),
+                pages = listOf(PageContent(listOf(layout(links = listOf(
+                    LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.Uri("https://example.test"))
+                ))))),
+                resources = emptyMap(),
+                version = version,
+            )
+            assertRejects(contract, "require contract v3")
+        }
+    }
+
+    @Test fun v1V2WithoutLinksPassesValidation() {
+        val contract = PageContentContract(
+            meta = Meta("Direct"),
+            pages = listOf(PageContent(listOf(
+                Block.Layout(390f, 800f, listOf(LayoutElement.Text("text", 10f, 10f, 100f, 20f, 14f)))
+            ))),
+            resources = emptyMap(),
+            version = 2,
+        )
+        // Should not throw
+        validateContractLinks(contract)
+    }
+
+    @Test fun v3WithEmptyLinksAndDestinationsPasses() {
+        val contract = PageContentContract(
+            meta = Meta("Direct"),
+            pages = listOf(PageContent(listOf(layout()))),
+            resources = emptyMap(),
+            version = 3,
+        )
+        validateContractLinks(contract)
+    }
+
+    @Test fun preparedPageWithLinksHasNoDrawOpsForLinks() {
+        val linkLayout = Block.Layout(
+            sourceWidth = 390f,
+            sourceHeight = 800f,
+            elements = listOf(
+                LayoutElement.Text("Click me", 10f, 10f, 100f, 20f, 14f),
+            ),
+            links = listOf(
+                LayoutLink(
+                    fragments = listOf(SourceRect(10f, 10f, 100f, 20f)),
+                    action = LayoutAction.Uri("https://example.test"),
+                ),
+            ),
+        )
+        val chunk = PagePreparer(CancellationToken(), null).prepare(
+            0, PageContent(listOf(linkLayout)), emptyMap()
+        )
+        val page = chunk.pages.single()
+        try {
+            assertEquals(1, page.ops.size)
+            assertTrue(page.ops[0] is StructuredTextOp)
+            assertTrue("Links must not create DrawOp instances", page.ops.none { it is StructuredRectOp })
+            assertEquals(1, page.links.size)
+            assertEquals(1, page.links[0].fragments.size)
+        } finally {
+            chunk.close()
+        }
+    }
+
+    @Test fun multiLineLinkProducesPerLineRectangles() {
+        val linkLayout = Block.Layout(
+            sourceWidth = 390f,
+            sourceHeight = 800f,
+            elements = listOf(
+                LayoutElement.Text("Line one", 10f, 10f, 100f, 20f, 14f),
+                LayoutElement.Text("Line two", 10f, 35f, 100f, 20f, 14f),
+            ),
+            links = listOf(
+                LayoutLink(
+                    fragments = listOf(
+                        SourceRect(10f, 10f, 100f, 20f),
+                        SourceRect(10f, 35f, 100f, 20f),
+                    ),
+                    action = LayoutAction.Uri("https://example.test"),
+                ),
+            ),
+        )
+        val chunk = PagePreparer(CancellationToken(), null).prepare(
+            0, PageContent(listOf(linkLayout)), emptyMap()
+        )
+        val page = chunk.pages.single()
+        try {
+            assertEquals(2, page.links[0].fragments.size)
+            val first = page.links[0].fragments[0]
+            val second = page.links[0].fragments[1]
+            assertTrue("Fragments must be separate", first.top < second.top)
+            assertTrue("Each fragment must have positive area", first.width() > 0 && first.height() > 0)
+            assertTrue("Each fragment must have positive area", second.width() > 0 && second.height() > 0)
+        } finally {
+            chunk.close()
+        }
+    }
+
+    @Test fun crossPageDestinationMappingIsValidated() {
+        val linkLayout = layout(links = listOf(
+            LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.GoTo("dest-1"))
+        ))
+        val destLayout = layout(destinations = listOf(LayoutDestination("dest-1", 100f)))
+        val contract = PageContentContract(
+            meta = Meta("Direct"),
+            pages = listOf(
+                PageContent(listOf(linkLayout)),
+                PageContent(listOf(destLayout)),
+            ),
+            resources = emptyMap(),
+            version = 3,
+        )
+        // Should not throw - destination exists on page 2
+        validateContractLinks(contract)
+    }
+}

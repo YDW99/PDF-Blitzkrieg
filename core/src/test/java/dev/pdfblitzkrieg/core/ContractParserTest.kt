@@ -43,6 +43,43 @@ class ContractParserTest {
         assertEquals(1, parsed.version)
         assertEquals("Fixture", parsed.meta.title)
         assertEquals(3, parsed.pages.single().blocks.size)
+        assertEquals(PrintOptions(), parsed.meta.print)
+    }
+
+    @Test fun parsesAndValidatesOptionalPrintGeometryForEveryContractVersion() {
+        val parsed = ContractParser.parse(valid.replace(
+            "\"sourceUrl\":\"https://example.test\"",
+            "\"sourceUrl\":\"https://example.test\",\"print\":{" +
+                "\"paper\":\"letter\",\"orientation\":\"landscape\"," +
+                "\"margins\":{\"top\":10,\"right\":20,\"bottom\":30,\"left\":40}," +
+                "\"pageRange\":\"1-3, 2,5\"}",
+        ))
+        assertEquals(PaperSize.LETTER, parsed.meta.print.paper)
+        assertEquals(PageOrientation.LANDSCAPE, parsed.meta.print.orientation)
+        assertEquals(PageMargins(10f, 20f, 30f, 40f), parsed.meta.print.margins)
+        assertEquals("1-3,5", parsed.meta.print.pageRange)
+        val geometry = PageGeometry.from(parsed.meta.print)
+        assertEquals(792, geometry.pageWidth)
+        assertEquals(612, geometry.pageHeight)
+    }
+
+    @Test fun rejectsInvalidPrintGeometryAndPageRanges() {
+        val invalidPrint = listOf(
+            "\"paper\":\"tabloid\"",
+            "\"orientation\":\"sideways\"",
+            "\"margins\":{\"left\":-1}",
+            "\"margins\":{\"top\":145}",
+            "\"pageRange\":\"3-1\"",
+            "\"pageRange\":\"0\"",
+        )
+        invalidPrint.forEach { option ->
+            val json = valid.replace(
+                "\"sourceUrl\":\"https://example.test\"",
+                "\"sourceUrl\":\"https://example.test\",\"print\":{$option}",
+            )
+            assertInvalid(json)
+        }
+        assertInvalid(valid.replace("\"meta\":{", "\"meta\":{\"print\":\"invalid\","))
     }
 
     @Test fun parsesVisualSnapshotPagesWithoutChangingContractVersion() {
@@ -182,9 +219,90 @@ class ContractParserTest {
         assertInvalid(outside)
     }
 
+    @Test fun parsesStructuredV3UriFragmentsAndInternalDestination() {
+        val parsed = ContractParser.parse("""
+            {"contract":"pdf-blitzkrieg/page-content","version":3,
+             "meta":{"title":"Linked","layout":"structured"},"pages":[
+               {"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
+                 {"type":"text","text":"Linked text","x":10,"y":20,"width":200,"height":40,"fontSize":14}
+               ],"links":[
+                 {"fragments":[{"x":10,"y":20,"width":90,"height":18},{"x":10,"y":40,"width":70,"height":18}],
+                  "action":{"type":"uri","uri":"https://example.test/path?q=PDF%20Blitzkrieg&lang=zh-CN"},"description":"External"},
+                 {"fragments":[{"x":120,"y":20,"width":60,"height":18}],
+                  "action":{"type":"goto","destination":"target-1"},"description":"Internal"}
+               ],"destinations":[]}]},
+               {"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[],
+                 "destinations":[{"id":"target-1","y":120}]}]}
+             ],"resources":{}}
+        """.trimIndent())
+        assertEquals(3, parsed.version)
+        val first = parsed.pages[0].blocks.single() as Block.Layout
+        assertEquals(2, first.links.size)
+        assertEquals(2, first.links[0].fragments.size)
+        assertEquals("External", first.links[0].description)
+        assertEquals(LayoutAction.GoTo("target-1"), first.links[1].action)
+        val second = parsed.pages[1].blocks.single() as Block.Layout
+        assertEquals(LayoutDestination("target-1", 120f), second.destinations.single())
+    }
+
+    @Test fun rejectsUnsafeStructuredLinkSchemesAndControlCharacters() {
+        val schemes = listOf("javascript:alert(1)", "data:text/html,hello", "file:///sdcard/a",
+            "content://downloads/a", "intent://scan", "/relative-only", "https://example.test/\u0001")
+        schemes.forEach { uri ->
+            val encoded = org.json.JSONObject.quote(uri).let { it.substring(1, it.length - 1) }
+            assertInvalid("""
+                {"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[
+                  {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[
+                    {"fragments":[{"x":1,"y":1,"width":20,"height":10}],
+                     "action":{"type":"uri","uri":"$encoded"}}
+                  ],"destinations":[]}
+                ]}],"resources":{}}
+            """.trimIndent())
+        }
+    }
+
+    @Test fun rejectsMissingDuplicateAndLegacyStructuredDestinations() {
+        val missing = """
+            {"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[
+              {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[
+                {"fragments":[{"x":1,"y":1,"width":20,"height":10}],
+                 "action":{"type":"goto","destination":"absent"}}
+              ],"destinations":[]}
+            ]}],"resources":{}}
+        """.trimIndent()
+        assertInvalid(missing)
+        assertInvalid(missing.replace("\"version\":3", "\"version\":2"))
+        val duplicate = missing.replace("\"action\":{\"type\":\"goto\",\"destination\":\"absent\"}",
+            "\"action\":{\"type\":\"uri\",\"uri\":\"https://example.test\"}")
+            .replace("\"destinations\":[]", "\"destinations\":[{\"id\":\"same\",\"y\":1}]")
+            .replace("\"resources\":{}", "\"resources\":{}")
+            .replace("]}],\"resources\"", "]},{\"blocks\":[{\"type\":\"layout\",\"sourceWidth\":390,\"sourceHeight\":800,\"elements\":[],\"links\":[],\"destinations\":[{\"id\":\"same\",\"y\":2}]}]}],\"resources\"")
+        assertInvalid(duplicate)
+    }
+
+    @Test fun enforcesStructuredLinkAndFragmentBudgets() {
+        val link = """{"fragments":[{"x":1,"y":1,"width":20,"height":10}],"action":{"type":"uri","uri":"https://example.test"}}"""
+        val links = (0..Limits.MAX_LAYOUT_LINKS_PER_PAGE).joinToString(",") { link }
+        assertInvalid("""
+            {"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[
+              {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[$links],"destinations":[]}
+            ]}],"resources":{}}
+        """.trimIndent())
+        val fragments = (0..Limits.MAX_LINK_FRAGMENTS_PER_LINK).joinToString(",") {
+            """{"x":1,"y":1,"width":20,"height":10}"""
+        }
+        assertInvalid("""
+            {"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[
+              {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[
+                {"fragments":[$fragments],"action":{"type":"uri","uri":"https://example.test"}}
+              ],"destinations":[]}
+            ]}],"resources":{}}
+        """.trimIndent())
+    }
+
     @Test(expected = UnsupportedContractVersion::class)
     fun rejectsUnknownMajorVersion() {
-        ContractParser.parse(valid.replace("\"version\":1", "\"version\":3"))
+        ContractParser.parse(valid.replace("\"version\":1", "\"version\":4"))
     }
 
     @Test(expected = ContractException::class)
