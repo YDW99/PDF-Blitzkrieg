@@ -24,9 +24,18 @@ object PdfForge {
         progress: (Int, Int) -> Unit = { _, _ -> },
         task: RenderTask = RenderTask(),
     ): GenerationStats {
+        validateContractLinks(contract)
+        val geometry = PageGeometry.from(contract.meta.print)
+        val selection = PageSelection.parse(contract.meta.print.pageRange)
+        val writeLinks = contract.pages.any { page ->
+            page.blocks.filterIsInstance<Block.Layout>().any { it.links.isNotEmpty() }
+        }
         RenderTaskRegistry.start(task)
         val queue = BoundedPageQueue<PreparedChunk>(options.queueCapacity)
-        val writer = PdfWriter(outputStream, task.cancellation, progress)
+        val writer = PdfWriter(
+            outputStream, task.cancellation, progress, writeLinks,
+            options.linkContext, options.temporaryDirectory, geometry, selection,
+        )
         var preparer: ExecutorService? = null
         val pending = ArrayDeque<Future<PreparedChunk>>()
         var writerFuture: Future<GenerationStats>? = null
@@ -36,7 +45,7 @@ object PdfForge {
             preparer = Executors.newFixedThreadPool(options.preparerThreads) { runnable ->
                 Thread(runnable, "PDF-Blitzkrieg-Preparer-${System.nanoTime()}").apply { isDaemon = true }
             }
-            val engine = PagePreparer(task.cancellation, options.visualTextAssets)
+            val engine = PagePreparer(task.cancellation, options.visualTextAssets, geometry)
             var next = 0
 
             fun submitOne() {

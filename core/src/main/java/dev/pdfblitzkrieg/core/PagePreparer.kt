@@ -14,6 +14,7 @@ import android.util.Base64
 internal class PagePreparer(
     private val cancellation: CancellationToken,
     private val visualTextAssets: AssetManager?,
+    private val geometry: PageGeometry = PageGeometry.DEFAULT,
 ) {
 
     fun prepare(index: Int, content: PageContent, resources: Map<String, ImageResource>): PreparedChunk {
@@ -33,9 +34,11 @@ internal class PagePreparer(
     ) {
         private val pages = mutableListOf<PreparedPage>()
         private var ops = mutableListOf<DrawOp>()
-        private var y = Style.MARGIN.toFloat()
+        private var pageLinks = listOf<PreparedLink>()
+        private var pageDestinations = listOf<PreparedDestination>()
+        private var y = geometry.contentTop
         private var estimatedBytes = 0L
-        private val fullHeight = Style.CONTENT_BOTTOM - Style.MARGIN
+        private val fullHeight = geometry.contentHeight
         private val decodedBitmaps = mutableMapOf<String, Bitmap>()
 
         fun build(): List<PreparedPage> {
@@ -63,20 +66,20 @@ internal class PagePreparer(
         }
 
         private fun addText(paragraph: Block.Paragraph, spaceAfter: Int = 10) {
-            val layout = textLayout(paragraph.runs, Style.CONTENT_WIDTH)
+            val layout = textLayout(paragraph.runs, geometry.contentWidth.toInt())
             var line = 0
             while (line < layout.lineCount) {
                 cancellation.throwIfCancelled()
                 val firstLineHeight = layout.getLineBottom(line) - layout.getLineTop(line)
-                if (y + firstLineHeight > Style.CONTENT_BOTTOM && y > Style.MARGIN) newPage()
+                if (y + firstLineHeight > geometry.contentBottom && y > geometry.contentTop) newPage()
                 var end = line + 1
-                while (end < layout.lineCount && y + layout.getLineBottom(end) - layout.getLineTop(line) <= Style.CONTENT_BOTTOM) end++
+                while (end < layout.lineCount && y + layout.getLineBottom(end) - layout.getLineTop(line) <= geometry.contentBottom) end++
                 val height = layout.getLineBottom(end - 1) - layout.getLineTop(line)
                 if (end == line + 1 && height > fullHeight) {
                     // Defensive guard for pathological font metrics; ordinary text always takes this branch only once.
                     end = line + 1
                 }
-                ops += TextSliceOp(layout, line, end, Style.MARGIN.toFloat(), y)
+                ops += TextSliceOp(layout, line, end, geometry.contentLeft, y)
                 y += height
                 line = end
                 if (line < layout.lineCount) newPage()
@@ -112,18 +115,18 @@ internal class PagePreparer(
         private fun addImage(block: Block.Image) {
             // Direct Kotlin callers bypass the JSON parser; enforce the same geometry contract.
             validateVisualText(block)
-            val targetWidth = minOf(block.widthHint, Style.CONTENT_WIDTH * 2, 2048)
+            val targetWidth = minOf(block.widthHint, (geometry.contentWidth * 2).toInt(), 2048)
             val bitmap = decodeBitmap(block.ref, targetWidth)
 
-            var width = minOf(block.widthHint.toFloat(), Style.CONTENT_WIDTH.toFloat())
+            var width = minOf(block.widthHint.toFloat(), geometry.contentWidth)
             var height = width * bitmap.height.toFloat() / bitmap.width.toFloat()
             if (height > fullHeight) {
                 val ratio = fullHeight / height
                 width *= ratio
                 height *= ratio
             }
-            if (y + height > Style.CONTENT_BOTTOM && y > Style.MARGIN) newPage()
-            val left = Style.MARGIN + (Style.CONTENT_WIDTH - width) / 2
+            if (y + height > geometry.contentBottom && y > geometry.contentTop) newPage()
+            val left = geometry.contentLeft + (geometry.contentWidth - width) / 2f
             if (block.textRuns.isNotEmpty()) {
                 // Keep real, opaque PDF text below the opaque visual bitmap. The bitmap remains
                 // responsible for appearance; these runs provide selection, search and copying.
@@ -138,31 +141,36 @@ internal class PagePreparer(
 
         private fun addLayout(layout: Block.Layout) {
             validateLayout(layout)
-            if (ops.isNotEmpty() || y != Style.MARGIN.toFloat()) newPage()
+            if (ops.isNotEmpty() || y != geometry.contentTop) newPage()
             layout.elements.forEach { element ->
                 cancellation.throwIfCancelled()
                 when (element) {
                     is LayoutElement.Text -> ops += StructuredTextOp(
-                        element, layout.sourceWidth, layout.sourceHeight, visualTextAssets,
+                        element, layout.sourceWidth, layout.sourceHeight, visualTextAssets, geometry,
                     )
                     is LayoutElement.Image -> {
                         val bitmap = decodeBitmap(element.ref, (element.width * 2f).toInt())
-                        ops += StructuredImageOp(bitmap, element, layout.sourceWidth, layout.sourceHeight)
+                        ops += StructuredImageOp(bitmap, element, layout.sourceWidth, layout.sourceHeight, geometry)
                     }
                     is LayoutElement.Rect -> ops += StructuredRectOp(
-                        element, layout.sourceWidth, layout.sourceHeight,
+                        element, layout.sourceWidth, layout.sourceHeight, geometry,
                     )
                 }
             }
+            val metadata = prepareStructuredLinkMetadata(layout, geometry)
+            pageLinks = metadata.first
+            pageDestinations = metadata.second
             finishPage()
             ops = mutableListOf()
-            y = Style.MARGIN.toFloat()
+            pageLinks = emptyList()
+            pageDestinations = emptyList()
+            y = geometry.contentTop
             estimatedBytes = 0
         }
 
         private fun addTable(table: Block.Table) {
             val columns = table.rows.first().size
-            val cellWidth = Style.CONTENT_WIDTH.toFloat() / columns
+            val cellWidth = geometry.contentWidth / columns
             var headerOp: TableRowOp? = null
             var headerHeight = 0f
             table.rows.forEachIndexed { rowIndex, row ->
@@ -171,16 +179,16 @@ internal class PagePreparer(
                 val layouts = row.map { textLayout(listOf(TextRun(it, isHeader, 12f, "#0f172a")), (cellWidth - 14).toInt().coerceAtLeast(12)) }
                 val naturalHeight = layouts.maxOf { it.height }.toFloat() + 16
                 val rowHeight = naturalHeight.coerceAtMost(fullHeight.toFloat())
-                if (y + rowHeight > Style.CONTENT_BOTTOM && y > Style.MARGIN) {
+                if (y + rowHeight > geometry.contentBottom && y > geometry.contentTop) {
                     newPage()
                     if (headerOp != null && !isHeader) {
                         ops += headerOp!!
                         y += headerHeight
                     }
                 }
-                val op = TableRowOp(layouts, Style.MARGIN.toFloat(), y, Style.CONTENT_WIDTH.toFloat(), rowHeight, isHeader)
+                val op = TableRowOp(layouts, geometry.contentLeft, y, geometry.contentWidth, rowHeight, isHeader)
                 if (isHeader) {
-                    headerOp = TableRowOp(layouts, Style.MARGIN.toFloat(), Style.MARGIN.toFloat(), Style.CONTENT_WIDTH.toFloat(), rowHeight, true)
+                    headerOp = TableRowOp(layouts, geometry.contentLeft, geometry.contentTop, geometry.contentWidth, rowHeight, true)
                     headerHeight = rowHeight
                 }
                 ops += op
@@ -213,18 +221,20 @@ internal class PagePreparer(
         private fun newPage() {
             finishPage()
             ops = mutableListOf()
-            y = Style.MARGIN.toFloat()
+            pageLinks = emptyList()
+            pageDestinations = emptyList()
+            y = geometry.contentTop
             estimatedBytes = 0
         }
 
         private fun finishPage() {
-            if (ops.isEmpty() && pages.isNotEmpty()) return
-            pages += PreparedPage(ops, estimatedBytes + 256_000)
+            if (ops.isEmpty() && pageLinks.isEmpty() && pages.isNotEmpty()) return
+            pages += PreparedPage(ops, estimatedBytes + 256_000, pageLinks, pageDestinations)
             ops = mutableListOf()
         }
 
         fun close() {
-            PreparedPage(ops, estimatedBytes).close()
+            PreparedPage(ops, estimatedBytes, pageLinks, pageDestinations).close()
             pages.forEach { it.close() }
         }
     }
