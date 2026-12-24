@@ -27,7 +27,7 @@ async page => {
       "Content-Type": "application/json"
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors, body: "" });
-    if (url.pathname === "/v1/health") return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ ok: true, appVersion: "test", contractVersions: [1, 2] }) });
+    if (url.pathname === "/v1/health") return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ ok: true, appVersion: "test", contractVersions: [1, 2, 3] }) });
     if (url.port !== "47500") return route.fulfill({ status: 404, headers: cors, body: "{}" });
     if (!request.headers()["x-blitzkrieg-token"]) return route.fulfill({ status: 401, headers: cors, body: JSON.stringify({ error: "TOKEN_MISMATCH" }) });
     if (url.pathname === "/v1/jobs") return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ jobs: [] }) });
@@ -41,16 +41,59 @@ async page => {
     }
     return route.fulfill({ status: 404, headers: cors, body: JSON.stringify({ error: "NOT_FOUND" }) });
   });
-  const userscriptVersion = await page.evaluate(async () => {
+  const userscript = await page.evaluate(async () => {
     const response = await fetch("/userscript/dist/Blitzkrieg-Extractor.user.js", { cache: "no-store" });
     const source = await response.text();
-    return source.match(/\/\/ @version\s+([^\s]+)/)?.[1] || "";
+    return {
+      version: source.match(/\/\/ @version\s+([^\s]+)/)?.[1] || "",
+      source
+    };
   });
-  if (userscriptVersion !== "0.2.0") throw new Error(`unexpected userscript version: ${userscriptVersion}`);
-  await page.addScriptTag({ path: "dist/Blitzkrieg-Extractor.user.js" });
+  const userscriptVersion = userscript.version;
+  if (userscriptVersion !== "0.3.0") throw new Error(`unexpected userscript version: ${userscriptVersion}`);
+  await page.addScriptTag({ content: userscript.source });
   const menus = await page.evaluate(() => window.__pdfTestMenus.map(item => item.label));
   if (!menus.includes("使用元素保真布局（默认）") || !menus.includes("使用整页快照（兼容模式）") ||
-    !menus.includes("使用正文重排（文章模式）")) throw new Error("layout menu commands missing");
+    !menus.includes("使用正文重排（文章模式）") || !menus.includes("打印选项（纸张／方向／边距／页范围）")) {
+    throw new Error("layout or print menu commands missing");
+  }
+
+  await page.evaluate(() => {
+    window.__pdfAlerts = [];
+    window.alert = message => window.__pdfAlerts.push(String(message));
+    const menu = window.__pdfTestMenus.find(item => item.label === "打印选项（纸张／方向／边距／页范围）");
+    const before = JSON.stringify(window.__pdfTestValues);
+    const invalidAnswers = ["tabloid", "portrait", "default", "all"];
+    window.prompt = () => invalidAnswers.shift() ?? null;
+    menu.callback();
+    if (JSON.stringify(window.__pdfTestValues) !== before || !window.__pdfAlerts.at(-1).includes("设置无效")) {
+      throw new Error("invalid paper was silently accepted or partially saved");
+    }
+    const validAnswers = ["letter", "landscape", "10,20,30,40", "1-2"];
+    window.prompt = () => validAnswers.shift() ?? null;
+    menu.callback();
+    const values = window.__pdfTestValues;
+    if (values.printPaper !== "letter" || values.printOrientation !== "landscape" ||
+      values.printMargins !== "10,20,30,40" || values.printPageRange !== "1-2") {
+      throw new Error(`valid print options were not saved: ${JSON.stringify(values)}`);
+    }
+
+    const style = document.createElement("style");
+    style.textContent = "a{color:inherit;text-decoration:none}";
+    document.head.append(style);
+    const target = document.querySelector(".timeline h2");
+    target.id = "workflow-target";
+    const hero = document.querySelector(".hero h2");
+    const internal = document.createElement("a");
+    internal.href = "#workflow-target";
+    internal.textContent = hero.textContent;
+    hero.replaceChildren(internal);
+    const copy = document.querySelector(".copy-check");
+    const external = document.createElement("a");
+    external.href = "https://example.test/workflow?q=PDF%20Blitzkrieg";
+    external.textContent = copy.textContent;
+    copy.replaceChildren(external);
+  });
 
   const run = async expectedCount => {
     await page.click("#pdf-blitzkrieg-generate");
@@ -74,7 +117,7 @@ async page => {
 
   await run(1);
   const structured = submissions[0];
-  if (submissions.length !== 1 || structured.version !== 2 || structured.meta.layout !== "structured" || structured.pages.length < 2) {
+  if (submissions.length !== 1 || structured.version !== 3 || structured.meta.layout !== "structured" || structured.pages.length < 2) {
     throw new Error("default workflow is not multi-page structured capture");
   }
   if (structured.pages.some(item => item.blocks.length !== 1 || item.blocks[0].type !== "layout" || !Array.isArray(item.blocks[0].elements))) {
@@ -88,6 +131,24 @@ async page => {
     !structuredElements.some(item => item.type === "image" && item.role === "fallback")) throw new Error("structured decoration, image or local fallback missing");
   const ordinaryRefs = new Set(structuredElements.filter(item => item.type === "image" && item.role === "image").map(item => item.ref));
   if (ordinaryRefs.size !== 1 || !structured.resources[ordinaryRefs.values().next().value]) throw new Error("ordinary image resources were not deduplicated and materialized");
+  const expectedPrint = {
+    paper: "letter", orientation: "landscape",
+    margins: { top: 10, right: 20, bottom: 30, left: 40 }, pageRange: "1-2"
+  };
+  if (JSON.stringify(structured.meta.print) !== JSON.stringify(expectedPrint)) {
+    throw new Error(`structured print options mismatch: ${JSON.stringify(structured.meta.print)}`);
+  }
+  const structuredLayouts = structured.pages.map(item => item.blocks[0]);
+  const structuredLinks = structuredLayouts.flatMap(item => item.links || []);
+  const destinations = structuredLayouts.flatMap(item => item.destinations || []);
+  const uriLinks = structuredLinks.filter(item => item.action?.type === "uri");
+  const goToLinks = structuredLinks.filter(item => item.action?.type === "goto");
+  if (!uriLinks.some(item => item.action.uri === "https://example.test/workflow?q=PDF%20Blitzkrieg") ||
+    !goToLinks.length || !destinations.length ||
+    !goToLinks.every(item => destinations.some(target => target.id === item.action.destination)) ||
+    !structuredLinks.every(item => Array.isArray(item.fragments) && item.fragments.length > 0)) {
+    throw new Error("external, internal or per-fragment structured link evidence is missing");
+  }
   const structuredStatus = await page.locator("#pdf-blitzkrieg-generate").textContent();
   if (!structuredStatus.includes("元素保真")) throw new Error(`structured status label missing: ${structuredStatus}`);
 
@@ -105,6 +166,9 @@ async page => {
   await page.evaluate(() => { window.HTMLCanvasElement.prototype.getContext = () => null; });
   await run(4);
   if (submissions.length !== 4 || submissions[3].meta.layout !== "article") throw new Error("visual failure did not fall back to article mode");
+  if (!submissions.every(item => JSON.stringify(item.meta.print) === JSON.stringify(expectedPrint))) {
+    throw new Error("structured, article, visual and fallback did not share the same print options");
+  }
   const fallbackStatus = await page.locator("#pdf-blitzkrieg-generate").textContent();
   if (!fallbackStatus.includes("警告")) throw new Error("article fallback was not visibly marked with a warning");
   if (pageErrors.length || consoleErrors.length) throw new Error(`unexpected browser errors: ${JSON.stringify({ pageErrors, consoleErrors })}`);
@@ -115,12 +179,22 @@ async page => {
     userscriptVersion,
     bridge: "mocked HTTP responses; not an Android device test",
     menus,
+    printOptionsByMode: {
+      structured: submissions[0].meta.print,
+      article: submissions[1].meta.print,
+      visualCompatibility: submissions[2].meta.print,
+      fallback: submissions[3].meta.print
+    },
     structured: {
       contractVersion: structured.version, sourcePages: structured.pages.length,
       textElements: structuredElements.filter(item => item.type === "text").length,
       rectElements: structuredElements.filter(item => item.type === "rect").length,
       imageElements: structuredElements.filter(item => item.type === "image").length,
-      ordinaryResourceCount: ordinaryRefs.size, status: structuredStatus
+      ordinaryResourceCount: ordinaryRefs.size, status: structuredStatus,
+      printOptions: structured.meta.print,
+      uriLinks: uriLinks.length, goToLinks: goToLinks.length,
+      linkFragments: structuredLinks.reduce((sum, item) => sum + item.fragments.length, 0),
+      destinations: destinations.length, invalidPaperRejected: true
     },
     article: { sourcePages: submissions[1].pages.length, status: articleStatus },
     visualCompatibility: { contractVersion: submissions[2].version, sourcePages: submissions[2].pages.length, status: visualStatus },
@@ -133,13 +207,13 @@ async page => {
   await page.evaluate(value => {
     const href = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
     const anchor = document.createElement("a");
-    anchor.download = "v020-workflow.json";
+    anchor.download = "v030-workflow.json";
     anchor.href = href;
     document.documentElement.append(anchor);
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(href), 1000);
   }, report);
-  await (await pending).saveAs("../verifier/runs/v020-workflow.json");
+  await (await pending).saveAs("../verifier/runs/v030-workflow.json");
   return report;
 }
