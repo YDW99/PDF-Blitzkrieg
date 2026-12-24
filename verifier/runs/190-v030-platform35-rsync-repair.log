@@ -1,0 +1,9 @@
+UTC start: 2026-12-14T05:41:29Z
+COMMAND: bash verifier/v2/repair_platform35.sh 190-v030-platform35-rsync-repair
+NOTE: run 185 reached tool timeout after cp reported EAGAIN; its zero exit record is not accepted as success.
+METHOD: resumable rsync into staging, exact recursive comparison, then rename with rollback.
+COPY_ATTEMPT=1
+rsync error: received SIGINT, SIGTERM, or SIGHUP (code 20) at io.c(519) [generator=3.2.7]
+rsync error: received SIGINT, SIGTERM, or SIGHUP (code 20) at rsync.c(716) [sender=3.2.7]
+UTC end: 2026-12-14T05:51:33Z
+EXIT_CODE=143

@@ -1,0 +1,6 @@
+UTC start: 2026-12-14T05:33:11Z
+COMMAND: bash verifier/v2/repair_platform35.sh 186-v030-platform35-repair-retry
+NOTE: run 185 reached tool timeout after cp reported EAGAIN; its zero exit record is not accepted as success.
+METHOD: retry copy into staging, require exact recursive comparison, then rename with rollback.
+COPY_ATTEMPT=1
+2026-12-14T05:38:41Z OPERATOR: cp made no observable progress for over five min2026-12-14T05:40:49Z OPERATOR: second full cp also made no observable progress; stopping run 186 before switching to resumable per-file sync. Target replacement never began.
