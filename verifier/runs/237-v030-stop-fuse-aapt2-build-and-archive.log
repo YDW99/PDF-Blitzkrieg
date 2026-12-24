@@ -1,0 +1,10 @@
+UTC start: 2026-12-24T19:32:35Z
+COMMAND: SIGKILL process groups 18456 and 18935 (stalled build on FUSE android.jar); archive partial log; verify process removal
+SIGKILL_SENT_TO_PGID 18456
+SIGKILL_SENT_TO_PGID 18935
+REMAINING_PIDS []
+STOP_PYTHON_EXIT=0
+NOTE=Previous shared 169.exit value was polluted by a later failed opener and is not accepted.
+ABORTED_BUILD_ACCEPTED=NO
+UTC end: 2026-12-24T19:32:37Z
+EXIT_CODE=0

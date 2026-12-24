@@ -1,0 +1,14 @@
+UTC start: 2026-12-24T19:31:14Z
+COMMAND: verified /tmp platform-tools -> persistent SDK staging; hash/type/mode comparison; atomic rename; adb version
+REFERENCE_PACKAGE_XML=VALID
+REFERENCE_SOURCE_PROPERTIES: Pkg.UserSrc=false | Pkg.Revision=37.0.3 | 
+PLATFORM_TOOLS_REFERENCE_COPY_COMPARE=PASS ENTRIES=14 FILES=13
+PLATFORM_TOOLS_REPLACEMENT=PASS
+Android Debug Bridge version 1.0.41
+Version 37.0.3-16887417
+Installed as /mnt/agents/.tools/android-sdk/platform-tools/adb
+Running on Linux 6.18.62 (x86_64)
+ADB_VERSION_EXIT 0
+PLATFORM_TOOLS_INSTALL=PASS
+UTC end: 2026-12-24T19:31:38Z
+EXIT_CODE=0
