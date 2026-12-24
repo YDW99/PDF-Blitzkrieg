@@ -1,5 +1,6 @@
 package dev.pdfblitzkrieg.bridge
 
+import android.content.Context
 import android.content.res.AssetManager
 import dev.pdfblitzkrieg.core.ContractException
 import dev.pdfblitzkrieg.core.ImageLimitException
@@ -8,6 +9,7 @@ import dev.pdfblitzkrieg.core.UnsupportedContractVersion
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 
 class BridgeServer(
@@ -17,9 +19,16 @@ class BridgeServer(
     private val syncTimeoutMs: Long = 120_000,
     jobStore: JobStore? = null,
     visualTextAssets: AssetManager? = null,
+    linkContext: Context? = null,
+    temporaryDirectory: File? = null,
 ) {
     private val auth = BridgeAuth(tokenProvider)
-    private val jobs = jobStore ?: JobStore(outputProvider, visualTextAssets = visualTextAssets)
+    private val jobs = jobStore ?: JobStore(
+        outputProvider,
+        visualTextAssets = visualTextAssets,
+        linkContext = linkContext,
+        temporaryDirectory = temporaryDirectory,
+    )
     private val handler = RequestHandler(appVersion, auth, jobs, syncTimeoutMs)
     private var server: Httpd? = null
     @Volatile var boundPort: Int? = null; private set

@@ -1,11 +1,13 @@
 package dev.pdfblitzkrieg.bridge
 
+import android.content.Context
 import android.content.res.AssetManager
 import dev.pdfblitzkrieg.core.GenerationOptions
 import dev.pdfblitzkrieg.core.PageContentContract
 import dev.pdfblitzkrieg.core.PdfForge
 import dev.pdfblitzkrieg.core.RenderTask
 import org.json.JSONObject
+import java.io.File
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -29,6 +31,8 @@ class JobStore(
         Thread(runnable, "PDF-Blitzkrieg-Timeout").apply { isDaemon = true }
     },
     private val visualTextAssets: AssetManager? = null,
+    private val linkContext: Context? = null,
+    private val temporaryDirectory: File? = null,
 ) {
     enum class State { QUEUED, RUNNING, COMPLETE, FAILED, CANCELLED }
 
@@ -54,7 +58,11 @@ class JobStore(
         { contract, stream, progress, task ->
             PdfForge.generate(
                 contract, stream,
-                options = GenerationOptions(visualTextAssets = visualTextAssets),
+                options = GenerationOptions(
+                    visualTextAssets = visualTextAssets,
+                    linkContext = linkContext,
+                    temporaryDirectory = temporaryDirectory,
+                ),
                 progress = progress, task = task,
             )
         }

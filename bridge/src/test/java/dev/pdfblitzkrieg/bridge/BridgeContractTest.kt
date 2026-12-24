@@ -26,7 +26,7 @@ class BridgeContractTest {
         val response = request("GET", "/v1/health")
         assertEquals(200, response.status)
         assertTrue(response.body.contains("\"appVersion\":\"0.1.0-test\""))
-        assertTrue(response.body.contains("\"contractVersions\":[1,2]"))
+        assertTrue(response.body.contains("\"contractVersions\":[1,2,3]"))
         assertTrue(!response.body.contains(token))
         assertEquals("*", response.headers["access-control-allow-origin"])
     }
@@ -56,7 +56,7 @@ class BridgeContractTest {
     }
 
     @Test fun unknownVersionReturns415AndSupportList() {
-        val response = request("POST", "/v1/generate", body = contract(version = 3), token = token)
+        val response = request("POST", "/v1/generate", body = contract(version = 4), token = token)
         assertEquals(415, response.status)
         assertTrue(response.body.contains("supportedVersions"))
     }
