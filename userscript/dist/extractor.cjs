@@ -217,20 +217,27 @@ function placeholder(source) {
   return !source || source === "about:blank" || /^data:image\/gif;base64,R0lGODlhAQAB/i.test(source);
 }
 function imageSource(image) {
-  const candidates = [
+  var _a;
+  const lazy = [
     image.getAttribute("data-original"),
     image.getAttribute("data-lazy-src"),
     image.getAttribute("data-src"),
     image.getAttribute("data-url"),
     image.getAttribute("data-fullsrc"),
     image.getAttribute("data-large_image"),
-    image.getAttribute("data-actualsrc"),
+    image.getAttribute("data-actualsrc")
+  ];
+  const loadedCandidate = image.currentSrc || image.getAttribute("src") || "";
+  const loaded = image.complete && image.naturalWidth > 0 && !(loadedCandidate.startsWith("data:") && lazy.some((value) => value && !placeholder(value))) ? loadedCandidate : "";
+  const candidates = [
+    loaded,
+    ...lazy,
     image.currentSrc,
     bestSrcset(image.getAttribute("srcset")),
     bestSrcset(image.getAttribute("data-srcset")),
     image.getAttribute("src")
   ];
-  return candidates.find((candidate) => Boolean(candidate && !placeholder(candidate))) || "";
+  return ((_a = candidates.find((candidate) => Boolean((candidate == null ? void 0 : candidate.trim()) && !placeholder(candidate.trim())))) == null ? void 0 : _a.trim()) || "";
 }
 function base64(bytes) {
   let binary = "";
@@ -243,40 +250,68 @@ function mimeOf(bytes, declared) {
   if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return "image/png";
   if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp") {
+    const brand = String.fromCharCode(...bytes.subarray(8, 12));
+    if (brand === "avif" || brand === "avis") return "image/avif";
+  }
   return declared.split(";", 1)[0].toLowerCase();
 }
-function validateImage(bytes, declared) {
+function validateImage(bytes, declared, allowBrowserFormats = false) {
   if (bytes.length === 0) throw new Error("EMPTY_IMAGE");
   if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
   const mime = mimeOf(bytes, declared);
-  if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
+  const supported = ["image/png", "image/jpeg", "image/webp"];
+  if (allowBrowserFormats) supported.push("image/avif");
+  if (!supported.includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
   return { mime, data: base64(bytes) };
 }
-async function imageResource(image) {
+async function imageResource(image, options = {}) {
   var _a, _b;
   if (image.url.startsWith("data:")) {
     const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(image.url);
     if (!match) throw new Error("INVALID_IMAGE");
-    let bytes2;
+    let bytes;
     if (match[2]) {
       const binary = atob(match[3]);
-      bytes2 = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    } else bytes2 = new TextEncoder().encode(decodeURIComponent(match[3]));
-    return validateImage(bytes2, match[1] || "");
+      bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    } else bytes = new TextEncoder().encode(decodeURIComponent(match[3]));
+    return validateImage(bytes, match[1] || "", options.allowBrowserFormats === true);
   }
   if (!/^https?:\/\//i.test(image.url)) throw new Error("UNSUPPORTED_IMAGE_URL");
-  const response = await rawRequest({ method: "GET", url: image.url, responseType: "arraybuffer", timeout: 2e4 });
-  if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
-  let bytes;
-  if (response.response instanceof ArrayBuffer) bytes = new Uint8Array(response.response);
-  else if (response.response instanceof Blob) bytes = new Uint8Array(await response.response.arrayBuffer());
-  else {
-    const text = response.responseText || "";
-    bytes = Uint8Array.from(text, (character) => character.charCodeAt(0) & 255);
+  let lastError = new Error("NETWORK");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await rawRequest({
+        method: "GET",
+        url: image.url,
+        responseType: "arraybuffer",
+        timeout: 1e4 + attempt * 2e3,
+        headers: { Accept: options.allowBrowserFormats ? "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8" : "image/webp,image/png,image/jpeg,*/*;q=0.8" }
+      });
+      if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
+      const body = response.response;
+      let bytes;
+      if (body instanceof ArrayBuffer) bytes = new Uint8Array(body);
+      else if (ArrayBuffer.isView(body)) bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+      else if (typeof Blob !== "undefined" && body instanceof Blob) bytes = new Uint8Array(await body.arrayBuffer());
+      else if (body && typeof body.arrayBuffer === "function") {
+        bytes = new Uint8Array(await body.arrayBuffer());
+      } else {
+        const text = response.responseText || (typeof body === "string" ? body : "");
+        bytes = Uint8Array.from(text, (character) => character.charCodeAt(0) & 255);
+      }
+      const headers = String(response.responseHeaders || "");
+      const declared = ((_b = (_a = /content-type:\s*([^\r\n]+)/i.exec(headers)) == null ? void 0 : _a[1]) == null ? void 0 : _b.trim()) || "";
+      return validateImage(bytes, declared, options.allowBrowserFormats === true);
+    } catch (error) {
+      lastError = error;
+      const code = error instanceof Error ? error.message : "NETWORK";
+      const retryable = code === "NETWORK" || code === "TIMEOUT" || code === "IMAGE_HTTP_429" || /^IMAGE_HTTP_5\d\d$/.test(code);
+      if (!retryable || attempt === 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
   }
-  const headers = String(response.responseHeaders || "");
-  const declared = ((_b = (_a = /content-type:\s*([^\r\n]+)/i.exec(headers)) == null ? void 0 : _a[1]) == null ? void 0 : _b.trim()) || "";
-  return validateImage(bytes, declared);
+  throw lastError;
 }
 function extractDocument(document, sourceUrl = ((_a) => (_a = document.location) == null ? void 0 : _a.href)() || "") {
   var _a2, _b, _c, _d;

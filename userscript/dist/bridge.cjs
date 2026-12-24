@@ -153,7 +153,7 @@ async function jsonRequest(port, method, path, token = "", body, timeout = 15e3)
 async function healthy(port) {
   try {
     const result = await jsonRequest(port, "GET", "/v1/health", "", void 0, 700);
-    return result.status === 200 && result.body.ok === true && Array.isArray(result.body.contractVersions) && result.body.contractVersions.includes(1);
+    return result.status === 200 && result.body.ok === true && Array.isArray(result.body.contractVersions) && result.body.contractVersions.includes(1) && result.body.contractVersions.includes(2) && result.body.contractVersions.includes(3);
   } catch (e) {
     return false;
   }
