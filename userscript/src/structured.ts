@@ -17,6 +17,11 @@ const MAX_STRUCTURED_TEXT_CHARS = 600_000;
 const MAX_STRUCTURED_JSON_BYTES = 6 * 1024 * 1024;
 const MAX_LOCAL_FALLBACKS = 300;
 const MAX_TOTAL_IMAGE_CHARS = 44 * 1024 * 1024;
+const MAX_STRUCTURED_LINKS = 10_000;
+const MAX_STRUCTURED_FRAGMENTS = 30_000;
+const MAX_LINK_FRAGMENTS_PER_LINK = 64;
+const MAX_STRUCTURED_DESTINATIONS = 5_000;
+const MAX_LINK_URI_CHARS = 8_192;
 const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
 
 export interface StructuredText {
@@ -54,6 +59,26 @@ export interface StructuredRect {
   radius: number;
 }
 export type StructuredElement = StructuredText | StructuredImage | StructuredRect;
+
+export interface SourceRect { x: number; y: number; width: number; height: number }
+export type StructuredAction = { type: "uri"; uri: string } | { type: "goto"; destination: string };
+export interface StructuredLink {
+  fragments: SourceRect[];
+  action: StructuredAction;
+  description: string;
+}
+export interface StructuredDestination { id: string; y: number }
+export interface CapturedDocumentLink {
+  fragments: SourceRect[];
+  action: StructuredAction;
+  description: string;
+}
+export interface CapturedDestination { id: string; y: number }
+export interface StructuredLinkPages {
+  links: StructuredLink[][];
+  destinations: StructuredDestination[][];
+  truncated: boolean;
+}
 
 interface OrderedElement { order: number; element: StructuredElement }
 interface FallbackTask {
@@ -117,6 +142,153 @@ export function layoutStructuredElements(
     }
   }
   return { pages, truncated };
+}
+
+/** Clip each real anchor line box to its A4 source slice; never emit one giant bounding box. */
+export function layoutStructuredLinks(
+  captured: CapturedDocumentLink[],
+  capturedDestinations: CapturedDestination[],
+  slices: VisualSlice[],
+  sourceWidth: number,
+): StructuredLinkPages {
+  const links = slices.map(() => [] as StructuredLink[]);
+  const destinations = slices.map(() => [] as StructuredDestination[]);
+  let truncated = false;
+  let linkCount = 0;
+  let fragmentCount = 0;
+  for (const link of captured) {
+    const fragments = slices.map(() => [] as SourceRect[]);
+    for (const fragment of link.fragments) {
+      for (let index = 0; index < slices.length; index++) {
+        const slice = slices[index];
+        const left = Math.max(0, fragment.x);
+        const right = Math.min(sourceWidth, fragment.x + fragment.width);
+        const top = Math.max(slice.top, fragment.y);
+        const bottom = Math.min(slice.top + slice.height, fragment.y + fragment.height);
+        if (right - left <= 0 || bottom - top <= 0) continue;
+        if (fragments[index].length >= MAX_LINK_FRAGMENTS_PER_LINK || fragmentCount >= MAX_STRUCTURED_FRAGMENTS) {
+          truncated = true;
+          continue;
+        }
+        fragments[index].push({
+          x: rounded(left), y: rounded(top - slice.top),
+          width: rounded(right - left), height: rounded(bottom - top),
+        });
+        fragmentCount++;
+      }
+    }
+    fragments.forEach((items, index) => {
+      if (!items.length) return;
+      if (linkCount >= MAX_STRUCTURED_LINKS) { truncated = true; return; }
+      links[index].push({ fragments: items, action: link.action, description: link.description });
+      linkCount++;
+    });
+  }
+  for (const destination of capturedDestinations) {
+    if (destinations.flat().length >= MAX_STRUCTURED_DESTINATIONS) { truncated = true; break; }
+    let index = slices.findIndex(slice => destination.y >= slice.top && destination.y < slice.top + slice.height);
+    if (index < 0) index = destination.y < 0 ? 0 : slices.length - 1;
+    if (index < 0) continue;
+    const y = Math.max(0, Math.min(slices[index].height, destination.y - slices[index].top));
+    destinations[index].push({ id: destination.id, y: rounded(y) });
+  }
+  return { links, destinations, truncated };
+}
+
+interface CollectedLinks {
+  links: CapturedDocumentLink[];
+  destinations: CapturedDestination[];
+  skipped: number;
+  truncated: boolean;
+}
+
+function withoutHash(url: URL): string {
+  const copy = new URL(url.href);
+  copy.hash = "";
+  return copy.href;
+}
+
+/** Resolve anchors in the browser, but never dereference their targets. */
+export function collectStructuredLinks(
+  document: Document,
+  view: Window,
+  sourceWidth: number,
+  sourceHeight: number,
+  options: CaptureOptions = {},
+): CollectedLinks {
+  const links: CapturedDocumentLink[] = [];
+  const destinations: CapturedDestination[] = [];
+  const destinationTargets = new Map<Element, string>();
+  let skipped = 0;
+  let truncated = false;
+  let fragments = 0;
+  const documentUrl = new URL(document.location?.href || document.baseURI);
+  const anchors = Array.from(document.querySelectorAll("a[href]"));
+  for (const item of anchors) {
+    checkpoint(options);
+    const anchor = item as HTMLAnchorElement;
+    if (!visibleTextParent(anchor, view) || anchor.matches(OWN_UI) || anchor.closest(OWN_UI)) continue;
+    if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) { truncated = true; break; }
+    try {
+      const raw = anchor.getAttribute("href")?.trim() || "";
+      if (!raw || Array.from(raw).some(character => character.charCodeAt(0) <= 0x20 || character.charCodeAt(0) === 0x7f)) {
+        skipped++;
+        continue;
+      }
+      const url = new URL(raw, document.baseURI);
+      let action: StructuredAction;
+      if (url.hash.length > 1 && withoutHash(url) === withoutHash(documentUrl)) {
+        let id: string;
+        try { id = decodeURIComponent(url.hash.slice(1)); } catch { skipped++; continue; }
+        const target = document.getElementById(id) || Array.from(document.getElementsByName(id))[0];
+        if (!target || !visibleTextParent(target, view)) { skipped++; continue; }
+        let destination = destinationTargets.get(target);
+        if (!destination) {
+          if (destinations.length >= MAX_STRUCTURED_DESTINATIONS) { truncated = true; skipped++; continue; }
+          const targetRect = target.getBoundingClientRect();
+          if (!Number.isFinite(targetRect.top)) { skipped++; continue; }
+          destination = `dest-${destinationTargets.size}`;
+          destinationTargets.set(target, destination);
+          destinations.push({
+            id: destination,
+            y: rounded(Math.max(0, Math.min(sourceHeight, targetRect.top + view.scrollY))),
+          });
+        }
+        action = { type: "goto", destination };
+      } else {
+        if (!["http:", "https:"].includes(url.protocol) || url.href.length > MAX_LINK_URI_CHARS) {
+          skipped++;
+          continue;
+        }
+        action = { type: "uri", uri: url.href };
+      }
+      const clientRects = typeof anchor.getClientRects === "function" ? Array.from(anchor.getClientRects()) : [];
+      const rectangles = clientRects.length ? clientRects : [anchor.getBoundingClientRect()];
+      const lineFragments: SourceRect[] = [];
+      for (const rectangle of rectangles) {
+        const x = rectangle.left + view.scrollX;
+        const y = rectangle.top + view.scrollY;
+        if (![x, y, rectangle.width, rectangle.height].every(Number.isFinite) ||
+          rectangle.width <= 0 || rectangle.height <= 0 || x >= sourceWidth || x + rectangle.width <= 0 ||
+          y >= sourceHeight || y + rectangle.height <= 0) continue;
+        if (lineFragments.length >= MAX_LINK_FRAGMENTS_PER_LINK || fragments >= MAX_STRUCTURED_FRAGMENTS) {
+          truncated = true;
+          break;
+        }
+        lineFragments.push({
+          x: rounded(x), y: rounded(y), width: rounded(rectangle.width), height: rounded(rectangle.height),
+        });
+        fragments++;
+      }
+      if (!lineFragments.length) { skipped++; continue; }
+      links.push({
+        fragments: lineFragments,
+        action,
+        description: (anchor.getAttribute("aria-label") || anchor.textContent || "").trim().slice(0, 500),
+      });
+    } catch { skipped++; }
+  }
+  return { links, destinations, skipped, truncated };
 }
 
 /** Parse computed CSS colors into Android's #RRGGBB or #AARRGGBB notation. */
@@ -202,7 +374,7 @@ export async function captureStructuredDocument(document: Document, options: Cap
   const height = Math.ceil(Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY));
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");
-  const plan = planVisualSlices(width, height, boundariesOf(document, width), options.maxPages || MAX_STRUCTURED_PAGES);
+  const plan = planVisualSlices(width, height, boundariesOf(document, width, options.contentRatio), options.maxPages || MAX_STRUCTURED_PAGES, options.contentRatio);
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
   const warnings: string[] = [];
   if (plan.truncated) warnings.push("页面过长，结构化元素已达到页数上限");
@@ -349,7 +521,11 @@ export async function captureStructuredDocument(document: Document, options: Cap
     .sort((a, b) => a.order - b.order).map(item => item.element);
   if (!finalElements.length) throw new Error("EMPTY_PAGE");
   const laidOut = layoutStructuredElements(finalElements, plan.slices, width);
+  const collectedLinks = collectStructuredLinks(document, view, width, height, options);
+  const linkLayout = layoutStructuredLinks(collectedLinks.links, collectedLinks.destinations, plan.slices, width);
   if (truncatedText || laidOut.truncated) warnings.push("可见元素过多或坐标不受支持，结构化内容已按安全上限截断");
+  if (collectedLinks.skipped) warnings.push(`${collectedLinks.skipped} 个无效、不可见或不安全的链接已跳过`);
+  if (collectedLinks.truncated || linkLayout.truncated) warnings.push("链接或内部目标超过安全上限，已按顺序截断");
   if (failedFallbacks) warnings.push(`${failedFallbacks} 个独立图标或局部降级区域无法读取，已跳过`);
   if (complexFallbacks) warnings.push(`${complexFallbacks} 处画布或复杂背景已按独立局部图像保留，未生成整页截图`);
   if (fallbackOverflow) warnings.push(`${fallbackOverflow} 处局部降级内容超过数量上限，已跳过`);
@@ -358,7 +534,7 @@ export async function captureStructuredDocument(document: Document, options: Cap
   return {
     contract: {
       contract: "pdf-blitzkrieg/page-content",
-      version: 2,
+      version: 3,
       meta: {
         title: document.title.trim().slice(0, 300) || "Untitled",
         sourceUrl,
@@ -367,6 +543,7 @@ export async function captureStructuredDocument(document: Document, options: Cap
       },
       pages: laidOut.pages.map((elements, index) => ({ blocks: [{
         type: "layout", sourceWidth: width, sourceHeight: plan.slices[index].height, elements,
+        links: linkLayout.links[index], destinations: linkLayout.destinations[index],
       }] })),
       resources,
     },
