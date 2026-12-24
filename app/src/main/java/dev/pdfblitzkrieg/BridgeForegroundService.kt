@@ -36,6 +36,8 @@ class BridgeForegroundService : Service() {
             val bridge = BridgeServer(
                 BuildConfig.VERSION_NAME, tokens::token, OutputStore(applicationContext),
                 visualTextAssets = applicationContext.assets,
+                linkContext = applicationContext,
+                temporaryDirectory = cacheDir,
             )
             bridge.start()
             server = bridge

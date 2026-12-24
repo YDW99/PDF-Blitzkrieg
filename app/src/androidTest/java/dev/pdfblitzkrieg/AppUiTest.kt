@@ -48,7 +48,8 @@ class AppUiTest {
                     assertTrue(body.getBoolean("ok"))
                     assertEquals(1, body.getJSONArray("contractVersions").getInt(0))
                     assertEquals(2, body.getJSONArray("contractVersions").getInt(1))
-                    assertEquals("0.2.0", body.getString("appVersion"))
+                    assertEquals(3, body.getJSONArray("contractVersions").getInt(2))
+                    assertEquals("0.3.0", body.getString("appVersion"))
                 } finally { connection.disconnect() }
             }
         } finally {
