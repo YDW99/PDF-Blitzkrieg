@@ -1,11 +1,18 @@
 import { rawRequest } from "./bridge";
 
 export interface PendingImage { ref: string; url: string; widthHint: number }
+export interface PrintMeta {
+  paper: "a4" | "letter";
+  orientation: "portrait" | "landscape";
+  margins: { top: number; right: number; bottom: number; left: number };
+  pageRange: string;
+}
+
 export interface ExtractionResult {
   contract: {
     contract: "pdf-blitzkrieg/page-content";
-    version: 1 | 2;
-    meta: { title: string; sourceUrl: string; createdAt: string; layout?: "structured" | "visual" | "article" };
+    version: 1 | 2 | 3;
+    meta: { title: string; sourceUrl: string; createdAt: string; layout?: "structured" | "visual" | "article"; print?: PrintMeta };
     pages: { blocks: Record<string, unknown>[] }[];
     resources: Record<string, { mime: string; data: string }>;
   };

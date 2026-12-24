@@ -113,7 +113,8 @@ async function healthy(port: number): Promise<boolean> {
   try {
     const result = await jsonRequest(port, "GET", "/v1/health", "", undefined, 700);
     return result.status === 200 && result.body.ok === true && Array.isArray(result.body.contractVersions) &&
-      result.body.contractVersions.includes(1) && result.body.contractVersions.includes(2);
+      result.body.contractVersions.includes(1) && result.body.contractVersions.includes(2) &&
+      result.body.contractVersions.includes(3);
   } catch { return false; }
 }
 
