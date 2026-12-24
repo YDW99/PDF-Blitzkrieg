@@ -16,7 +16,7 @@ async page => {
   });
   const captured = await capture();
   const contract = captured.contract;
-  if (contract.contract !== "pdf-blitzkrieg/page-content" || contract.version !== 2) throw new Error("structured contract identity mismatch");
+  if (contract.contract !== "pdf-blitzkrieg/page-content" || contract.version !== 3) throw new Error("structured contract identity mismatch");
   if (contract.meta.layout !== "structured" || contract.pages.length < 2) throw new Error("default structured multi-page capture missing");
   const layouts = contract.pages.map((sourcePage, index) => {
     if (sourcePage.blocks.length !== 1 || sourcePage.blocks[0].type !== "layout") throw new Error(`page ${index} is not one layout block`);
