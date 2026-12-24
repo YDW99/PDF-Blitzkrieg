@@ -1,0 +1,14 @@
+UTC start: 2026-12-14T06:16:29Z
+REASON=969/14000 entries after seven bounded rsync attempts; 16-worker probe copied 32 files in 0.742s with all hashes matching; target replacement had not started
+COMMAND: kill -TERM 13353; kill -TERM -- -16592; wait and verify process termination
+POST_STOP_PROCESSES:
+  13351       2 S    /bin/bash -lc export KIMI_TRACE_ID='28e96be89b8f8eca6e30719252baa4a0'; export KERNEL_SERVER_WORKDIR='/tmp/kimi-project-kernel' KIMI_CHAT_ID='1a271ccf-4322-8ff7-8000-09f4d37fbbe3' KIMI_PROJECT_ID='1a237ad9-4822-8147-8000-0ef496b639cb' KIMI_REGION='REGION_CN' KIMI_USER_ID='d6ic77vk67ecvu4offvg' KIMI_USER_REGION='REGION_CN' KIMI_WORKFLOW='WORKFLOW_VIBE_CODING_WEBSITES'; cd '/mnt/agents' || exit $? cd /mnt/agents/output/app && bash -n verifier/v2/repair_platform35.sh && nohup bash verifier/v2/repair_platform35.sh 196-v030-platform35-bounded-sync > verifier/runs/196-v030-platform35-bounded-sync.launcher.log 2>&1 < /dev/null & echo "BOUNDED_SYNC_PID=$!"
+  13353   13351 S    bash verifier/v2/repair_platform35.sh 196-v030-platform35-bounded-sync
+  17263   13353 S    timeout -k 5 120 rsync -r --delete --inplace --partial --stats /tmp/android-sdk-reference/platforms/android-35/ /mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only/
+  17264   17263 S    rsync -r --delete --inplace --partial --stats /tmp/android-sdk-reference/platforms/android-35/ /mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only/
+  17265   17264 S    rsync -r --delete --inplace --partial --stats /tmp/android-sdk-reference/platforms/android-35/ /mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only/
+  17266   17265 S    rsync -r --delete --inplace --partial --stats /tmp/android-sdk-reference/platforms/android-35/ /mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only/
+196_EXIT_FILE:
+NOT_PRESENT
+UTC end: 2026-12-14T06:16:45Z
+EXIT_CODE=1

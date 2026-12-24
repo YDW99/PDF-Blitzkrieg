@@ -1,0 +1,7 @@
+UTC start: 2026-12-24T18:15:06Z
+COMMAND: restore reference package.xml from complete persistent official metadata, then verify official ZIP and metadata
+Traceback (most recent call last):
+  File "<stdin>", line 17, in <module>
+AssertionError
+UTC end: 2026-12-24T18:15:06Z
+EXIT_CODE=1

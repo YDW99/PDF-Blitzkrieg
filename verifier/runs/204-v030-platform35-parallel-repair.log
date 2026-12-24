@@ -1,0 +1,21 @@
+UTC start: 2026-12-14T06:20:22Z
+COMMAND: bash verifier/v2/repair_platform35.sh 204-v030-platform35-parallel-repair
+NOTE: run 185 reached tool timeout after cp reported EAGAIN; its zero exit record is not accepted as success.
+METHOD: bounded 16-worker content copies into staging, exact parallel path/type/size/symlink/SHA-256 comparison, then rename with rollback; no ownership/permission/timestamp preservation.
+COPY_ATTEMPT=1
+COMMAND: timeout -k 10 900 python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py copy /tmp/android-sdk-reference/platforms/android-35 /mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only
+MODE=copy SOURCE=/tmp/android-sdk-reference/platforms/android-35 TARGET=/mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only
+COPY_REMOVED_EXTRA_ENTRIES=0
+COPY_DIRECTORIES=2837 COPY_SYMLINKS=0
+COPY_PROGRESS=500/11163
+COPY_PROGRESS=1000/11163
+COPY_PROGRESS=1500/11163
+COPY_PROGRESS=2000/11163
+COPY_PROGRESS=2500/11163
+COPY_PROGRESS=3000/11163
+COPY_PROGRESS=3500/11163
+COPY_PROGRESS=4000/11163
+COPY_PROGRESS=4500/11163
+COPY_PROGRESS=5000/11163
+COPY_PROGRESS=5500/11163
+COPY_EXIT=124

@@ -1,0 +1,7 @@
+UTC start: 2026-12-14T06:17:25Z
+REASON=SIGTERM intervention did not stop the sequential loop; it advanced to attempt 8. Refuse any further sequential attempts.
+COMMAND: kill -KILL 13353; kill -KILL -- -17263; verify no copy or repair worker remains
+POST_STOP_WORKERS:
+196_EXIT_FILE=NOT_PRESENT
+UTC end: 2026-12-14T06:17:28Z
+EXIT_CODE=0

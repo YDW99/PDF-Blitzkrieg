@@ -1,0 +1,20 @@
+UTC start: 2026-12-24T18:14:36Z
+COMMAND: corrected ZIP handle scope; full official platform-35_r02.zip vs /tmp reference verification
+OFFICIAL_ARCHIVE_SIZE=64273788
+OFFICIAL_ARCHIVE_SHA256=0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0
+ARCHIVE_FILES=11162 IMPLICIT_DIRS=2837 REF_FILES=11163 REF_DIRS=2837
+REF_EXTRA_BESIDES_PACKAGE_XML=[]
+MISSING_ARCHIVE_FILES=0
+DIR_SET_DIFFERENCE=0
+OFFICIAL_ARCHIVE_FILES_HASHED_AND_MATCHED=11162
+OFFICIAL_CONTENT_MISMATCH=0
+Traceback (most recent call last):
+  File "<stdin>", line 62, in <module>
+  File "/usr/local/lib/python3.12/xml/etree/ElementTree.py", line 1204, in parse
+    tree.parse(source, parser)
+  File "/usr/local/lib/python3.12/xml/etree/ElementTree.py", line 569, in parse
+    self._root = parser._parse_whole(source)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+xml.etree.ElementTree.ParseError: no element found: line 141, column 16
+UTC end: 2026-12-24T18:14:39Z
+EXIT_CODE=1
