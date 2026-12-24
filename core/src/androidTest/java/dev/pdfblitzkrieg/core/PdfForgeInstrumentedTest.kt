@@ -231,7 +231,7 @@ class PdfForgeInstrumentedTest {
             assertEquals(316, destination.top)
             assertTrue(document.getPage(1).annotations.isEmpty())
             annotations.forEach { annotation ->
-                  assertTrue(annotation.normalAppearanceStream == null)
+                assertTrue(annotation.normalAppearanceStream == null)
                 assertEquals(0f, annotation.borderStyle.width, 0.001f)
                 val border = annotation.cosObject.getDictionaryObject(com.tom_roush.pdfbox.cos.COSName.BORDER)
                     as com.tom_roush.pdfbox.cos.COSArray
