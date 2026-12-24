@@ -139,6 +139,112 @@ class PdfForgeInstrumentedTest {
         assertEquals(0, RenderTaskRegistry.size())
     }
 
+    @Test fun printGeometryPhysicalRangeAndLinksShareOutputCoordinates() {
+        val print = PrintOptions(
+            paper = PaperSize.LETTER,
+            orientation = PageOrientation.LANDSCAPE,
+            margins = PageMargins(top = 10f, right = 20f, bottom = 30f, left = 40f),
+            pageRange = "2-3",
+        )
+        fun sourcePage(
+            index: Int,
+            links: List<LayoutLink> = emptyList(),
+            destinations: List<LayoutDestination> = emptyList(),
+        ) = PageContent(listOf(Block.Layout(
+            sourceWidth = 100f,
+            sourceHeight = 100f,
+            elements = listOf(LayoutElement.Rect(0f, 0f, 100f, 100f, fill = "#FFFFFFFF"),
+                LayoutElement.Text("Physical page $index", 5f, 5f, 60f, 12f, 10f)),
+            links = links,
+            destinations = destinations,
+        )))
+        val external = LayoutLink(
+            listOf(SourceRect(10f, 20f, 20f, 10f)),
+            LayoutAction.Uri("https://example.test/geometry"),
+            "External geometry",
+        )
+        val retainedInternal = LayoutLink(
+            listOf(SourceRect(5f, 5f, 10f, 10f)), LayoutAction.GoTo("end"), "Retained internal",
+        )
+        val removedInternal = LayoutLink(
+            listOf(SourceRect(5f, 40f, 10f, 10f)), LayoutAction.GoTo("start"), "Removed internal",
+        )
+        val contract = PageContentContract(
+            Meta("Geometry and physical page range", layout = "structured", print = print),
+            listOf(
+                sourcePage(1, destinations = listOf(LayoutDestination("start", 0f))),
+                sourcePage(2, links = listOf(external, retainedInternal)),
+                sourcePage(3, links = listOf(removedInternal), destinations = listOf(LayoutDestination("end", 50f))),
+            ),
+            emptyMap(),
+            version = 3,
+        )
+        val file = File(context.getExternalFilesDir(null), "acceptance/geometry-page-range-links.pdf")
+            .apply { parentFile?.mkdirs() }
+        val stats = file.outputStream().use { output ->
+            PdfForge.generate(
+                contract, output,
+                options = GenerationOptions(linkContext = context, temporaryDirectory = context.cacheDir),
+            )
+        }
+        assertEquals(2, stats.pages)
+        assertEquals(2, stats.linkAnnotations)
+        assertEquals(1, stats.internalDestinations)
+
+        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = PdfRenderer(descriptor)
+        try {
+            assertEquals(2, renderer.pageCount)
+            repeat(2) { index ->
+                val page = renderer.openPage(index)
+                try {
+                    assertEquals(792, page.width)
+                    assertEquals(612, page.height)
+                    val bitmap = Bitmap.createBitmap(396, 306, Bitmap.Config.ARGB_8888)
+                    try { page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT) }
+                    finally { bitmap.recycle() }
+                } finally { page.close() }
+            }
+        } finally {
+            renderer.close()
+            descriptor.close()
+        }
+
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context)
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(file).use { document ->
+            val annotations = document.getPage(0).annotations
+                .filterIsInstance<com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink>()
+            assertEquals(2, annotations.size)
+            val uri = annotations.single {
+                it.action is com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI
+            }
+            assertEquals(177.2f, uri.rectangle.lowerLeftX, 0.01f)
+            assertEquals(430.4f, uri.rectangle.lowerLeftY, 0.01f)
+            assertEquals(114.4f, uri.rectangle.width, 0.01f)
+            assertEquals(57.2f, uri.rectangle.height, 0.01f)
+            val goTo = annotations.single {
+                it.destination is com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
+            }
+            val destination = goTo.destination as
+                com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
+            assertTrue(destination.page.cosObject == document.getPage(1).cosObject)
+            assertEquals(316, destination.top)
+            assertTrue(document.getPage(1).annotations.isEmpty())
+            annotations.forEach { annotation ->
+                  assertTrue(annotation.normalAppearanceStream == null)
+                assertEquals(0f, annotation.borderStyle.width, 0.001f)
+                val border = annotation.cosObject.getDictionaryObject(com.tom_roush.pdfbox.cos.COSName.BORDER)
+                    as com.tom_roush.pdfbox.cos.COSArray
+                assertEquals(3, border.size())
+                repeat(3) { component ->
+                    assertEquals(0f, (border.getObject(component) as com.tom_roush.pdfbox.cos.COSNumber).floatValue(), 0.001f)
+                }
+            }
+        }
+        System.out.println("GEOMETRY_RANGE_LINKS_PDF=${file.absolutePath}")
+        assertEquals(0, RenderTaskRegistry.size())
+    }
+
     @Test fun directVisualTextCallerCannotBypassGeometryValidation() {
         val image = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
         val encoded = ByteArrayOutputStream().use { output ->

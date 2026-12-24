@@ -20,6 +20,7 @@ data class Meta(
     val sourceUrl: String = "",
     val createdAt: String = "",
     val layout: String = "",
+    val print: PrintOptions = PrintOptions(),
 )
 data class PageContent(val blocks: List<Block>)
 data class ImageResource(val mime: String, val data: String)
@@ -36,13 +37,32 @@ sealed interface Block {
     ) : Block
     data class Table(val rows: List<List<String>>, val headerRow: Boolean) : Block
 
-    /** Contract v2: one browser-laid-out source slice, painted as independent elements. */
+    /** Contract v2/v3: one browser-laid-out source slice, painted as independent elements. */
     data class Layout(
         val sourceWidth: Float,
         val sourceHeight: Float,
         val elements: List<LayoutElement>,
+        /** Contract v3: non-painted semantic links in the same source coordinate system. */
+        val links: List<LayoutLink> = emptyList(),
+        val destinations: List<LayoutDestination> = emptyList(),
     ) : Block
 }
+
+/** A line fragment, not a bounding box around an entire multi-line anchor. */
+data class SourceRect(val x: Float, val y: Float, val width: Float, val height: Float)
+
+sealed interface LayoutAction {
+    data class Uri(val uri: String) : LayoutAction
+    data class GoTo(val destinationId: String) : LayoutAction
+}
+
+data class LayoutLink(
+    val fragments: List<SourceRect>,
+    val action: LayoutAction,
+    val description: String = "",
+)
+
+data class LayoutDestination(val id: String, val y: Float)
 
 sealed interface LayoutElement {
     val x: Float
@@ -115,9 +135,20 @@ object Limits {
     const val MAX_LAYOUT_ELEMENTS_PER_PAGE = 4_000
     const val MAX_LAYOUT_ELEMENTS = 30_000
     const val MAX_LAYOUT_TEXT_CHARS = 600_000
+    const val MAX_LAYOUT_LINKS_PER_PAGE = 1_000
+    const val MAX_LAYOUT_LINKS = 10_000
+    const val MAX_LINK_FRAGMENTS_PER_LINK = 64
+    const val MAX_LINK_FRAGMENTS = 30_000
+    const val MAX_LAYOUT_DESTINATIONS_PER_PAGE = 500
+    const val MAX_LAYOUT_DESTINATIONS = 5_000
+    const val MAX_LINK_URI_CHARS = 8_192
+    const val MAX_LINK_DESCRIPTION_CHARS = 500
+    const val MAX_DESTINATION_ID_CHARS = 128
 }
 
 private val supportedColor = Regex("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
+private val supportedDestinationId = Regex("^[A-Za-z0-9._:-]{1,128}$")
+private val supportedUriSchemes = setOf("http", "https")
 
 internal fun validateVisualText(image: Block.Image) {
     if (image.textRuns.isEmpty() && image.sourceWidth == 0f && image.sourceHeight == 0f) return
@@ -138,6 +169,68 @@ internal fun validateVisualText(image: Block.Image) {
             run.x + run.width > image.sourceWidth + 0.5f ||
             run.y + run.height > image.sourceHeight + 0.5f) {
             throw ContractException("Invalid visual text run: ${image.ref}")
+        }
+    }
+}
+
+private fun validateSourceRect(rect: SourceRect, layout: Block.Layout) {
+    val geometry = listOf(rect.x, rect.y, rect.width, rect.height)
+    if (geometry.any { !it.isFinite() || Math.abs(it) > 2_000_000f } ||
+        rect.width <= 0f || rect.height <= 0f ||
+        rect.x >= layout.sourceWidth || rect.x + rect.width <= 0f ||
+        rect.y >= layout.sourceHeight || rect.y + rect.height <= 0f) {
+        throw ContractException("Invalid structured link geometry")
+    }
+}
+
+private fun validateLinkAction(action: LayoutAction) {
+    when (action) {
+        is LayoutAction.GoTo -> if (!supportedDestinationId.matches(action.destinationId)) {
+            throw ContractException("Invalid structured destination id")
+        }
+        is LayoutAction.Uri -> {
+            val value = action.uri
+            if (value.isBlank() || value.length > Limits.MAX_LINK_URI_CHARS ||
+                value.any { it.code <= 0x20 || it.code == 0x7f }) {
+                throw ContractException("Invalid structured link URI")
+            }
+            val parsed = try { java.net.URI(value) } catch (_: Exception) {
+                throw ContractException("Invalid structured link URI")
+            }
+            val scheme = parsed.scheme?.lowercase()
+            if (scheme !in supportedUriSchemes || !parsed.isAbsolute || parsed.schemeSpecificPart.isNullOrBlank() ||
+                (scheme in setOf("http", "https") && parsed.host.isNullOrBlank())) {
+                throw ContractException("Unsupported structured link URI")
+            }
+        }
+    }
+}
+
+internal fun validateContractLinks(contract: PageContentContract) {
+    var linkCount = 0
+    var fragmentCount = 0
+    var destinationCount = 0
+    val destinations = HashSet<String>()
+    val layouts = contract.pages.flatMap { page -> page.blocks.filterIsInstance<Block.Layout>() }
+    layouts.forEach { layout ->
+        if (contract.version < 3 && (layout.links.isNotEmpty() || layout.destinations.isNotEmpty())) {
+            throw ContractException("Structured links require contract v3")
+        }
+        validateLayout(layout)
+        linkCount += layout.links.size
+        fragmentCount += layout.links.sumOf { it.fragments.size }
+        destinationCount += layout.destinations.size
+        if (linkCount > Limits.MAX_LAYOUT_LINKS || fragmentCount > Limits.MAX_LINK_FRAGMENTS ||
+            destinationCount > Limits.MAX_LAYOUT_DESTINATIONS) {
+            throw ContractException("Too many structured links or destinations")
+        }
+        layout.destinations.forEach { destination ->
+            if (!destinations.add(destination.id)) throw ContractException("Duplicate structured destination id")
+        }
+    }
+    layouts.flatMap { it.links }.forEach { link ->
+        if (link.action is LayoutAction.GoTo && link.action.destinationId !in destinations) {
+            throw ContractException("Missing structured link destination")
         }
     }
 }
@@ -185,6 +278,25 @@ internal fun validateLayout(layout: Block.Layout) {
             }
         }
     }
+    if (layout.links.size > Limits.MAX_LAYOUT_LINKS_PER_PAGE ||
+        layout.destinations.size > Limits.MAX_LAYOUT_DESTINATIONS_PER_PAGE) {
+        throw ContractException("Too many structured links or destinations on page")
+    }
+    layout.links.forEach { link ->
+        if (link.fragments.isEmpty() || link.fragments.size > Limits.MAX_LINK_FRAGMENTS_PER_LINK ||
+            link.description.length > Limits.MAX_LINK_DESCRIPTION_CHARS ||
+            link.description.any { it.code == 0 }) {
+            throw ContractException("Invalid structured link")
+        }
+        link.fragments.forEach { validateSourceRect(it, layout) }
+        validateLinkAction(link.action)
+    }
+    layout.destinations.forEach { destination ->
+        if (!supportedDestinationId.matches(destination.id) || !destination.y.isFinite() ||
+            destination.y < 0f || destination.y > layout.sourceHeight) {
+            throw ContractException("Invalid structured destination")
+        }
+    }
 }
 
 object ContractParser {
@@ -194,7 +306,7 @@ object ContractParser {
             throw ContractException("Unexpected contract name")
         }
         val version = root.optInt("version", -1)
-        if (version !in setOf(1, 2)) throw UnsupportedContractVersion(version)
+        if (version !in setOf(1, 2, 3)) throw UnsupportedContractVersion(version)
 
         val metaJson = root.optJSONObject("meta") ?: JSONObject()
         val title = metaJson.optString("title", "Untitled").trim().ifEmpty { "Untitled" }.take(300)
@@ -203,6 +315,7 @@ object ContractParser {
             metaJson.optString("sourceUrl"),
             metaJson.optString("createdAt"),
             metaJson.optString("layout"),
+            parsePrintOptions(metaJson),
         )
 
         val resourcesJson = root.optJSONObject("resources") ?: JSONObject()
@@ -250,7 +363,30 @@ object ContractParser {
         if (visualRuns.sumOf { it.text.length } > Limits.MAX_VISUAL_TEXT_CHARS) {
             throw ContractException("Too much visual text")
         }
-        return PageContentContract(meta, pages, resources, version)
+        return PageContentContract(meta, pages, resources, version).also { validateContractLinks(it) }
+    }
+
+    private fun parsePrintOptions(meta: JSONObject): PrintOptions {
+        if (!meta.has("print") || meta.isNull("print")) return PrintOptions()
+        val json = meta.optJSONObject("print") ?: throw ContractException("Invalid print options")
+        val marginsJson = if (json.has("margins") && !json.isNull("margins")) {
+            json.optJSONObject("margins") ?: throw ContractException("Invalid page margins")
+        } else JSONObject()
+        fun margin(name: String): Float {
+            if (!marginsJson.has(name)) return 48f
+            val value = marginsJson.optDouble(name, Double.NaN)
+            if (!value.isFinite()) throw ContractException("Invalid page margin: $name")
+            return value.toFloat()
+        }
+        val range = json.optString("pageRange", "all")
+        val options = PrintOptions(
+            paper = PaperSize.parse(json.optString("paper", "a4")),
+            orientation = PageOrientation.parse(json.optString("orientation", "portrait")),
+            margins = PageMargins(margin("top"), margin("right"), margin("bottom"), margin("left")),
+            pageRange = PageSelection.parse(range).canonical(),
+        )
+        PageGeometry.from(options)
+        return options
     }
 
     private fun optionalColor(json: JSONObject, name: String): String? {
@@ -258,6 +394,56 @@ object ContractParser {
         val color = json.optString(name)
         if (!supportedColor.matches(color)) throw ContractException("Invalid structured color")
         return color
+    }
+
+    private fun parseSourceRect(json: JSONObject): SourceRect = SourceRect(
+        json.optDouble("x", Double.NaN).toFloat(),
+        json.optDouble("y", Double.NaN).toFloat(),
+        json.optDouble("width", Double.NaN).toFloat(),
+        json.optDouble("height", Double.NaN).toFloat(),
+    )
+
+    private fun parseLinks(json: JSONObject, version: Int): Pair<List<LayoutLink>, List<LayoutDestination>> {
+        val linksJson = json.optJSONArray("links")
+        val destinationsJson = json.optJSONArray("destinations")
+        if (version < 3 && (linksJson != null || destinationsJson != null)) {
+            throw ContractException("Structured links require contract v3")
+        }
+        if (linksJson != null && linksJson.length() > Limits.MAX_LAYOUT_LINKS_PER_PAGE) {
+            throw ContractException("Too many structured links")
+        }
+        if (destinationsJson != null && destinationsJson.length() > Limits.MAX_LAYOUT_DESTINATIONS_PER_PAGE) {
+            throw ContractException("Too many structured destinations")
+        }
+        val links = linksJson?.let { items ->
+            (0 until items.length()).map { index ->
+                val item = items.getJSONObject(index)
+                val fragmentsJson = item.optJSONArray("fragments")
+                    ?: throw ContractException("Structured link fragments required")
+                if (fragmentsJson.length() !in 1..Limits.MAX_LINK_FRAGMENTS_PER_LINK) {
+                    throw ContractException("Invalid structured link fragment count")
+                }
+                val actionJson = item.optJSONObject("action")
+                    ?: throw ContractException("Structured link action required")
+                val action = when (actionJson.optString("type")) {
+                    "uri" -> LayoutAction.Uri(actionJson.optString("uri"))
+                    "goto" -> LayoutAction.GoTo(actionJson.optString("destination"))
+                    else -> throw ContractException("Unknown structured link action")
+                }
+                LayoutLink(
+                    (0 until fragmentsJson.length()).map { fragmentIndex ->
+                        parseSourceRect(fragmentsJson.getJSONObject(fragmentIndex))
+                    }, action, item.optString("description", ""),
+                )
+            }
+        } ?: emptyList()
+        val destinations = destinationsJson?.let { items ->
+            (0 until items.length()).map { index ->
+                val item = items.getJSONObject(index)
+                LayoutDestination(item.optString("id"), item.optDouble("y", Double.NaN).toFloat())
+            }
+        } ?: emptyList()
+        return links to destinations
     }
 
     private fun parseBlock(json: JSONObject, resources: Map<String, ImageResource>, version: Int): Block = when (json.optString("type")) {
@@ -357,10 +543,11 @@ object ContractParser {
                     else -> throw ContractException("Unknown structured element type")
                 }
             }
+            val (links, destinations) = parseLinks(json, version)
             Block.Layout(
                 json.optDouble("sourceWidth", Double.NaN).toFloat(),
                 json.optDouble("sourceHeight", Double.NaN).toFloat(),
-                elements,
+                elements, links, destinations,
             ).also { validateLayout(it) }
         }
         else -> throw ContractException("Unknown block type: ${json.optString("type")}")
