@@ -1,0 +1,20 @@
+UTC start: 2026-12-24T21:40:03Z
+COMMAND: record one-time workflow scope rejection and complete temporary payload cleanup readbacks
+WORKFLOW_CREATE_METHOD=GitHub_MCP_create_or_update_file
+WORKFLOW_PATH=.github/workflows/restore-117-exact-evidence.yml
+WORKFLOW_CREATE_RESULT=HTTP_403_Forbidden_insufficient_scopes_workflow_scope_missing
+WORKFLOW_FILE_CREATED=NO
+BYPASS_ATTEMPTED=NO
+TEMP_PAYLOAD_UPLOAD_HISTORY=Includes earlier base64 attempts and later lzma short groups; one subagent violated its 3-attempt limit on temporary part-01 and wrote test bytes only to that temporary path. All such temporary files were subsequently deleted.
+TEMP_CLEANUP_METHOD=GitHub_MCP_delete_file_only_under_verifier/restore-117-payload
+TEMP_CLEANUP_GROUP00=28_OF_28_DELETED_DIRECTORY_ABSENT
+TEMP_CLEANUP_GROUP01=28_OF_28_DELETED_DIRECTORY_ABSENT
+TEMP_CLEANUP_GROUP02=28_OF_28_DELETED_DIRECTORY_ABSENT
+TEMP_CLEANUP_GROUP03=28_OF_28_DELETED_DIRECTORY_ABSENT
+TEMP_CLEANUP_ROOT_MANIFEST_AND_PARTS=5_OF_5_DELETED
+MAIN_INDEPENDENT_READBACK_VERIFIER_RESTORE_117_PAYLOAD=PATH_NOT_FOUND_ON_MAIN
+CURRENT_MAIN_AT_CLEANUP_CHECK=d3e4f31823d541254c7bb1ea4ed4f4bdf197e904
+DEPENDABOT_AT_CLEANUP_CHECK=4f68573ff666aae126bad5d0b7780f67c546e147
+VERIFIER_SYNC_PAYLOAD_TOUCHED=NO
+UTC end: 2026-12-24T21:40:03Z
+EXIT_CODE=0

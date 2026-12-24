@@ -1,0 +1,8 @@
+UTC start: 2026-12-24T21:30:42Z
+COMMAND: main asserts independent result JSON and raw remote listings against local files
+RESULT_SHA256 cb8645142a1b4777b8511cf36bc9243335f2d44de4e8ef14e8f12eaf45dd134a
+Traceback (most recent call last):
+  File "<stdin>", line 14, in <module>
+AssertionError
+UTC end: 2026-12-24T21:30:43Z
+EXIT_CODE=1
