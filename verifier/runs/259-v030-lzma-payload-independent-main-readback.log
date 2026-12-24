@@ -1,0 +1,5 @@
+UTC start: 2026-12-24T21:29:40Z
+COMMAND: compare main independently read four remote group listings against local git hash-object and stat
+GUARD_STOP_MANUAL_PARTIAL_TRANSCRIPTION_NOT_A_VERIFICATION
+UTC end: 2026-12-24T21:29:41Z
+EXIT_CODE=1

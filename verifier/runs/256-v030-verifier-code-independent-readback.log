@@ -1,0 +1,14 @@
+UTC start: 2026-12-24T20:30:04Z
+COMMAND: main independent verifier code blob readback compared to local map
+MATCH verifier/verify_artifact.py c5753e9ce99678b67a4a341a201e377637f8ba37
+MATCH verifier/v2/acceptance.md 440c0a9ac469b2d83eb59ec806d7fc2dc53ea280
+MATCH verifier/v2/compare_trees.py 1210c6dbf1c385a7181ebebbaf7d464255d3e697
+MATCH verifier/v2/final_build.sh 7e8d8127f51c01ceaceae805bb7748e7cb5d93ce
+MATCH verifier/v2/logged_run.py bfff74d7290294ded40b2ae71fd8f9a3010d29fb
+MATCH verifier/v2/parallel_tree.py 21981372101d3dd8964b7188478722c3260e66b7
+MATCH verifier/v2/preflight.py 008e73d4257144e6cf397db1dd8c65451735915d
+MATCH verifier/v2/repair_platform35.sh e3943a5e8f9381bf4350b5dd0db9b07965e83803
+MATCH verifier/v2/source_fingerprint.py 27e69ba873e53dd50c647333872226442dba20a7
+VERIFIER_CODE_INDEPENDENT_READBACK=9_OF_9_PASS
+UTC end: 2026-12-24T20:30:04Z
+EXIT_CODE=0
