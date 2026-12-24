@@ -4,6 +4,16 @@ import type { ExtractionResult } from "./extractor";
 import { preparePage } from "./readiness";
 import { captureVisualDocument, normalizeImageResource } from "./visual";
 import { captureStructuredDocument } from "./structured";
+import {
+  computeContentGeometry,
+  confirmPrintOptions,
+  DEFAULT_MARGINS,
+  DEFAULT_ORIENTATION,
+  DEFAULT_PAGE_RANGE,
+  DEFAULT_PAPER,
+  printOptionsFromStorage,
+  validatePrintOptions,
+} from "./print-options";
 
 const BUTTON_ID = "pdf-blitzkrieg-generate";
 const STYLE_ID = "pdf-blitzkrieg-style";
@@ -65,6 +75,42 @@ function install(): void {
     GM_registerMenuCommand("使用正文重排（文章模式）", () => {
       writeValue("layoutMode", "article");
       alert("已选择正文重排：适合文章阅读，不保留网页原版布局");
+    });
+    GM_registerMenuCommand("打印选项（纸张／方向／边距／页范围）", () => {
+      const paperInput = prompt("纸张：a4 或 letter", readValue("printPaper", DEFAULT_PAPER));
+      if (paperInput === null) return;
+      const orientationInput = prompt("方向：portrait 或 landscape", readValue("printOrientation", DEFAULT_ORIENTATION));
+      if (orientationInput === null) return;
+      const marginsInput = prompt("边距：default、none 或 top,right,bottom,left（pt）", readValue("printMargins", "default"));
+      if (marginsInput === null) return;
+      const rangeInput = prompt("页范围：all 或 如 1-3,5", readValue("printPageRange", DEFAULT_PAGE_RANGE));
+      if (rangeInput === null) return;
+      const paper = paperInput.trim().toLowerCase();
+      const orientation = orientationInput.trim().toLowerCase();
+      const mTrim = marginsInput.trim().toLowerCase();
+      const pageRange = rangeInput.trim() || "all";
+      let validated;
+      try {
+        const marginsObj = mTrim === "none" ? { top: 0, right: 0, bottom: 0, left: 0 }
+          : mTrim === "default" ? { ...DEFAULT_MARGINS }
+          : (() => {
+              const parts = mTrim.split(",").map(p => p.trim());
+              if (parts.length !== 4 || parts.some(p => p === "")) throw new Error("边距格式无效：需要四个用逗号分隔的数值");
+              const nums = parts.map(p => Number(p));
+              if (nums.some(v => !Number.isFinite(v) || v < 0 || v > 144)) throw new Error("边距格式无效：每项必须是 0–144 之间的数值");
+              return { top: nums[0], right: nums[1], bottom: nums[2], left: nums[3] };
+            })();
+        validated = validatePrintOptions({ paper: paper as "a4" | "letter", orientation: orientation as "portrait" | "landscape", margins: marginsObj, pageRange });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        alert(`设置无效：${message}`);
+        return;
+      }
+      writeValue("printPaper", validated.paper);
+      writeValue("printOrientation", validated.orientation);
+      writeValue("printMargins", mTrim === "none" ? "none" : mTrim === "default" ? "default" : marginsInput.trim());
+      writeValue("printPageRange", validated.pageRange);
+      alert(confirmPrintOptions(validated));
     });
   }
   if (!document.getElementById(STYLE_ID)) {
@@ -145,11 +191,22 @@ export class Workflow {
         (async () => {
           await preparePage(document, { shouldCancel });
           this.checkpoint();
+          const print = printOptionsFromStorage(readValue);
+          const ratio = computeContentGeometry(print).contentRatio;
+          const attachPrint = (extracted: ExtractionResult): ExtractionResult => {
+            extracted.contract.meta.print = {
+              paper: print.paper,
+              orientation: print.orientation,
+              margins: { ...print.margins },
+              pageRange: print.pageRange,
+            };
+            return extracted;
+          };
           if (layoutMode() === "article") {
             this.status("正在重排正文…");
             const extracted = extractDocument(document);
             if (extracted.contract.pages[0].blocks.length === 0) throw new Error("EMPTY_PAGE");
-            return extracted;
+            return attachPrint(extracted);
           }
           const mode = layoutMode();
           this.status(mode === "structured" ? "正在提取独立网页元素…" : "正在保留整页视觉快照…");
@@ -160,9 +217,10 @@ export class Workflow {
                 onProgress: (completed, total) => {
                   if (this.running && total > 0) this.status(`处理独立图标与局部内容 ${completed}/${total}…`);
                 },
+                contentRatio: ratio,
               });
               if (!structured.contract.pages.length) throw new Error("EMPTY_PAGE");
-              return structured;
+              return attachPrint(structured);
             }
             const visual = await captureVisualDocument(document, {
               shouldCancel,
@@ -172,9 +230,10 @@ export class Workflow {
                   ? `内联视觉资源 ${completed}/${total}…`
                   : `渲染网页切片 ${completed}/${total}…`);
               },
+              contentRatio: ratio,
             });
             if (!visual.contract.pages.length) throw new Error("EMPTY_PAGE");
-            return visual;
+            return attachPrint(visual);
           } catch (error) {
             const code = error instanceof Error ? error.message : "STRUCTURED_RENDER_FAILED";
             if (code === "CANCELLED" || code === "PAGE_TIMEOUT") throw error;
@@ -185,7 +244,7 @@ export class Workflow {
               ? `元素保真生成失败（${code}），已降级为正文重排；PDF 不保留网页原布局`
               : `整页快照生成失败（${code}），已降级为正文重排；PDF 不保留网页原版布局`);
             if (fallback.contract.pages[0].blocks.length === 0) throw new Error("EMPTY_PAGE");
-            return fallback;
+            return attachPrint(fallback);
           }
         })(),
         new Promise<never>((_, reject) => {
@@ -213,8 +272,8 @@ export class Workflow {
         const image = extracted.images[index];
         this.status(`处理图片 ${Math.min(completed + 1, extracted.images.length)}/${extracted.images.length}…`);
         try {
-          let resource = await imageResource(image, { allowBrowserFormats: extracted.contract.version === 2 });
-          if (extracted.contract.version === 2) resource = await normalizeImageResource(document, resource);
+          let resource = await imageResource(image, { allowBrowserFormats: extracted.contract.version >= 2 });
+          if (extracted.contract.version >= 2) resource = await normalizeImageResource(document, resource);
           this.checkpoint();
           totalCharacters += resource.data.length;
           if (totalCharacters > 44 * 1024 * 1024) throw new Error("TOO_LARGE");
