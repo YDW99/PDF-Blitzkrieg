@@ -14,7 +14,7 @@ function store(initial = {}) {
 }
 
 function success(options) {
-  options.onload({ status: 200, responseText: JSON.stringify({ ok: true, contractVersions: [1, 2] }), response: null });
+  options.onload({ status: 200, responseText: JSON.stringify({ ok: true, contractVersions: [1, 2, 3] }), response: null });
 }
 
 afterEach(() => {
@@ -31,7 +31,7 @@ test("fetch fallback discovers the bridge without any GM API", async () => {
     urls.push(String(url));
     assert.equal(options.credentials, "omit");
     if (String(url).startsWith("http://127.0.0.1:47504/")) {
-      return new Response(JSON.stringify({ ok: true, contractVersions: [1, 2] }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, contractVersions: [1, 2, 3] }), { status: 200 });
     }
     throw new Error("closed");
   };

@@ -31,6 +31,7 @@ export interface CaptureOptions {
   /** Internal standalone-element capture controls; never used for the legacy whole-page mode. */
   transparentBackground?: boolean;
   decorationOnly?: boolean;
+  contentRatio?: number;
 }
 
 export interface VisualTextRun {
@@ -231,11 +232,12 @@ export function layoutVisualTextRuns(runs: VisualTextRun[], slices: VisualSlice[
 }
 
 /** Plan continuous A4-content-shaped slices, preferring real element boundaries. */
-export function planVisualSlices(width: number, height: number, boundaries: number[], maxPages = MAX_VISUAL_PAGES): VisualPlan {
+export function planVisualSlices(width: number, height: number, boundaries: number[], maxPages = MAX_VISUAL_PAGES, ratio = PDF_CONTENT_RATIO): VisualPlan {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width < 16 || height < 1) throw new Error("EMPTY_PAGE");
+  if (!Number.isFinite(ratio) || ratio <= 0) throw new Error("EMPTY_PAGE");
   const numericLimit = Number.isFinite(maxPages) ? Math.floor(maxPages) : MAX_VISUAL_PAGES;
   const limit = Math.max(1, Math.min(MAX_VISUAL_PAGES, numericLimit));
-  const idealHeight = width * PDF_CONTENT_RATIO;
+  const idealHeight = width * ratio;
   const sorted = Array.from(new Set(boundaries.filter((value) => Number.isFinite(value) && value > 0 && value < height)
     .map((value) => Math.round(value)))).sort((a, b) => a - b);
   const slices: VisualSlice[] = [];
@@ -269,12 +271,12 @@ function checkpoint(options: CaptureOptions): void {
   if (options.shouldCancel?.()) throw new Error("CANCELLED");
 }
 
-export function boundariesOf(document: Document, width: number): number[] {
+export function boundariesOf(document: Document, width: number, ratio = PDF_CONTENT_RATIO): number[] {
   const view = document.defaultView;
   if (!view || !document.body) return [];
   const scrollY = view.scrollY || 0;
   const result: number[] = [];
-  const maximumElementHeight = width * PDF_CONTENT_RATIO * 1.1;
+  const maximumElementHeight = width * ratio * 1.1;
   for (const element of Array.from(document.body.querySelectorAll("*"))) {
     if (element.matches(OWN_UI) || element.closest(OWN_UI)) continue;
     // Image and text bottoms are not safe card boundaries: they split the card's
@@ -641,7 +643,7 @@ export async function captureVisualDocument(document: Document, options: Capture
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");
   checkpoint(options);
-  const plan = planVisualSlices(width, height, boundariesOf(document, width), options.maxPages);
+  const plan = planVisualSlices(width, height, boundariesOf(document, width), options.maxPages, options.contentRatio);
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
   const warnings: string[] = [];
   if (plan.truncated) warnings.push("页面过长，视觉快照已达到页数上限");
