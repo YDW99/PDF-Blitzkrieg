@@ -1,0 +1,447 @@
+UTC start: 2026-12-24T19:49:09Z
+COMMAND: python3 verifier/verify_artifact.py
+NO_ACTIVE_BUILD_OR_SDK_REPAIR=PASS
+Artifact root: /mnt/agents/output/app
+Build Tools: /mnt/agents/.tools/android-sdk/build-tools/35.0.0
+APK: /mnt/agents/output/PDF-Blitzkrieg-v0.3.0-调试版.apk | 22508533 bytes | SHA-256 38dc4354c16e4c82a4b77ac2ae2795c78e8db8ec340c71d21b3a818d7f9ded7c
+Userscript: /mnt/agents/output/Blitzkrieg-Extractor.user.js | 111373 bytes | SHA-256 5f97420adb895831e53b0a135cc4f8001be9a1330343f37a517988bc133ac21b
+
+== Accepted environment and clean-build result ==
+ENVIRONMENT_PREFLIGHT_FRESHNESS=PASS LOG_MTIME=1798138105.484563 INPUT_MTIME=1798136279.000000
+FINAL_CLEAN_BUILD_FRESHNESS=PASS LOG_MTIME=1798141562.000000 INPUT_MTIME=1798140788.000000
+CORE_TEST_XML_WORKSPACE_BYTES_MATCH=PASS
+core: suites=8 tests=54 failures=0 errors=0 skipped=1
+BRIDGE_TEST_XML_WORKSPACE_BYTES_MATCH=PASS
+bridge: suites=2 tests=16 failures=0 errors=0 skipped=0
+APP_TEST_XML_WORKSPACE_BYTES_MATCH=PASS
+app: suites=0 tests=0 failures=0 errors=0 skipped=0
+CLEAN_BUILD_AND_TEST_XML_CHECK=PASS
+
+== APK signature ==
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: 99d340dbe5b8b3eb2f2b1a0be54ca173eea140241ab68ddefdac8b602f1ac48d
+Signer #1 certificate SHA-1 digest: f51880ef7f7a5411de45ae6cb44e7b9cb6ab9cdc
+Signer #1 certificate MD5 digest: 92a12d3b3b19fdf7db3acd2c6f7bcf86
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: e51dca099d09f001b4f76af5607efdef1e53f812b6b696dfb47511d4d2e86246
+Signer #1 public key SHA-1 digest: fc8d9e474e184b439c6a91e717c459e00e2d0304
+Signer #1 public key MD5 digest: 8beff35f725dc287289a7b4a49dd28eb
+DEBUG_CERTIFICATE_SHA256=99d340dbe5b8b3eb2f2b1a0be54ca173eea140241ab68ddefdac8b602f1ac48d
+DEBUG_KEY_CONTINUITY=CHECK_RELEASE_NOTES_BEFORE_UPGRADING
+
+== ZIP alignment ==
+Verifying alignment of /mnt/agents/output/PDF-Blitzkrieg-v0.3.0-调试版.apk (4)...
+      87 META-INF/com/android/build/gradle/app-metadata.properties (OK - compressed)
+     180 classes.dex (OK - compressed)
+ 4311735 classes2.dex (OK - compressed)
+ 4331941 classes3.dex (OK - compressed)
+ 4427689 classes4.dex (OK - compressed)
+ 4433657 classes5.dex (OK - compressed)
+ 4469018 classes6.dex (OK - compressed)
+ 5152186 assets/blitzkrieg_text.otf (OK - compressed)
+16358306 assets/blitzkrieg_text_OFL.txt (OK - compressed)
+16360383 assets/com/tom_roush/fontbox/resources/cmap/83pv-RKSJ-H (OK - compressed)
+16363610 assets/com/tom_roush/fontbox/resources/cmap/90ms-RKSJ-H (OK - compressed)
+16366435 assets/com/tom_roush/fontbox/resources/cmap/90ms-RKSJ-V (OK - compressed)
+16368383 assets/com/tom_roush/fontbox/resources/cmap/90msp-RKSJ-H (OK - compressed)
+16371174 assets/com/tom_roush/fontbox/resources/cmap/90msp-RKSJ-V (OK - compressed)
+16373114 assets/com/tom_roush/fontbox/resources/cmap/90pv-RKSJ-H (OK - compressed)
+16376645 assets/com/tom_roush/fontbox/resources/cmap/90pv-RKSJ-V (OK - compressed)
+16378369 assets/com/tom_roush/fontbox/resources/cmap/Add-RKSJ-H (OK - compressed)
+16385060 assets/com/tom_roush/fontbox/resources/cmap/Add-RKSJ-V (OK - compressed)
+16386836 assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-0 (OK - compressed)
+16388662 assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-1 (OK - compressed)
+16390572 assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-2 (OK - compressed)
+16392491 assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-3 (OK - compressed)
+16394450 assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-4 (OK - compressed)
+16396418 assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-5 (OK - compressed)
+16398386 assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-6 (OK - compressed)
+16400359 assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-UCS2 (OK - compressed)
+16507809 assets/com/tom_roush/fontbox/resources/cmap/Adobe-GB1-0 (OK - compressed)
+16509403 assets/com/tom_roush/fontbox/resources/cmap/Adobe-GB1-1 (OK - compressed)
+16511076 assets/com/tom_roush/fontbox/resources/cmap/Adobe-GB1-2 (OK - compressed)
+16513155 assets/com/tom_roush/fontbox/resources/cmap/Adobe-GB1-3 (OK - compressed)
+16515232 assets/com/tom_roush/fontbox/resources/cmap/Adobe-GB1-4 (OK - compressed)
+16517534 assets/com/tom_roush/fontbox/resources/cmap/Adobe-GB1-5 (OK - compressed)
+16519880 assets/com/tom_roush/fontbox/resources/cmap/Adobe-GB1-UCS2 (OK - compressed)
+16612505 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan1-0 (OK - compressed)
+16614126 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan1-1 (OK - compressed)
+16615750 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan1-2 (OK - compressed)
+16617389 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan1-3 (OK - compressed)
+16619035 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan1-4 (OK - compressed)
+16620892 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan1-5 (OK - compressed)
+16622904 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan1-6 (OK - compressed)
+16625011 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan1-7 (OK - compressed)
+16627080 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan1-UCS2 (OK - compressed)
+16741142 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Japan2-0 (OK - compressed)
+16742685 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Korea1-0 (OK - compressed)
+16744337 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Korea1-1 (OK - compressed)
+16746290 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Korea1-2 (OK - compressed)
+16748240 assets/com/tom_roush/fontbox/resources/cmap/Adobe-Korea1-UCS2 (OK - compressed)
+16809689 assets/com/tom_roush/fontbox/resources/cmap/B5pc-H (OK - compressed)
+16813235 assets/com/tom_roush/fontbox/resources/cmap/B5pc-V (OK - compressed)
+16814629 assets/com/tom_roush/fontbox/resources/cmap/CNS-EUC-H (OK - compressed)
+16819193 assets/com/tom_roush/fontbox/resources/cmap/CNS-EUC-V (OK - compressed)
+16824094 assets/com/tom_roush/fontbox/resources/cmap/ETen-B5-H (OK - compressed)
+16827717 assets/com/tom_roush/fontbox/resources/cmap/ETen-B5-V (OK - compressed)
+16829130 assets/com/tom_roush/fontbox/resources/cmap/ETenms-B5-H (OK - compressed)
+16830428 assets/com/tom_roush/fontbox/resources/cmap/ETenms-B5-V (OK - compressed)
+16831861 assets/com/tom_roush/fontbox/resources/cmap/EUC-H (OK - compressed)
+16834237 assets/com/tom_roush/fontbox/resources/cmap/EUC-V (OK - compressed)
+16835754 assets/com/tom_roush/fontbox/resources/cmap/Ext-RKSJ-H (OK - compressed)
+16842698 assets/com/tom_roush/fontbox/resources/cmap/Ext-RKSJ-V (OK - compressed)
+16844322 assets/com/tom_roush/fontbox/resources/cmap/GB-EUC-H (OK - compressed)
+16846439 assets/com/tom_roush/fontbox/resources/cmap/GB-EUC-V (OK - compressed)
+16847900 assets/com/tom_roush/fontbox/resources/cmap/GBK-EUC-H (OK - compressed)
+16882060 assets/com/tom_roush/fontbox/resources/cmap/GBK-EUC-V (OK - compressed)
+16883511 assets/com/tom_roush/fontbox/resources/cmap/GBK2K-H (OK - compressed)
+16920960 assets/com/tom_roush/fontbox/resources/cmap/GBK2K-V (OK - compressed)
+16922577 assets/com/tom_roush/fontbox/resources/cmap/GBKp-EUC-H (OK - compressed)
+16956685 assets/com/tom_roush/fontbox/resources/cmap/GBKp-EUC-V (OK - compressed)
+16958140 assets/com/tom_roush/fontbox/resources/cmap/GBpc-EUC-H (OK - compressed)
+16960273 assets/com/tom_roush/fontbox/resources/cmap/GBpc-EUC-V (OK - compressed)
+16961729 assets/com/tom_roush/fontbox/resources/cmap/H (OK - compressed)
+16964034 assets/com/tom_roush/fontbox/resources/cmap/HKscs-B5-H (OK - compressed)
+16974704 assets/com/tom_roush/fontbox/resources/cmap/HKscs-B5-V (OK - compressed)
+16976106 assets/com/tom_roush/fontbox/resources/cmap/Identity-H (OK - compressed)
+16979558 assets/com/tom_roush/fontbox/resources/cmap/Identity-V (OK - compressed)
+16980816 assets/com/tom_roush/fontbox/resources/cmap/KSC-EUC-H (OK - compressed)
+16986037 assets/com/tom_roush/fontbox/resources/cmap/KSC-EUC-V (OK - compressed)
+16987475 assets/com/tom_roush/fontbox/resources/cmap/KSCms-UHC-H (OK - compressed)
+16994468 assets/com/tom_roush/fontbox/resources/cmap/KSCms-UHC-HW-H (OK - compressed)
+17001459 assets/com/tom_roush/fontbox/resources/cmap/KSCms-UHC-HW-V (OK - compressed)
+17002895 assets/com/tom_roush/fontbox/resources/cmap/KSCms-UHC-V (OK - compressed)
+17004338 assets/com/tom_roush/fontbox/resources/cmap/KSCpc-EUC-H (OK - compressed)
+17009935 assets/com/tom_roush/fontbox/resources/cmap/KSCpc-EUC-V (OK - compressed)
+17011378 assets/com/tom_roush/fontbox/resources/cmap/UniCNS-UCS2-H (OK - compressed)
+17138651 assets/com/tom_roush/fontbox/resources/cmap/UniCNS-UCS2-V (OK - compressed)
+17140060 assets/com/tom_roush/fontbox/resources/cmap/UniCNS-UTF16-H (OK - compressed)
+17246892 assets/com/tom_roush/fontbox/resources/cmap/UniCNS-UTF16-V (OK - compressed)
+17248301 assets/com/tom_roush/fontbox/resources/cmap/UniGB-UCS2-H (OK - compressed)
+17357399 assets/com/tom_roush/fontbox/resources/cmap/UniGB-UCS2-V (OK - compressed)
+17358894 assets/com/tom_roush/fontbox/resources/cmap/UniGB-UTF16-H (OK - compressed)
+17446469 assets/com/tom_roush/fontbox/resources/cmap/UniGB-UTF16-V (OK - compressed)
+17447927 assets/com/tom_roush/fontbox/resources/cmap/UniJIS-UCS2-H (OK - compressed)
+17515649 assets/com/tom_roush/fontbox/resources/cmap/UniJIS-UCS2-HW-H (OK - compressed)
+17516991 assets/com/tom_roush/fontbox/resources/cmap/UniJIS-UCS2-HW-V (OK - compressed)
+17519860 assets/com/tom_roush/fontbox/resources/cmap/UniJIS-UCS2-V (OK - compressed)
+17522691 assets/com/tom_roush/fontbox/resources/cmap/UniJIS-UTF16-H (OK - compressed)
+17603492 assets/com/tom_roush/fontbox/resources/cmap/UniJIS-UTF16-V (OK - compressed)
+17606134 assets/com/tom_roush/fontbox/resources/cmap/UniKS-UCS2-H (OK - compressed)
+17674291 assets/com/tom_roush/fontbox/resources/cmap/UniKS-UCS2-V (OK - compressed)
+17675751 assets/com/tom_roush/fontbox/resources/cmap/UniKS-UTF16-H (OK - compressed)
+17730703 assets/com/tom_roush/fontbox/resources/cmap/UniKS-UTF16-V (OK - compressed)
+17732136 assets/com/tom_roush/fontbox/resources/cmap/V (OK - compressed)
+17733653 assets/com/tom_roush/fontbox/resources/unicode/Scripts.txt (OK - compressed)
+17781288 assets/com/tom_roush/pdfbox/resources/afm/Courier-Bold.afm (OK - compressed)
+17785990 assets/com/tom_roush/pdfbox/resources/afm/Courier-BoldOblique.afm (OK - compressed)
+17790766 assets/com/tom_roush/pdfbox/resources/afm/Courier-Oblique.afm (OK - compressed)
+17795568 assets/com/tom_roush/pdfbox/resources/afm/Courier.afm (OK - compressed)
+17800227 assets/com/tom_roush/pdfbox/resources/afm/Helvetica-Bold.afm (OK - compressed)
+17815047 assets/com/tom_roush/pdfbox/resources/afm/Helvetica-BoldOblique.afm (OK - compressed)
+17830061 assets/com/tom_roush/pdfbox/resources/afm/Helvetica-Oblique.afm (OK - compressed)
+17845938 assets/com/tom_roush/pdfbox/resources/afm/Helvetica.afm (OK - compressed)
+17861596 assets/com/tom_roush/pdfbox/resources/afm/Symbol.afm (OK - compressed)
+17865628 assets/com/tom_roush/pdfbox/resources/afm/Times-Bold.afm (OK - compressed)
+17879780 assets/com/tom_roush/pdfbox/resources/afm/Times-BoldItalic.afm (OK - compressed)
+17893253 assets/com/tom_roush/pdfbox/resources/afm/Times-Italic.afm (OK - compressed)
+17907806 assets/com/tom_roush/pdfbox/resources/afm/Times-Roman.afm (OK - compressed)
+17921367 assets/com/tom_roush/pdfbox/resources/afm/ZapfDingbats.afm (OK - compressed)
+17924593 assets/com/tom_roush/pdfbox/resources/glyphlist/additional.txt (OK - compressed)
+17926028 assets/com/tom_roush/pdfbox/resources/glyphlist/glyphlist.txt (OK - compressed)
+17954391 assets/com/tom_roush/pdfbox/resources/glyphlist/zapfdingbats.txt (OK - compressed)
+17956426 assets/com/tom_roush/pdfbox/resources/text/BidiMirroring.txt (OK - compressed)
+17964341 assets/com/tom_roush/pdfbox/resources/ttf/LiberationSans-Regular.ttf (OK - compressed)
+18189888 assets/third_party_notices.txt (OK - compressed)
+18196695 AndroidManifest.xml (OK - compressed)
+18198973 res/drawable-anydpi-v21/ic_call_answer.xml (OK - compressed)
+18199712 res/drawable-anydpi-v21/ic_call_answer_low.xml (OK - compressed)
+18200434 res/drawable-anydpi-v21/ic_call_answer_video.xml (OK - compressed)
+18200937 res/drawable-anydpi-v21/ic_call_answer_video_low.xml (OK - compressed)
+18201411 res/drawable-anydpi-v21/ic_call_decline.xml (OK - compressed)
+18202222 res/drawable-anydpi-v21/ic_call_decline_low.xml (OK - compressed)
+18203004 res/drawable-hdpi-v4/ic_call_answer.png (OK)
+18203552 res/drawable-hdpi-v4/ic_call_answer_low.png (OK)
+18204100 res/drawable-hdpi-v4/ic_call_answer_video.png (OK)
+18204436 res/drawable-hdpi-v4/ic_call_answer_video_low.png (OK)
+18204760 res/drawable-hdpi-v4/ic_call_decline.png (OK)
+18205212 res/drawable-hdpi-v4/ic_call_decline_low.png (OK)
+18205672 res/drawable-hdpi-v4/notification_bg_low_normal.9.png (OK)
+18205968 res/drawable-hdpi-v4/notification_bg_low_pressed.9.png (OK)
+18206272 res/drawable-hdpi-v4/notification_bg_normal.9.png (OK)
+18206572 res/drawable-hdpi-v4/notification_bg_normal_pressed.9.png (OK)
+18206888 res/drawable-hdpi-v4/notification_oversize_large_icon_bg.png (OK)
+18207888 res/drawable-hdpi-v4/notify_panel_notification_icon_bg.png (OK)
+18208064 res/drawable-ldpi-v4/ic_call_answer.png (OK)
+18208408 res/drawable-ldpi-v4/ic_call_answer_low.png (OK)
+18208756 res/drawable-ldpi-v4/ic_call_answer_video.png (OK)
+18209036 res/drawable-ldpi-v4/ic_call_answer_video_low.png (OK)
+18209308 res/drawable-ldpi-v4/ic_call_decline.png (OK)
+18209584 res/drawable-ldpi-v4/ic_call_decline_low.png (OK)
+18209856 res/drawable-mdpi-v4/ic_call_answer.png (OK)
+18210248 res/drawable-mdpi-v4/ic_call_answer_low.png (OK)
+18210640 res/drawable-mdpi-v4/ic_call_answer_video.png (OK)
+18210928 res/drawable-mdpi-v4/ic_call_answer_video_low.png (OK)
+18211204 res/drawable-mdpi-v4/ic_call_decline.png (OK)
+18211544 res/drawable-mdpi-v4/ic_call_decline_low.png (OK)
+18211892 res/drawable-mdpi-v4/notification_bg_low_normal.9.png (OK)
+18212192 res/drawable-mdpi-v4/notification_bg_low_pressed.9.png (OK)
+18212496 res/drawable-mdpi-v4/notification_bg_normal.9.png (OK)
+18212800 res/drawable-mdpi-v4/notification_bg_normal_pressed.9.png (OK)
+18213112 res/drawable-mdpi-v4/notify_panel_notification_icon_bg.png (OK)
+18213291 res/drawable-v21/notification_action_background.xml (OK - compressed)
+18213828 res/drawable-xhdpi-v4/ic_call_answer.png (OK)
+18214528 res/drawable-xhdpi-v4/ic_call_answer_low.png (OK)
+18215228 res/drawable-xhdpi-v4/ic_call_answer_video.png (OK)
+18215600 res/drawable-xhdpi-v4/ic_call_answer_video_low.png (OK)
+18215964 res/drawable-xhdpi-v4/ic_call_decline.png (OK)
+18216492 res/drawable-xhdpi-v4/ic_call_decline_low.png (OK)
+18217028 res/drawable-xhdpi-v4/notification_bg_low_normal.9.png (OK)
+18217336 res/drawable-xhdpi-v4/notification_bg_low_pressed.9.png (OK)
+18217668 res/drawable-xhdpi-v4/notification_bg_normal.9.png (OK)
+18217980 res/drawable-xhdpi-v4/notification_bg_normal_pressed.9.png (OK)
+18218316 res/drawable-xhdpi-v4/notify_panel_notification_icon_bg.png (OK)
+18218528 res/drawable-xxhdpi-v4/ic_call_answer.png (OK)
+18219488 res/drawable-xxhdpi-v4/ic_call_answer_low.png (OK)
+18220452 res/drawable-xxhdpi-v4/ic_call_answer_video.png (OK)
+18220920 res/drawable-xxhdpi-v4/ic_call_answer_video_low.png (OK)
+18221376 res/drawable-xxhdpi-v4/ic_call_decline.png (OK)
+18222080 res/drawable-xxhdpi-v4/ic_call_decline_low.png (OK)
+18222780 res/drawable-xxxhdpi-v4/ic_call_answer.png (OK)
+18224028 res/drawable-xxxhdpi-v4/ic_call_answer_low.png (OK)
+18225280 res/drawable-xxxhdpi-v4/ic_call_answer_video.png (OK)
+18225828 res/drawable-xxxhdpi-v4/ic_call_answer_video_low.png (OK)
+18226368 res/drawable-xxxhdpi-v4/ic_call_decline.png (OK)
+18227268 res/drawable-xxxhdpi-v4/ic_call_decline_low.png (OK)
+18228149 res/drawable/ic_launcher.xml (OK - compressed)
+18228654 res/drawable/notification_bg.xml (OK - compressed)
+18228972 res/drawable/notification_bg_low.xml (OK - compressed)
+18229299 res/drawable/notification_icon_background.xml (OK - compressed)
+18229550 res/drawable/notification_tile_bg.xml (OK - compressed)
+18229790 res/layout-v21/notification_action.xml (OK - compressed)
+18230354 res/layout-v21/notification_action_tombstone.xml (OK - compressed)
+18230970 res/layout-v21/notification_template_custom_big.xml (OK - compressed)
+18231837 res/layout-v21/notification_template_icon_group.xml (OK - compressed)
+18232313 res/layout/custom_dialog.xml (OK - compressed)
+18232695 res/layout/ime_base_split_test_activity.xml (OK - compressed)
+18232974 res/layout/ime_secondary_split_test_activity.xml (OK - compressed)
+18233473 res/layout/notification_template_part_chronometer.xml (OK - compressed)
+18233809 res/layout/notification_template_part_time.xml (OK - compressed)
+18234136 res/raw/blitzkrieg_extractor_user.js (OK - compressed)
+18260933 res/xml/file_paths.xml (OK - compressed)
+18261216 res/xml/network_security.xml (OK - compressed)
+18261500 resources.arsc (OK)
+18317399 DebugProbesKt.bin (OK - compressed)
+18318272 META-INF/androidx.annotation_annotation-experimental.version (OK)
+18318356 META-INF/androidx.arch.core_core-runtime.version (OK - compressed)
+18318484 META-INF/androidx.core_core.version (OK)
+18318572 META-INF/androidx.interpolator_interpolator.version (OK)
+18318661 META-INF/androidx.lifecycle_lifecycle-runtime.version (OK - compressed)
+18318812 META-INF/androidx.profileinstaller_profileinstaller.version (OK)
+18318900 META-INF/androidx.startup_startup-runtime.version (OK)
+18318980 META-INF/androidx.tracing_tracing.version (OK)
+18319084 META-INF/androidx.versionedparcelable_versionedparcelable.version (OK)
+18319164 META-INF/kotlinx_coroutines_android.version (OK)
+18319240 META-INF/kotlinx_coroutines_core.version (OK)
+18319322 META-INF/nanohttpd/default-mimetypes.properties (OK - compressed)
+18319705 META-INF/nanohttpd/mimetypes.properties (OK - compressed)
+18319860 META-INF/services/kotlinx.coroutines.CoroutineExceptionHandler (OK - compressed)
+18320007 META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory (OK - compressed)
+18320130 kotlin/annotation/annotation.kotlin_builtins (OK - compressed)
+18320767 kotlin/collections/collections.kotlin_builtins (OK - compressed)
+18322362 kotlin/coroutines/coroutines.kotlin_builtins (OK - compressed)
+18322589 kotlin/internal/internal.kotlin_builtins (OK - compressed)
+18323042 kotlin/kotlin.kotlin_builtins (OK - compressed)
+18328360 kotlin/ranges/ranges.kotlin_builtins (OK - compressed)
+18329720 kotlin/reflect/reflect.kotlin_builtins (OK - compressed)
+18331087 org/bouncycastle/pqc/crypto/picnic/lowmc.properties (OK - compressed)
+19901608 org/bouncycastle/pqc/crypto/sike/p434.properties (OK - compressed)
+20278395 org/bouncycastle/pqc/crypto/sike/p503.properties (OK - compressed)
+20715880 org/bouncycastle/pqc/crypto/sike/p610.properties (OK - compressed)
+21361720 org/bouncycastle/pqc/crypto/sike/p751.properties (OK - compressed)
+22469556 org/bouncycastle/x509/CertPathReviewerMessages.properties (OK - compressed)
+22475684 org/bouncycastle/x509/CertPathReviewerMessages_de.properties (OK - compressed)
+Verification succesful
+ZIPALIGN_CHECK=PASS
+
+== Package identity ==
+package: name='dev.pdfblitzkrieg' versionCode='9' versionName='0.3.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+minSdkVersion:'26'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='dev.pdfblitzkrieg.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-label:'PDF Blitzkrieg'
+application-label-af:'PDF Blitzkrieg'
+application-label-am:'PDF Blitzkrieg'
+application-label-ar:'PDF Blitzkrieg'
+application-label-as:'PDF Blitzkrieg'
+application-label-az:'PDF Blitzkrieg'
+application-label-be:'PDF Blitzkrieg'
+application-label-bg:'PDF Blitzkrieg'
+application-label-bn:'PDF Blitzkrieg'
+application-label-bs:'PDF Blitzkrieg'
+application-label-ca:'PDF Blitzkrieg'
+application-label-cs:'PDF Blitzkrieg'
+application-label-da:'PDF Blitzkrieg'
+application-label-de:'PDF Blitzkrieg'
+application-label-el:'PDF Blitzkrieg'
+application-label-en-AU:'PDF Blitzkrieg'
+application-label-en-CA:'PDF Blitzkrieg'
+application-label-en-GB:'PDF Blitzkrieg'
+application-label-en-IN:'PDF Blitzkrieg'
+application-label-en-XC:'PDF Blitzkrieg'
+application-label-es:'PDF Blitzkrieg'
+application-label-es-US:'PDF Blitzkrieg'
+application-label-et:'PDF Blitzkrieg'
+application-label-eu:'PDF Blitzkrieg'
+application-label-fa:'PDF Blitzkrieg'
+application-label-fi:'PDF Blitzkrieg'
+application-label-fr:'PDF Blitzkrieg'
+application-label-fr-CA:'PDF Blitzkrieg'
+application-label-gl:'PDF Blitzkrieg'
+application-label-gu:'PDF Blitzkrieg'
+application-label-hi:'PDF Blitzkrieg'
+application-label-hr:'PDF Blitzkrieg'
+application-label-hu:'PDF Blitzkrieg'
+application-label-hy:'PDF Blitzkrieg'
+application-label-in:'PDF Blitzkrieg'
+application-label-is:'PDF Blitzkrieg'
+application-label-it:'PDF Blitzkrieg'
+application-label-iw:'PDF Blitzkrieg'
+application-label-ja:'PDF Blitzkrieg'
+application-label-ka:'PDF Blitzkrieg'
+application-label-kk:'PDF Blitzkrieg'
+application-label-km:'PDF Blitzkrieg'
+application-label-kn:'PDF Blitzkrieg'
+application-label-ko:'PDF Blitzkrieg'
+application-label-ky:'PDF Blitzkrieg'
+application-label-lo:'PDF Blitzkrieg'
+application-label-lt:'PDF Blitzkrieg'
+application-label-lv:'PDF Blitzkrieg'
+application-label-mk:'PDF Blitzkrieg'
+application-label-ml:'PDF Blitzkrieg'
+application-label-mn:'PDF Blitzkrieg'
+application-label-mr:'PDF Blitzkrieg'
+application-label-ms:'PDF Blitzkrieg'
+application-label-my:'PDF Blitzkrieg'
+application-label-nb:'PDF Blitzkrieg'
+application-label-ne:'PDF Blitzkrieg'
+application-label-nl:'PDF Blitzkrieg'
+application-label-or:'PDF Blitzkrieg'
+application-label-pa:'PDF Blitzkrieg'
+application-label-pl:'PDF Blitzkrieg'
+application-label-pt:'PDF Blitzkrieg'
+application-label-pt-BR:'PDF Blitzkrieg'
+application-label-pt-PT:'PDF Blitzkrieg'
+application-label-ro:'PDF Blitzkrieg'
+application-label-ru:'PDF Blitzkrieg'
+application-label-si:'PDF Blitzkrieg'
+application-label-sk:'PDF Blitzkrieg'
+application-label-sl:'PDF Blitzkrieg'
+application-label-sq:'PDF Blitzkrieg'
+application-label-sr:'PDF Blitzkrieg'
+application-label-sr-Latn:'PDF Blitzkrieg'
+application-label-sv:'PDF Blitzkrieg'
+application-label-sw:'PDF Blitzkrieg'
+application-label-ta:'PDF Blitzkrieg'
+application-label-te:'PDF Blitzkrieg'
+application-label-th:'PDF Blitzkrieg'
+application-label-tl:'PDF Blitzkrieg'
+application-label-tr:'PDF Blitzkrieg'
+application-label-uk:'PDF Blitzkrieg'
+application-label-ur:'PDF Blitzkrieg'
+application-label-uz:'PDF Blitzkrieg'
+application-label-vi:'PDF Blitzkrieg'
+application-label-zh-CN:'PDF Blitzkrieg'
+application-label-zh-HK:'PDF Blitzkrieg'
+application-label-zh-TW:'PDF Blitzkrieg'
+application-label-zu:'PDF Blitzkrieg'
+application-icon-120:'res/drawable/ic_launcher.xml'
+application-icon-160:'res/drawable/ic_launcher.xml'
+application-icon-240:'res/drawable/ic_launcher.xml'
+application-icon-320:'res/drawable/ic_launcher.xml'
+application-icon-480:'res/drawable/ic_launcher.xml'
+application-icon-640:'res/drawable/ic_launcher.xml'
+application-icon-65534:'res/drawable/ic_launcher.xml'
+application: label='PDF Blitzkrieg' icon='res/drawable/ic_launcher.xml'
+application-debuggable
+launchable-activity: name='dev.pdfblitzkrieg.MainActivity'  label='' icon=''
+feature-group: label=''
+  uses-feature: name='android.hardware.faketouch'
+  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'
+main
+other-receivers
+other-services
+supports-screens: 'small' 'normal' 'large' 'xlarge'
+supports-any-density: 'true'
+locales: '--_--' 'af' 'am' 'ar' 'as' 'az' 'be' 'bg' 'bn' 'bs' 'ca' 'cs' 'da' 'de' 'el' 'en-AU' 'en-CA' 'en-GB' 'en-IN' 'en-XC' 'es' 'es-US' 'et' 'eu' 'fa' 'fi' 'fr' 'fr-CA' 'gl' 'gu' 'hi' 'hr' 'hu' 'hy' 'in' 'is' 'it' 'iw' 'ja' 'ka' 'kk' 'km' 'kn' 'ko' 'ky' 'lo' 'lt' 'lv' 'mk' 'ml' 'mn' 'mr' 'ms' 'my' 'nb' 'ne' 'nl' 'or' 'pa' 'pl' 'pt' 'pt-BR' 'pt-PT' 'ro' 'ru' 'si' 'sk' 'sl' 'sq' 'sr' 'sr-Latn' 'sv' 'sw' 'ta' 'te' 'th' 'tl' 'tr' 'uk' 'ur' 'uz' 'vi' 'zh-CN' 'zh-HK' 'zh-TW' 'zu'
+densities: '120' '160' '240' '320' '480' '640' '65534'
+package: name='dev.pdfblitzkrieg' versionCode='9' versionName='0.3.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+minSdkVersion:'26'
+targetSdkVersion:'35'
+application-label:'PDF Blitzkrieg'
+PACKAGE_IDENTITY_CHECK=PASS
+
+== Userscript byte identity ==
+APK_ZIP_CRC_CHECK=PASS
+BUNDLED_OFL_FONT_AND_LICENSE_MATCH=YES
+5f97420adb895831e53b0a135cc4f8001be9a1330343f37a517988bc133ac21b  /mnt/agents/output/Blitzkrieg-Extractor.user.js
+5f97420adb895831e53b0a135cc4f8001be9a1330343f37a517988bc133ac21b  /mnt/agents/output/app/userscript/dist/Blitzkrieg-Extractor.user.js
+5f97420adb895831e53b0a135cc4f8001be9a1330343f37a517988bc133ac21b  /mnt/agents/output/app/app/src/main/res/raw/blitzkrieg_extractor_user.js
+DELIVERY_EQUALS_DIST=YES
+DELIVERY_EQUALS_RAW=YES
+EMBEDDED_USERSCRIPT_MATCH=YES
+
+== Static security boundaries ==
+PRODUCTION_PRINT_API_SCAN=PASS
+LOOPBACK_BINDING_SCAN=PASS
+CONSTANT_TIME_TOKEN_SCAN=PASS
+
+== v0.3.0 userscript build and local Chromium structured evidence ==
+USERSCRIPT_REBUILD_FRESHNESS=PASS LOG_MTIME=1798136375.000000 INPUT_MTIME=1797201986.000000
+USERSCRIPT_TESTS=85/85_PASS
+LOCAL_CHROMIUM_STRUCTURED_ELEMENTS=PASS_INDEPENDENT_ORDERED_AND_PAGE_CLIPPED
+NO_DEFAULT_WHOLE_PAGE_SCREENSHOT=PASS
+HIDDEN_TEXT_EXCLUSION_AND_DOM_ORDER=PASS
+LOCAL_CHROMIUM_WORKFLOW=PASS_STRUCTURED_ARTICLE_EXPLICIT_VISUAL_V1_AND_WARNED_ARTICLE_FALLBACK
+MOCK_BRIDGE_ONLY=YES
+
+== v0.3.0 structured and cleanup implementation; test APKs compiled only ==
+STRUCTURED_AND_CLEANUP_SOURCE_PLUS_TEST_APK_COMPILE_CHECK=PASS
+V030_STRUCTURED_AND_CLEANUP_DEVICE_EXECUTION=NOT_RUN
+
+== Historical v0.1.5 Android visual-text acceptance (not v0.3.0 device evidence) ==
+HISTORICAL_V015_ANDROID_10_API29_TWO_INSTRUMENTATION_TESTS=PASS
+HISTORICAL_V015_DEVICE_AND_HOST_VISUAL_PIXEL_COMPARISON=IDENTICAL
+HISTORICAL_V015_STRICT_CJK_AND_ENGLISH_EXTRACTION=PASS
+HISTORICAL_V015_DIRECT_GEOMETRY_BYPASS_REJECTION=PASS
+REAL_PDF_READER_MOUSE_OR_TOUCH_SELECTION=NOT_RUN
+
+== Explicit execution boundaries ==
+HISTORICAL_FONT_EVIDENCE=HASH_VERIFIED_BUT_NOT_CURRENT_VERSION_DEVICE_REGRESSION
+CURRENT_V030_STRUCTURED_PDF_AND_ALL_DEVICE_INSTRUMENTATION=NOT_RUN_ENVIRONMENT_UNAVAILABLE
+ROBOLECTRIC_SHADOW_CANVAS=OPERATION_HISTORY_ONLY_NOT_REAL_PIXEL_RASTERIZATION
+REAL_SOHU_VALIDATION=NOT_RUN_LIMIT_PAGE
+REAL_BILIBILI_VALIDATION=NOT_RUN
+REAL_TAMPERMONKEY_AND_ANDROID_BROWSER_VALIDATION=NOT_RUN
+REAL_EDGE_HOST_VALIDATION=NOT_RUN
+XBROWSER_DEVICE_VALIDATION=NOT_RUN
+REAL_PDF_READER_URI_CLICK_AND_GOTO_NAVIGATION=NOT_RUN
+DEVICE_PERFORMANCE_COMPARISON_WITH_SYSTEM_PRINT=NOT_RUN
+URI_EMBEDDED_CREDENTIALS=KNOWN_LOW_PRIORITY_NOT_FIXED
+DESCRIPTION_CONTROL_CHARS=KNOWN_LOW_PRIORITY_NOT_FIXED
+RESULT=PASS_FOR_ARTIFACT_JVM_AND_LOCAL_CHROMIUM_CHECKS_ONLY
+UTC end: 2026-12-24T19:49:53Z
+EXIT_CODE=0

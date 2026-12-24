@@ -1,0 +1,53 @@
+UTC start: 2026-12-24T18:19:54Z
+COMMAND: bash verifier/v2/repair_platform35.sh 221-v030-platform35-resumable-repair
+NOTE: run 185 reached tool timeout after cp reported EAGAIN; its zero exit record is not accepted as success.
+METHOD: bounded 16-worker content copies into staging, exact parallel path/type/size/symlink/SHA-256 comparison, then rename with rollback; no ownership/permission/timestamp preservation.
+REFERENCE_ENTRIES=14000 REFERENCE_KIND_COUNTS={'file': 11163, 'directory': 2837, 'symlink': 0, 'other': 0}
+REFERENCE_SHAPE_AND_PINNED_HASHES=PASS
+COPY_ATTEMPT=1
+COMMAND: timeout -k 10 1800 python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py copy /tmp/android-sdk-reference/platforms/android-35 /mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only
+MODE=copy SOURCE=/tmp/android-sdk-reference/platforms/android-35 TARGET=/mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only
+COPY_REMOVED_EXTRA_ENTRIES=15
+COPY_DIRECTORIES=2837 COPY_MISSING_DIRECTORIES=0 COPY_SYMLINKS=0
+COPY_SOURCE_FILES=11163 COPY_MISSING_OR_SIZE_MISMATCH=5578
+COPY_PROGRESS=500/5578
+COPY_PROGRESS=1000/5578
+COPY_PROGRESS=1500/5578
+COPY_PROGRESS=2000/5578
+COPY_PROGRESS=2500/5578
+COPY_PROGRESS=3000/5578
+COPY_PROGRESS=3500/5578
+COPY_PROGRESS=4000/5578
+COPY_PROGRESS=4500/5578
+COPY_PROGRESS=5000/5578
+COPY_PROGRESS=5500/5578
+COPY_PROGRESS=5578/5578
+VERIFY_PROGRESS=1000/11163
+VERIFY_PROGRESS=2000/11163
+VERIFY_PROGRESS=3000/11163
+VERIFY_PROGRESS=4000/11163
+VERIFY_PROGRESS=5000/11163
+VERIFY_PROGRESS=6000/11163
+VERIFY_PROGRESS=7000/11163
+VERIFY_PROGRESS=8000/11163
+VERIFY_PROGRESS=9000/11163
+VERIFY_PROGRESS=10000/11163
+VERIFY_PROGRESS=11000/11163
+VERIFY_PROGRESS=11163/11163
+CONTENT_VERIFY_ROUND=1 CONTENT_MISMATCH=0
+COPY_CONTENT_VERIFIED_FILES=11163 COPY_WORKERS=16
+COPY_STRUCTURE=PASS
+COPY_CONTENT=PASS
+TRANSIENT_IO_RETRIES=0
+COPY_EXIT=0
+COMPARE_ATTEMPT=1
+COMMAND: timeout -k 10 1800 python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py compare /tmp/android-sdk-reference/platforms/android-35 /mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only > /mnt/agents/output/app/verifier/runs/221-v030-platform35-resumable-repair.diff
+COMPARE_EXIT=0 DIFF_LINES=20
+STAGING_COMPARISON=PASS
+REPLACEMENT=PASS
+POST_REPLACEMENT_REQUIRED_FILES=PASS
+TARGET=/mnt/agents/.tools/android-sdk/platforms/android-35
+BACKUP=/mnt/agents/.tools/android-sdk/platforms/.android-35.v030-incomplete-backup
+REPAIR_COMPLETE=PASS
+UTC end: 2026-12-24T18:42:13Z
+EXIT_CODE=0
