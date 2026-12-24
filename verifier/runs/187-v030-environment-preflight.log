@@ -1,0 +1,73 @@
+UTC start: 2026-12-24T18:42:24Z
+COMMAND: env REFERENCE_SDK=/tmp/android-sdk-reference python3 verifier/v2/preflight.py
+PROJECT_ROOT=/mnt/agents/output/app
+SOURCE_SDK=/tmp/android-sdk-reference
+PERSISTENT_SDK=/mnt/agents/.tools/android-sdk
+JDK=/mnt/agents/.tools/jdk-17
+ACTIVE_GRADLE_PROCESSES=0
+JDK_TOOL java: exists=True executable=True
+JDK_TOOL javac: exists=True executable=True
+JDK_TOOL jlink: exists=True executable=True
+JDK_TOOL jmod: exists=True executable=True
+$ /mnt/agents/.tools/jdk-17/bin/java -version
+exit=0
+openjdk version "17.0.21.1" 2026-11-17
+OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+$ /mnt/agents/.tools/jdk-17/bin/javac -version
+exit=0
+javac 17.0.21.1
+$ /mnt/agents/.tools/jdk-17/bin/jlink --version
+exit=0
+17.0.21.1
+$ /mnt/agents/.tools/jdk-17/bin/jmod --version
+exit=0
+17.0.21.1
+PLATFORM35_SOURCE_ENTRIES=14000
+PLATFORM35_TARGET_ENTRIES=14000
+PLATFORM35_EXPECTED_ENTRIES=14000
+PLATFORM35_EXPECTED_FILES=11163
+PLATFORM35_EXPECTED_DIRECTORIES=2837
+PLATFORM35_EXPECTED_SYMLINKS=0
+PLATFORM35_SOURCE_KIND_COUNTS={'file': 11163, 'directory': 2837, 'symlink': 0, 'other': 0}
+PLATFORM35_TARGET_KIND_COUNTS={'file': 11163, 'directory': 2837, 'symlink': 0, 'other': 0}
+PLATFORM35_ONLY_SOURCE=0
+PLATFORM35_ONLY_TARGET=0
+PLATFORM35_METADATA_MISMATCH=0
+PLATFORM35_HASH_PROGRESS=1000/11163
+PLATFORM35_HASH_PROGRESS=2000/11163
+PLATFORM35_HASH_PROGRESS=3000/11163
+PLATFORM35_HASH_PROGRESS=4000/11163
+PLATFORM35_HASH_PROGRESS=5000/11163
+PLATFORM35_HASH_PROGRESS=6000/11163
+PLATFORM35_HASH_PROGRESS=7000/11163
+PLATFORM35_HASH_PROGRESS=8000/11163
+PLATFORM35_HASH_PROGRESS=9000/11163
+PLATFORM35_HASH_PROGRESS=10000/11163
+PLATFORM35_HASH_PROGRESS=11000/11163
+PLATFORM35_FILES_HASHED=11163
+PLATFORM35_CONTENT_MISMATCH=0
+PINNED_HASH SOURCE android.jar: 4566663c3876e022b4fa4ced8c8697c4ab1688267f090114fd92d027b32e619b
+PINNED_HASH TARGET android.jar: 4566663c3876e022b4fa4ced8c8697c4ab1688267f090114fd92d027b32e619b
+PINNED_HASH SOURCE core-for-system-modules.jar: 4279b723c69c851cea46a36d75ffd294649ec041176c0b786bafe62d1d1af1a6
+PINNED_HASH TARGET core-for-system-modules.jar: 4279b723c69c851cea46a36d75ffd294649ec041176c0b786bafe62d1d1af1a6
+PINNED_HASH SOURCE source.properties: 2c3764446f335ad2cc44383a0360fe247620b7c774ec100d5087771ac8ed3b28
+PINNED_HASH TARGET source.properties: 2c3764446f335ad2cc44383a0360fe247620b7c774ec100d5087771ac8ed3b28
+PINNED_HASH SOURCE package.xml: a690446f0cd89781d6d8a6c8021ba090e4226f0756ae7c59573b05c4f0520cc7
+PINNED_HASH TARGET package.xml: a690446f0cd89781d6d8a6c8021ba090e4226f0756ae7c59573b05c4f0520cc7
+PINNED_CRITICAL_SDK_HASHES=PASS
+SDK_REQUIRED platforms/android-35/android.jar: file=True size=27092450
+SDK_REQUIRED platforms/android-35/core-for-system-modules.jar: file=True size=1450603
+BUILD_TOOLS_34_DIRS=['34.0.0']
+BUILD_TOOL /mnt/agents/.tools/android-sdk/build-tools/34.0.0/apksigner: file=True executable=True
+BUILD_TOOL /mnt/agents/.tools/android-sdk/build-tools/34.0.0/zipalign: file=True executable=True
+BUILD_TOOLS_35_DIRS=['35.0.0']
+BUILD_TOOL /mnt/agents/.tools/android-sdk/build-tools/35.0.0/apksigner: file=True executable=True
+BUILD_TOOL /mnt/agents/.tools/android-sdk/build-tools/35.0.0/zipalign: file=True executable=True
+LOCAL_PROPERTIES=sdk.dir=/mnt/agents/.tools/android-sdk
+LOCAL_PROPERTIES_EXPECTED=sdk.dir=/mnt/agents/.tools/android-sdk
+TRANSIENT_IO_RETRIES=0
+ERROR_COUNT=0
+RESULT=PASS
+UTC end: 2026-12-24T18:48:25Z
+EXIT_CODE=0

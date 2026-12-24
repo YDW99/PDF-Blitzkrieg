@@ -1,0 +1,477 @@
+UTC start: 2026-12-24T18:19:09Z
+SOURCE_FINGERPRINT_BEFORE=c8b267707441856783066474cfca985ef7842a7beebf711d8d64cf55c988e69b
+COMMAND: npm ci && npm run typecheck && npm test && npm run build
+npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+
+added 67 packages, and audited 68 packages in 3s
+
+12 packages are looking for funding
+  run `npm fund` for details
+
+3 high severity vulnerabilities
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   esbuild@0.25.12 (postinstall: node install.js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+
+> blitzkrieg-extractor@0.3.0 typecheck
+> tsc --noEmit
+
+
+> blitzkrieg-extractor@0.3.0 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: fetch fallback discovers the bridge without any GM API
+ok 1 - fetch fallback discovers the bridge without any GM API
+  ---
+  duration_ms: 18.482509
+  ...
+# Subtest: fallback storage is memory-only rather than page localStorage
+ok 2 - fallback storage is memory-only rather than page localStorage
+  ---
+  duration_ms: 0.16482
+  ...
+# Subtest: legacy GM lexical binding works without a globalThis property
+ok 3 - legacy GM lexical binding works without a globalThis property
+  ---
+  duration_ms: 5.854189
+  ...
+# Subtest: fetch fallback returns binary image bodies and response headers
+ok 4 - fetch fallback returns binary image bodies and response headers
+  ---
+  duration_ms: 1.41781
+  ...
+# Subtest: legacy GM API accepts a healthy cached port
+ok 5 - legacy GM API accepts a healthy cached port
+  ---
+  duration_ms: 0.37434
+  ...
+# Subtest: a legacy v1-only App is not mistaken for the structured bridge
+ok 6 - a legacy v1-only App is not mistaken for the structured bridge
+  ---
+  duration_ms: 0.61151
+  ...
+# Subtest: modern GM API probes all candidates together and persists the lowest healthy port
+ok 7 - modern GM API probes all candidates together and persists the lowest healthy port
+  ---
+  duration_ms: 0.70393
+  ...
+# Subtest: all unavailable ports return null after exactly eleven probes
+ok 8 - all unavailable ports return null after exactly eleven probes
+  ---
+  duration_ms: 0.66529
+  ...
+# Subtest: a request host that ignores timeout is aborted by the local watchdog
+ok 9 - a request host that ignores timeout is aborted by the local watchdog
+  ---
+  duration_ms: 15.576399
+  ...
+# Subtest: fixture 1: article, heading and bold run
+ok 10 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 111.053353
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 11 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 104.363094
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 12 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 61.443016
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 13 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 52.672687
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 14 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 57.272797
+  ...
+# Subtest: a successfully decoded currentSrc wins over a stale lazy URL
+ok 15 - a successfully decoded currentSrc wins over a stale lazy URL
+  ---
+  duration_ms: 4.612089
+  ...
+# Subtest: a data-URL placeholder does not hide a real lazy cover
+ok 16 - a data-URL placeholder does not hide a real lazy cover
+  ---
+  duration_ms: 3.54145
+  ...
+# Subtest: image resources retry one transient failure and return binary data
+ok 17 - image resources retry one transient failure and return binary data
+  ---
+  duration_ms: 251.637345
+  ...
+# Subtest: permanent client errors and unsupported contract formats are not retried
+ok 18 - permanent client errors and unsupported contract formats are not retried
+  ---
+  duration_ms: 0.61763
+  ...
+# Subtest: AVIF is available only to the browser visual pipeline and remains size-limited
+ok 19 - AVIF is available only to the browser visual pipeline and remains size-limited
+  ---
+  duration_ms: 0.44691
+  ...
+# Subtest: default A4 portrait content ratio is exactly 746/499
+ok 20 - default A4 portrait content ratio is exactly 746/499
+  ---
+  duration_ms: 0.96343
+  ...
+# Subtest: A4 portrait geometry with default margins
+ok 21 - A4 portrait geometry with default margins
+  ---
+  duration_ms: 0.14878
+  ...
+# Subtest: Letter landscape geometry
+ok 22 - Letter landscape geometry
+  ---
+  duration_ms: 0.10637
+  ...
+# Subtest: zero margins yield larger content area
+ok 23 - zero margins yield larger content area
+  ---
+  duration_ms: 0.09661
+  ...
+# Subtest: custom margins are preserved and validated
+ok 24 - custom margins are preserved and validated
+  ---
+  duration_ms: 0.15638
+  ...
+# Subtest: margin bottom less than 28 still uses 28 for contentBottom
+ok 25 - margin bottom less than 28 still uses 28 for contentBottom
+  ---
+  duration_ms: 0.09451
+  ...
+# Subtest: extreme but valid margins still produce adequate content area
+ok 26 - extreme but valid margins still produce adequate content area
+  ---
+  duration_ms: 0.88274
+  ...
+# Subtest: invalid paper throws
+ok 27 - invalid paper throws
+  ---
+  duration_ms: 0.32783
+  ...
+# Subtest: invalid orientation throws
+ok 28 - invalid orientation throws
+  ---
+  duration_ms: 0.18256
+  ...
+# Subtest: invalid margins throw
+ok 29 - invalid margins throw
+  ---
+  duration_ms: 0.19224
+  ...
+# Subtest: missing fields use defaults
+ok 30 - missing fields use defaults
+  ---
+  duration_ms: 0.80906
+  ...
+# Subtest: page range normalizes all and empty to all
+ok 31 - page range normalizes all and empty to all
+  ---
+  duration_ms: 0.22936
+  ...
+# Subtest: page range parses single pages
+ok 32 - page range parses single pages
+  ---
+  duration_ms: 0.28315
+  ...
+# Subtest: page range parses and normalizes ranges
+ok 33 - page range parses and normalizes ranges
+  ---
+  duration_ms: 0.17408
+  ...
+# Subtest: page range merges overlapping intervals
+ok 34 - page range merges overlapping intervals
+  ---
+  duration_ms: 0.09918
+  ...
+# Subtest: page range rejects invalid input
+ok 35 - page range rejects invalid input
+  ---
+  duration_ms: 0.23429
+  ...
+# Subtest: page range rejects empty segments
+ok 36 - page range rejects empty segments
+  ---
+  duration_ms: 0.1212
+  ...
+# Subtest: page range rejects excessive parts
+ok 37 - page range rejects excessive parts
+  ---
+  duration_ms: 0.22448
+  ...
+# Subtest: page range rejects huge page numbers
+ok 38 - page range rejects huge page numbers
+  ---
+  duration_ms: 0.1271
+  ...
+# Subtest: parsePageRange returns merged intervals
+ok 39 - parsePageRange returns merged intervals
+  ---
+  duration_ms: 0.26989
+  ...
+# Subtest: parsePageRange returns empty for invalid input
+ok 40 - parsePageRange returns empty for invalid input
+  ---
+  duration_ms: 0.0853
+  ...
+# Subtest: parsePageRange returns empty for empty segments
+ok 41 - parsePageRange returns empty for empty segments
+  ---
+  duration_ms: 0.05722
+  ...
+# Subtest: printOptionsFromStorage reads saved values exactly
+ok 42 - printOptionsFromStorage reads saved values exactly
+  ---
+  duration_ms: 0.17786
+  ...
+# Subtest: printOptionsFromStorage parses comma margins
+ok 43 - printOptionsFromStorage parses comma margins
+  ---
+  duration_ms: 0.10392
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted paper
+ok 44 - printOptionsFromStorage falls back to defaults on corrupted paper
+  ---
+  duration_ms: 0.07219
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted orientation
+ok 45 - printOptionsFromStorage falls back to defaults on corrupted orientation
+  ---
+  duration_ms: 0.05925
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted margins
+ok 46 - printOptionsFromStorage falls back to defaults on corrupted margins
+  ---
+  duration_ms: 0.06273
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted page range
+ok 47 - printOptionsFromStorage falls back to defaults on corrupted page range
+  ---
+  duration_ms: 0.06621
+  ...
+# Subtest: printOptionsFromStorage falls back when margin string has empty segment
+ok 48 - printOptionsFromStorage falls back when margin string has empty segment
+  ---
+  duration_ms: 0.12272
+  ...
+# Subtest: confirmPrintOptions produces concise summary
+ok 49 - confirmPrintOptions produces concise summary
+  ---
+  duration_ms: 0.09312
+  ...
+# Subtest: planVisualSlices uses custom ratio when provided
+ok 50 - planVisualSlices uses custom ratio when provided
+  ---
+  duration_ms: 0.18356
+  ...
+# Subtest: planVisualSlices ratio defaults preserve old behavior
+ok 51 - planVisualSlices ratio defaults preserve old behavior
+  ---
+  duration_ms: 0.06406
+  ...
+# Subtest: Letter landscape ratio changes slice heights
+ok 52 - Letter landscape ratio changes slice heights
+  ---
+  duration_ms: 0.18535
+  ...
+# Subtest: bounded page preparation activates lazy content and restores scroll
+ok 53 - bounded page preparation activates lazy content and restores scroll
+  ---
+  duration_ms: 46.904257
+  ...
+# Subtest: extractor reads common lazy URLs and excludes hidden placeholders
+ok 54 - extractor reads common lazy URLs and excludes hidden placeholders
+  ---
+  duration_ms: 37.988337
+  ...
+# Subtest: preparation remains bounded when a page grows forever
+ok 55 - preparation remains bounded when a page grows forever
+  ---
+  duration_ms: 18.661319
+  ...
+# Subtest: page preparation honors cancellation and still restores scroll
+ok 56 - page preparation honors cancellation and still restores scroll
+  ---
+  duration_ms: 6.29405
+  ...
+# Subtest: a completed broken image can still be promoted from data-src
+ok 57 - a completed broken image can still be promoted from data-src
+  ---
+  duration_ms: 4.012959
+  ...
+# Subtest: CSS colors retain alpha in Android color order
+ok 58 - CSS colors retain alpha in Android color order
+  ---
+  duration_ms: 1.08489
+  ...
+# Subtest: structured pagination keeps DOM order and assigns each text line once
+ok 59 - structured pagination keeps DOM order and assigns each text line once
+  ---
+  duration_ms: 0.43642
+  ...
+# Subtest: structured capture emits independent text, image and decoration rather than a page image
+ok 60 - structured capture emits independent text, image and decoration rather than a page image
+  ---
+  duration_ms: 70.620236
+  ...
+# Subtest: structured capture propagates cancellation before DOM traversal
+ok 61 - structured capture propagates cancellation before DOM traversal
+  ---
+  duration_ms: 5.086669
+  ...
+# Subtest: collectStructuredLinks resolves relative URLs via document.baseURI
+ok 62 - collectStructuredLinks resolves relative URLs via document.baseURI
+  ---
+  duration_ms: 10.261269
+  ...
+# Subtest: collectStructuredLinks converts same-document \#fragment to goto destination
+ok 63 - collectStructuredLinks converts same-document \#fragment to goto destination
+  ---
+  duration_ms: 7.603
+  ...
+# Subtest: collectStructuredLinks uses per-line client rects for multi-line anchors
+ok 64 - collectStructuredLinks uses per-line client rects for multi-line anchors
+  ---
+  duration_ms: 11.4137
+  ...
+# Subtest: collectStructuredLinks rejects dangerous URL schemes
+ok 65 - collectStructuredLinks rejects dangerous URL schemes
+  ---
+  duration_ms: 9.691479
+  ...
+# Subtest: collectStructuredLinks rejects control characters in href
+ok 66 - collectStructuredLinks rejects control characters in href
+  ---
+  duration_ms: 6.1588
+  ...
+# Subtest: collectStructuredLinks rejects hidden and zero-area anchors
+ok 67 - collectStructuredLinks rejects hidden and zero-area anchors
+  ---
+  duration_ms: 6.565489
+  ...
+# Subtest: layoutStructuredLinks clips cross-page fragments per slice without giant bounding boxes
+ok 68 - layoutStructuredLinks clips cross-page fragments per slice without giant bounding boxes
+  ---
+  duration_ms: 0.186149
+  ...
+# Subtest: layoutStructuredLinks maps destinations to correct slices
+ok 69 - layoutStructuredLinks maps destinations to correct slices
+  ---
+  duration_ms: 0.10912
+  ...
+# Subtest: collectStructuredLinks deduplicates destinations for duplicate targets
+ok 70 - collectStructuredLinks deduplicates destinations for duplicate targets
+  ---
+  duration_ms: 8.73544
+  ...
+# Subtest: collectStructuredLinks skips missing internal targets
+ok 71 - collectStructuredLinks skips missing internal targets
+  ---
+  duration_ms: 6.8139
+  ...
+# Subtest: collectStructuredLinks reports truncated when link budget exceeded
+ok 72 - collectStructuredLinks reports truncated when link budget exceeded
+  ---
+  duration_ms: 2172.779571
+  ...
+# Subtest: collectStructuredLinks reports truncated when fragment budget exceeded
+ok 73 - collectStructuredLinks reports truncated when fragment budget exceeded
+  ---
+  duration_ms: 107.402274
+  ...
+# Subtest: collectStructuredLinks reports truncated when destination budget exceeded
+ok 74 - collectStructuredLinks reports truncated when destination budget exceeded
+  ---
+  duration_ms: 1785.253823
+  ...
+# Subtest: structured capture preserves links as block metadata, not draw operations
+ok 75 - structured capture preserves links as block metadata, not draw operations
+  ---
+  duration_ms: 9.11898
+  ...
+# Subtest: visual slices prefer element bottoms and remain continuous
+ok 76 - visual slices prefer element bottoms and remain continuous
+  ---
+  duration_ms: 1.270831
+  ...
+# Subtest: visual slices use the A4 content ratio without boundaries
+ok 77 - visual slices use the A4 content ratio without boundaries
+  ---
+  duration_ms: 0.129289
+  ...
+# Subtest: visual slices do not emit a tiny trailing page
+ok 78 - visual slices do not emit a tiny trailing page
+  ---
+  duration_ms: 0.0915
+  ...
+# Subtest: visual slices enforce the page cap and report truncation
+ok 79 - visual slices enforce the page cap and report truncation
+  ---
+  duration_ms: 0.07914
+  ...
+# Subtest: visual slice planning rejects empty dimensions and normalizes an invalid cap
+ok 80 - visual slice planning rejects empty dimensions and normalizes an invalid cap
+  ---
+  duration_ms: 0.324649
+  ...
+# Subtest: visual text lines are assigned once and clipped into their owning slice
+ok 81 - visual text lines are assigned once and clipped into their owning slice
+  ---
+  duration_ms: 0.38486
+  ...
+# Subtest: visual text layout enforces per-slice and per-run budgets with a warning signal
+ok 82 - visual text layout enforces per-slice and per-run budgets with a warning signal
+  ---
+  duration_ms: 3.79914
+  ...
+# Subtest: visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+ok 83 - visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+  ---
+  duration_ms: 0.184
+  ...
+# Subtest: visual capture propagates cancellation before cloning or rasterization
+ok 84 - visual capture propagates cancellation before cloning or rasterization
+  ---
+  duration_ms: 31.000668
+  ...
+# Subtest: article extraction explicitly identifies its non-visual layout
+ok 85 - article extraction explicitly identifies its non-visual layout
+  ---
+  duration_ms: 36.685918
+  ...
+1..85
+# tests 85
+# suites 0
+# pass 85
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8499.236414
+
+> blitzkrieg-extractor@0.3.0 build
+> node scripts/build.mjs
+
+NPM_CHAIN_EXIT=0
+SOURCE_FINGERPRINT=c8b267707441856783066474cfca985ef7842a7beebf711d8d64cf55c988e69b
+5f97420adb895831e53b0a135cc4f8001be9a1330343f37a517988bc133ac21b  dist/Blitzkrieg-Extractor.user.js
+5f97420adb895831e53b0a135cc4f8001be9a1330343f37a517988bc133ac21b  ../app/src/main/res/raw/blitzkrieg_extractor_user.js
+dist/Blitzkrieg-Extractor.user.js 111373 bytes
+../app/src/main/res/raw/blitzkrieg_extractor_user.js 111373 bytes
+EXPECTED_SCRIPT_HASH_AND_SIZE=PASS
+EXPECTED_SCRIPT_HASH_EXIT=0
+UTC end: 2026-12-24T18:19:35Z
+EXIT_CODE=0
