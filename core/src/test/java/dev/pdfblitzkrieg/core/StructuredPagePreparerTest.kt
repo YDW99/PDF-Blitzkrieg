@@ -49,7 +49,9 @@ class StructuredPagePreparerTest {
             val first = page.ops[2] as StructuredImageOp
             val second = page.ops[3] as StructuredImageOp
             assertSame("Repeated icons share one decode within a page", first.bitmap, second.bitmap)
-            val output = Bitmap.createBitmap(Style.PAGE_WIDTH, Style.PAGE_HEIGHT, Bitmap.Config.ARGB_8888)
+            val output = Bitmap.createBitmap(
+                PageGeometry.DEFAULT.pageWidth, PageGeometry.DEFAULT.pageHeight, Bitmap.Config.ARGB_8888,
+            )
             try {
                 val canvas = Canvas(output)
                 page.ops.forEach { it.draw(canvas) }
@@ -76,6 +78,31 @@ class StructuredPagePreparerTest {
             PagePreparer(CancellationToken(), null).prepare(0, PageContent(listOf(invalid)), emptyMap())
         } catch (_: ContractException) { rejected = true }
         assertTrue(rejected)
+    }
+
+    @Test fun linksAndDestinationsUseTheSameAsymmetricGeometryAsVisibleElements() {
+        val geometry = PageGeometry(margins = PageMargins(10f, 20f, 30f, 40f))
+        val layout = Block.Layout(
+            100f, 100f, emptyList(),
+            links = listOf(LayoutLink(
+                listOf(SourceRect(10f, 20f, 30f, 40f)),
+                LayoutAction.Uri("https://example.test"), "geometry",
+            )),
+            destinations = listOf(LayoutDestination("target", 50f)),
+        )
+        val chunk = PagePreparer(CancellationToken(), null, geometry).prepare(
+            0, PageContent(listOf(layout)), emptyMap(),
+        )
+        try {
+            val page = chunk.pages.single()
+            val fragment = page.links.single().fragments.single()
+            assertEquals(93.5f, fragment.left, 0.001f)
+            assertEquals(117f, fragment.top, 0.001f)
+            assertEquals(254f, fragment.right, 0.001f)
+            assertEquals(331f, fragment.bottom, 0.001f)
+            assertEquals(277.5f, page.destinations.single().top, 0.001f)
+            assertTrue(page.ops.isEmpty())
+        } finally { chunk.close() }
     }
 
     private fun firstBitmapRecycled(page: PreparedPage): Boolean =
