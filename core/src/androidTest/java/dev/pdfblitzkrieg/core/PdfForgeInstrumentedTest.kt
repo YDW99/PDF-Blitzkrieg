@@ -18,6 +18,7 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class PdfForgeInstrumentedTest {
@@ -130,11 +131,28 @@ class PdfForgeInstrumentedTest {
         }
         val bitmap = renderSinglePage(file)
         try {
-            // Coordinates are the centres of the two independent source images after A4 scaling.
-            assertEquals("The ordinary image must be drawn at its own coordinates", Color.RED, bitmap.getPixel(172, 45))
-            assertEquals("The icon must remain a second independent image", Color.GREEN, bitmap.getPixel(172, 67))
+            // Uniform production scale = contentWidth / sourceWidth (never old per-slice min()).
+            val geometry = PageGeometry.from(contract.meta.print)
+            val scale = geometry.contentWidth / 390f
+            fun pixelOf(sourceCenterX: Float, sourceCenterY: Float): Pair<Int, Int> {
+                val pageX = geometry.contentLeft + sourceCenterX * scale
+                val pageY = geometry.contentTop + sourceCenterY * scale
+                return (pageX * bitmap.width / geometry.pageWidth).roundToInt() to
+                    (pageY * bitmap.height / geometry.pageHeight).roundToInt()
+            }
+            val (photoX, photoY) = pixelOf(220f + 24f, 20f + 24f)
+            val (iconX, iconY) = pixelOf(220f + 12f, 80f + 12f)
+            assertEquals("The ordinary image must be drawn at its own coordinates", Color.RED, bitmap.getPixel(photoX, photoY))
+            assertEquals("The icon must remain a second independent image", Color.GREEN, bitmap.getPixel(iconX, iconY))
+            assertEquals(173, iconX)
+            assertEquals(83, iconY)
         } finally { bitmap.recycle() }
-        // The host independently checks text objects and image XObjects with Poppler.
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context)
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(file).use { document ->
+            val extracted = com.tom_roush.pdfbox.text.PDFTextStripper().getText(document)
+            assertTrue("Structured English must be extractable on-device: $extracted",
+                extracted.contains("Selectable structured English"))
+        }
         System.out.println("STRUCTURED_PDF=${file.absolutePath}")
         assertEquals(0, RenderTaskRegistry.size())
     }
@@ -218,17 +236,26 @@ class PdfForgeInstrumentedTest {
             val uri = annotations.single {
                 it.action is com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI
             }
-            assertEquals(177.2f, uri.rectangle.lowerLeftX, 0.01f)
-            assertEquals(430.4f, uri.rectangle.lowerLeftY, 0.01f)
-            assertEquals(114.4f, uri.rectangle.width, 0.01f)
-            assertEquals(57.2f, uri.rectangle.height, 0.01f)
+            val geometry = PageGeometry.from(print)
+            val scale = geometry.contentWidth / 100f
+            val leftPt = geometry.contentLeft + 10f * scale
+            val bottomVisiblePt = geometry.contentTop + (20f + 10f) * scale
+            val expectedLowerLeftY = geometry.pageHeight - bottomVisiblePt
+            assertEquals(113.2f, uri.rectangle.lowerLeftX, 0.01f)
+            assertEquals(382.4f, uri.rectangle.lowerLeftY, 0.01f)
+            assertEquals(146.4f, uri.rectangle.width, 0.01f)
+            assertEquals(73.2f, uri.rectangle.height, 0.01f)
+            assertEquals(leftPt, uri.rectangle.lowerLeftX, 0.001f)
+            assertEquals(expectedLowerLeftY, uri.rectangle.lowerLeftY, 0.001f)
             val goTo = annotations.single {
                 it.destination is com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
             }
             val destination = goTo.destination as
                 com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
             assertTrue(destination.page.cosObject == document.getPage(1).cosObject)
-            assertEquals(316, destination.top)
+            val expectedDestinationTop = (geometry.pageHeight - (geometry.contentTop + 50f * scale)).roundToInt()
+            assertEquals(236, expectedDestinationTop)
+            assertEquals(expectedDestinationTop, destination.top)
             assertTrue(document.getPage(1).annotations.isEmpty())
             annotations.forEach { annotation ->
                 assertTrue(annotation.normalAppearanceStream == null)
@@ -263,6 +290,34 @@ class PdfForgeInstrumentedTest {
             fail("Invalid direct visual text geometry must be rejected")
         } catch (_: ContractException) {
             // Expected: direct construction receives the same validation as parsed JSON.
+        }
+        assertEquals(0, RenderTaskRegistry.size())
+    }
+
+    @Test fun defaultGenerationOptionsRejectCjkStructuredTextAndAllowEnglish() {
+        fun layoutContract(text: String) = PageContentContract(
+            Meta("Default font gate"),
+            listOf(PageContent(listOf(Block.Layout(
+                390f, 800f,
+                listOf(LayoutElement.Text(text, 10f, 10f, 200f, 24f, 14f)),
+            )))),
+            emptyMap(),
+            version = 2,
+        )
+        try {
+            ByteArrayOutputStream().use { output ->
+                PdfForge.generate(layoutContract("默认参数中文"), output, GenerationOptions())
+            }
+            fail("Default GenerationOptions must reject structured CJK without bundled assets")
+        } catch (_: ContractException) {
+            // Expected explicit failure, never silent Typeface.DEFAULT fallback for CJK.
+        }
+        assertEquals(0, RenderTaskRegistry.size())
+
+        ByteArrayOutputStream().use { output ->
+            val stats = PdfForge.generate(layoutContract("Plain English layout"), output, GenerationOptions())
+            assertEquals(1, stats.pages)
+            assertTrue(stats.sizeBytes > 100)
         }
         assertEquals(0, RenderTaskRegistry.size())
     }

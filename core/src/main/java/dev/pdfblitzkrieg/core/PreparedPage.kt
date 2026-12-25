@@ -61,12 +61,17 @@ private fun structuredTransform(
     sourceHeight: Float,
     geometry: PageGeometry,
 ): StructuredTransform {
-    val scale = minOf(geometry.contentWidth / sourceWidth, geometry.contentHeight / sourceHeight)
+    // One constant scale for every slice: contentWidth / sourceWidth. Per-slice min()
+    // scaling used to shrink taller slices, drifting text baselines and link rectangles
+    // out of alignment across pages of the same capture.
+    val scale = geometry.contentWidth / sourceWidth
     val width = sourceWidth * scale
     val height = sourceHeight * scale
-    val left = geometry.contentLeft + (geometry.contentWidth - width) / 2f
+    val left = geometry.contentLeft
     val top = geometry.contentTop
-    return StructuredTransform(left, top, scale, RectF(left, top, left + width, top + height))
+    val clipRight = minOf(left + width, geometry.contentRight)
+    val clipBottom = minOf(top + height, geometry.contentBottom)
+    return StructuredTransform(left, top, scale, RectF(left, top, clipRight, clipBottom))
 }
 
 private fun StructuredTransform.rect(element: LayoutElement): RectF = RectF(
@@ -90,23 +95,30 @@ internal fun prepareStructuredLinkMetadata(
     geometry: PageGeometry = PageGeometry.DEFAULT,
 ): Pair<List<PreparedLink>, List<PreparedDestination>> {
     val transform = structuredTransform(layout.sourceWidth, layout.sourceHeight, geometry)
-    fun clip(source: SourceRect): RectF {
+    fun clip(source: SourceRect): RectF? {
         val sourceLeft = maxOf(0f, source.x)
         val sourceTop = maxOf(0f, source.y)
         val sourceRight = minOf(layout.sourceWidth, source.x + source.width)
         val sourceBottom = minOf(layout.sourceHeight, source.y + source.height)
-        return RectF(
+        val mapped = RectF(
             transform.left + sourceLeft * transform.scale,
             transform.top + sourceTop * transform.scale,
             transform.left + sourceRight * transform.scale,
             transform.top + sourceBottom * transform.scale,
         )
+        // Link hit areas must match visible drawn regions, never the footer or MediaBox exterior.
+        if (!mapped.intersect(transform.clip)) return null
+        if (mapped.width() <= 0.5f || mapped.height() <= 0.5f) return null
+        return mapped
     }
-    val links = layout.links.map { link ->
-        PreparedLink(link.fragments.map(::clip), link.action, link.description)
+    val links = layout.links.mapNotNull { link ->
+        val fragments = link.fragments.mapNotNull(::clip)
+        if (fragments.isEmpty()) null else PreparedLink(fragments, link.action, link.description)
     }
     val destinations = layout.destinations.map { destination ->
-        PreparedDestination(destination.id, transform.top + destination.y * transform.scale)
+        val top = (transform.top + destination.y * transform.scale)
+            .coerceIn(transform.clip.top, transform.clip.bottom)
+        PreparedDestination(destination.id, top)
     }
     return links to destinations
 }
@@ -201,41 +213,47 @@ internal class StructuredTextOp(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     override fun draw(canvas: Canvas) {
         val save = canvas.save()
-        canvas.clipRect(transform.clip)
-        val bundled = if (VisualTextFont.needsDeduplicatedCjk(element.text)) {
-            VisualTextFont.regular(assets) ?: throw ContractException("Bundled visual text font is unavailable")
-        } else null
-        val style = (if (element.bold) Typeface.BOLD else Typeface.NORMAL) or
-            (if (element.italic) Typeface.ITALIC else Typeface.NORMAL)
-        paint.typeface = Typeface.create(bundled ?: Typeface.DEFAULT, style)
-        paint.color = Style.parseColor(element.color)
-        paint.textSize = element.fontSize * transform.scale
-        paint.textScaleX = 1f
-        val measured = paint.measureText(element.text)
-        if (measured > 0f && measured.isFinite()) {
-            paint.textScaleX = (element.width * transform.scale / measured).coerceIn(0.01f, 100f)
+        try {
+            canvas.clipRect(transform.clip)
+            // Always prefer the bundled non-variable CJK font: Roboto is a variable font that
+            // Skia embeds as fragmented Type3 subsets (which also mis-shaped U+FFFD glyphs).
+            // Missing bundled font for CJK must fail explicitly, never silently fall back.
+            val bundled = VisualTextFont.regular(assets)
+            if (bundled == null && VisualTextFont.needsDeduplicatedCjk(element.text)) {
+                throw ContractException("Bundled visual text font is unavailable")
+            }
+            val style = (if (element.bold) Typeface.BOLD else Typeface.NORMAL) or
+                (if (element.italic) Typeface.ITALIC else Typeface.NORMAL)
+            paint.typeface = if (bundled != null) Typeface.create(bundled, style) else Typeface.create(Typeface.DEFAULT, style)
+            paint.color = Style.parseColor(element.color)
+            paint.textSize = element.fontSize * transform.scale
+            paint.textScaleX = 1f
+            val metrics = paint.fontMetrics
+            val line = transform.rect(element)
+            // Keep long CSS-clipped labels (e.g. GitHub file/commit cells with text-overflow)
+            // inside their own horizontal box so they cannot overprint the next column.
+            val horizontalLimit = minOf(line.right + 2f * transform.scale, transform.clip.right)
+            canvas.clipRect(line.left, transform.clip.top, horizontalLimit, transform.clip.bottom)
+            val baseline = line.centerY() - (metrics.ascent + metrics.descent) / 2f
+            canvas.drawText(element.text, line.left, baseline, paint)
+        } finally {
+            canvas.restoreToCount(save)
         }
-        val metrics = paint.fontMetrics
-        val line = transform.rect(element)
-        val baseline = line.centerY() - (metrics.ascent + metrics.descent) / 2f
-        canvas.drawText(element.text, line.left, baseline, paint)
-        canvas.restoreToCount(save)
     }
 }
 
 internal object VisualTextFont {
     private const val ASSET = "blitzkrieg_text.otf"
-    @Volatile private var cached: Typeface? = null
-    @Volatile private var attempted = false
+    private val cachedByAssets = java.util.WeakHashMap<AssetManager, Typeface>()
 
     @Synchronized
     fun regular(assets: AssetManager?): Typeface? {
         if (assets == null) return null
-        if (!attempted) {
-            attempted = true
-            cached = runCatching { Typeface.createFromAsset(assets, ASSET) }.getOrNull()
-        }
-        return cached
+        cachedByAssets[assets]?.let { return it }
+        // Cache successful loads only: a bad AssetManager must never poison future callers.
+        val loaded = runCatching { Typeface.createFromAsset(assets, ASSET) }.getOrNull() ?: return null
+        cachedByAssets[assets] = loaded
+        return loaded
     }
 
     fun needsDeduplicatedCjk(text: String): Boolean = text.any { char ->
@@ -295,26 +313,33 @@ internal class TableRowOp(
     private val width: Float,
     private val height: Float,
     private val header: Boolean,
+    private val bottomLimit: Float = Float.MAX_VALUE,
 ) : DrawOp {
     override fun draw(canvas: Canvas) {
+        if (cells.isEmpty()) return
+        val bottom = minOf(y + height, bottomLimit)
+        if (bottom <= y) return
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(203, 213, 225)
             style = Paint.Style.STROKE
             strokeWidth = 0.75f
         }
+        val saveRow = canvas.save()
+        canvas.clipRect(x, y, x + width, bottom)
         if (header) {
-            canvas.drawRect(x, y, x + width, y + height, Paint().apply { color = Color.rgb(226, 232, 240) })
+            canvas.drawRect(x, y, x + width, bottom, Paint().apply { color = Color.rgb(226, 232, 240) })
         }
         val columnWidth = width / cells.size
         cells.forEachIndexed { index, layout ->
             val left = x + index * columnWidth
-            canvas.drawRect(left, y, left + columnWidth, y + height, border)
+            canvas.drawRect(left, y, left + columnWidth, bottom, border)
             val save = canvas.save()
-            canvas.clipRect(left + 5, y + 4, left + columnWidth - 5, y + height - 4)
+            canvas.clipRect(left + 5, y + 4, left + columnWidth - 5, bottom - 4)
             canvas.translate(left + 7, y + 8)
             layout.draw(canvas)
             canvas.restoreToCount(save)
         }
+        canvas.restoreToCount(saveRow)
     }
 }
 
@@ -335,6 +360,22 @@ internal data class PreparedPage(
 }
 
 internal data class PreparedChunk(val sourceIndex: Int, val pages: List<PreparedPage>) {
-    val estimatedBytes: Long = pages.sumOf { it.estimatedBytes }
+    val estimatedBytes: Long by lazy {
+        val bitmaps = Collections.newSetFromMap(IdentityHashMap<Bitmap, Boolean>())
+        pages.forEach { page ->
+            page.ops.forEach { op ->
+                when (op) {
+                    is ImageOp -> bitmaps += op.bitmap
+                    is StructuredImageOp -> bitmaps += op.bitmap
+                    else -> Unit
+                }
+            }
+        }
+        bitmaps.sumOf { if (it.isRecycled) 0L else it.allocationByteCount.toLong() } +
+            pages.sumOf { page ->
+                val textChars = page.ops.filterIsInstance<TextSliceOp>().size.toLong() * 512L
+                64_000L + textChars
+            }
+    }
     fun close() = pages.forEach { it.close() }
 }

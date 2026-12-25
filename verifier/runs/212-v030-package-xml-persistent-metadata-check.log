@@ -1,0 +1,26 @@
+UTC start: 2026-12-24T18:14:53Z
+COMMAND: parse persistent platform package.xml and compare source.properties metadata with reference
+REFERENCE PACKAGE_XML exists=True size=17971 sha=3ad685f74f3a0a746f200573b6c0f2457367e551652d5d47a94c160982f9531e
+REFERENCE XML_PARSE=FAIL ParseError('no element found: line 141, column 16')
+REFERENCE source.properties size=257 sha=2c3764446f335ad2cc44383a0360fe247620b7c774ec100d5087771ac8ed3b28
+REFERENCE build.prop size=3676 sha=1a04cc7d9f125bf738438f0c9550f3e1c3d3b4e5119401fd5ca787c3469f26d1
+PERSISTENT PACKAGE_XML exists=True size=18441 sha=a690446f0cd89781d6d8a6c8021ba090e4226f0756ae7c59573b05c4f0520cc7
+PERSISTENT XML_PARSE=PASS root={http://schemas.android.com/repository/android/common/02}repository
+PERSISTENT REMOTE_PACKAGES []
+PERSISTENT source.properties size=257 sha=2c3764446f335ad2cc44383a0360fe247620b7c774ec100d5087771ac8ed3b28
+PERSISTENT build.prop size=3676 sha=1a04cc7d9f125bf738438f0c9550f3e1c3d3b4e5119401fd5ca787c3469f26d1
+SOURCE_PROPERTIES_IDENTICAL=True
+Pkg.Desc=Android SDK Platform 15
+Pkg.UserSrc=false
+Platform.Version=15
+Platform.CodeName=
+Pkg.Revision=2
+AndroidVersion.ApiLevel=35
+AndroidVersion.ExtensionLevel=13
+AndroidVersion.IsBaseSdk=true
+Layoutlib.Api=15
+Layoutlib.Revision=1
+Platform.MinToolsRev=22
+
+UTC end: 2026-12-24T18:14:54Z
+EXIT_CODE=0

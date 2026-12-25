@@ -16,6 +16,8 @@ import dev.pdfblitzkrieg.core.PdfWorkRegistry
 import java.io.File
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class CleanupReport(
     val deletedFiles: Int,
@@ -24,14 +26,42 @@ data class CleanupReport(
     val failures: Int,
 )
 
-class OutputStore(private val context: Context) : OutputProvider {
-    override fun create(title: String): OutputTransaction = synchronized(operationLock) {
-        // Registration and cleanup are serialized only for these short filesystem/MediaStore
-        // operations. The PDF writer never holds this lock while generating a document.
-        cleanupPending(context, System.currentTimeMillis(), ORPHAN_AGE_MS, CleanupAccumulator())
-        val safeTitle = title.replace(Regex("[^\\p{L}\\p{N}._-]+"), "-").trim('-', '.').take(80).ifEmpty { "PDF-Blitzkrieg" }
-        val name = "$safeTitle-${UUID.randomUUID().toString().take(8)}.pdf"
-        if (Build.VERSION.SDK_INT >= 29) mediaStore(name) else appPrivate(name)
+class GenerationBusyException(message: String) : IllegalStateException(message)
+
+class OutputStore(
+    private val context: Context,
+    private val useMediaStore: Boolean = Build.VERSION.SDK_INT >= 29,
+) : OutputProvider {
+    override fun create(title: String): OutputTransaction {
+        // Throttled, non-blocking orphan scan outside operationLock.
+        val now = System.currentTimeMillis()
+        val runCleanup = synchronized(cleanupThrottleLock) {
+            if (now - lastOrphanCleanupMs >= ORPHAN_CLEANUP_INTERVAL_MS) {
+                lastOrphanCleanupMs = now
+                true
+            } else false
+        }
+        if (runCleanup) {
+            try { cleanupOrphans(context, now) } catch (_: Throwable) { }
+        }
+        // One PDF writer (bridge or direct App) at a time per process protects peak memory.
+        if (!generationPermit.tryAcquire()) {
+            throw GenerationBusyException("已有另一份 PDF 正在生成，请稍后重试")
+        }
+        try {
+            return synchronized(operationLock) {
+                val safeTitle = title.replace(Regex("[^\\p{L}\\p{N}._-]+"), "-").trim('-', '.').take(80).ifEmpty { "PDF-Blitzkrieg" }
+                val name = "$safeTitle-${UUID.randomUUID().toString().take(8)}.pdf"
+                if (useMediaStore) mediaStore(name) else appPrivate(name)
+            }
+        } catch (error: Throwable) {
+            generationPermit.release()
+            throw error
+        }
+    }
+
+    private fun releasePermitOnce(released: AtomicBoolean) {
+        if (released.compareAndSet(false, true)) generationPermit.release()
     }
 
     private fun mediaStore(name: String): OutputTransaction {
@@ -48,7 +78,7 @@ class OutputStore(private val context: Context) : OutputProvider {
         activeOutputs[id] = uri.toString()
         val stream = try { resolver.openOutputStream(uri, "w") } catch (error: Throwable) {
             activeOutputs.remove(id)
-            resolver.delete(uri, null, null)
+            try { resolver.delete(uri, null, null) } catch (_: Throwable) { }
             throw error
         }
         if (stream == null) {
@@ -56,23 +86,35 @@ class OutputStore(private val context: Context) : OutputProvider {
             resolver.delete(uri, null, null)
             throw IllegalStateException("Cannot open Downloads output")
         }
+        val released = AtomicBoolean(false)
         return object : OutputTransaction {
-            private var finished = false
+            @Volatile private var finished = false
             override val outputStream: OutputStream = stream
             override fun commit(stats: GenerationStats): OutputResult {
                 if (finished) throw IllegalStateException("Output transaction is already finished")
-                val updated = resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-                if (updated != 1) throw IllegalStateException("Cannot publish Downloads entry")
+                try {
+                    val updated = resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                    if (updated != 1) throw IllegalStateException("Cannot publish Downloads entry")
+                } catch (error: Throwable) {
+                    throw error
+                }
                 finished = true
                 unregister(id)
+                releasePermitOnce(released)
                 return OutputResult(uri.toString(), stats.sizeBytes, stats.durationMs, stats.pages)
             }
             override fun abort() {
                 if (finished) return
                 finished = true
                 try { outputStream.close() } catch (_: Throwable) { }
-                resolver.delete(uri, null, null)
-                unregister(id)
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                    // Registration must always be released even if MediaStore delete fails.
+                } finally {
+                    unregister(id)
+                    releasePermitOnce(released)
+                }
             }
         }
     }
@@ -88,14 +130,16 @@ class OutputStore(private val context: Context) : OutputProvider {
             activeOutputs.remove(id)
             throw error
         }
+        val released = AtomicBoolean(false)
         return object : OutputTransaction {
-            private var finished = false
+            @Volatile private var finished = false
             override val outputStream: OutputStream = stream
             override fun commit(stats: GenerationStats): OutputResult {
                 if (finished) throw IllegalStateException("Output transaction is already finished")
                 if (!partial.renameTo(file)) throw IllegalStateException("Cannot finalize PDF output")
                 finished = true
                 unregister(id)
+                releasePermitOnce(released)
                 val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 return OutputResult(uri.toString(), stats.sizeBytes, stats.durationMs, stats.pages)
             }
@@ -103,8 +147,14 @@ class OutputStore(private val context: Context) : OutputProvider {
                 if (finished) return
                 finished = true
                 try { outputStream.close() } catch (_: Throwable) { }
-                partial.delete()
-                unregister(id)
+                try {
+                    partial.delete()
+                } catch (_: Throwable) {
+                    // Always unregister in finally.
+                } finally {
+                    unregister(id)
+                    releasePermitOnce(released)
+                }
             }
         }
     }
@@ -120,45 +170,68 @@ class OutputStore(private val context: Context) : OutputProvider {
     companion object {
         private val OUTPUT_DIRECTORY = "${Environment.DIRECTORY_DOWNLOADS}/PDF Blitzkrieg"
         private const val ORPHAN_AGE_MS = 10 * 60_000L
+        private const val ORPHAN_CLEANUP_INTERVAL_MS = 10 * 60_000L
         private val operationLock = Any()
+        private val cleanupThrottleLock = Any()
+        @Volatile private var lastOrphanCleanupMs = 0L
+        private val generationPermit = Semaphore(1, true)
         // Values are MediaStore URI strings or canonical .partial paths. An entry exists from
         // creation until commit/abort, including the interval after its stream is closed.
         private val activeOutputs = mutableMapOf<String, String>()
+        private val claimedDeletions = mutableSetOf<String>()
 
         private fun unregister(id: String) {
             synchronized(operationLock) { activeOutputs.remove(id) }
         }
 
         /** Deletes only this app's stale, uncommitted outputs. Committed PDFs are never selected. */
-        fun cleanupOrphans(context: Context, nowMs: Long = System.currentTimeMillis()): Int = synchronized(operationLock) {
+        fun cleanupOrphans(context: Context, nowMs: Long = System.currentTimeMillis()): Int {
             val result = CleanupAccumulator()
             cleanupPending(context, nowMs, ORPHAN_AGE_MS, result)
-            result.deletedFiles
+            return result.deletedFiles
         }
 
         /**
          * User-requested cleanup of every inactive output transaction and this app's private
-         * caches. Age is irrelevant here; active output identity, not a timeout, protects writers.
+         * caches. All long-running MediaStore/cache IO happens outside operationLock; only brief
+         * active-identity checks and deletion claims hold the lock.
          */
-        fun cleanupTemporaryFiles(context: Context): CleanupReport = synchronized(operationLock) {
+        fun cleanupTemporaryFiles(context: Context): CleanupReport {
             val result = CleanupAccumulator()
             cleanupPending(context, System.currentTimeMillis(), null, result)
             listOfNotNull(context.cacheDir, context.externalCacheDir).forEach { root ->
                 deleteCacheContents(root, result)
             }
-            result.report()
+            return result.report()
+        }
+
+        private fun tryClaim(candidateKey: String, result: CleanupAccumulator): Boolean =
+            synchronized(operationLock) {
+                when {
+                    candidateKey in activeOutputs.values -> { result.skippedActive++; false }
+                    !claimedDeletions.add(candidateKey) -> false
+                    else -> true
+                }
+            }
+
+        private fun releaseClaim(candidateKey: String) {
+            synchronized(operationLock) { claimedDeletions.remove(candidateKey) }
+        }
+
+        internal fun cleanupPrivatePartialsForTest(context: Context) {
+            val result = CleanupAccumulator()
+            cleanupPrivatePartials(context, System.currentTimeMillis(), null, result)
         }
 
         private fun cleanupPending(context: Context, nowMs: Long, maximumAgeMs: Long?, result: CleanupAccumulator) {
-            val active = activeOutputs.values.toSet()
             if (Build.VERSION.SDK_INT >= 29) {
-                cleanupMediaStore(context, nowMs, maximumAgeMs, active, result)
+                cleanupMediaStore(context, nowMs, maximumAgeMs, result)
             } else {
-                cleanupPrivatePartials(context, nowMs, maximumAgeMs, active, result)
+                cleanupPrivatePartials(context, nowMs, maximumAgeMs, result)
             }
         }
 
-        private fun cleanupMediaStore(context: Context, nowMs: Long, maximumAgeMs: Long?, active: Set<String>, result: CleanupAccumulator) {
+        private fun cleanupMediaStore(context: Context, nowMs: Long, maximumAgeMs: Long?, result: CleanupAccumulator) {
             val resolver = context.contentResolver
             var selection = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND " +
                 "${MediaStore.MediaColumns.IS_PENDING} = 1 AND " +
@@ -168,6 +241,7 @@ class OutputStore(private val context: Context) : OutputProvider {
                 selection += " AND ${MediaStore.MediaColumns.DATE_ADDED} < ?"
                 args += ((nowMs - maximumAgeMs) / 1000).toString()
             }
+            val candidates = mutableListOf<Pair<String, Long>>()
             try {
                 resolver.query(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI,
@@ -176,28 +250,33 @@ class OutputStore(private val context: Context) : OutputProvider {
                 )?.use { cursor ->
                     val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                     val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
-                    val candidates = mutableListOf<Pair<Uri, Long>>()
                     while (cursor.moveToNext()) {
                         val uri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(idColumn))
                         val size = if (cursor.isNull(sizeColumn)) 0L else cursor.getLong(sizeColumn).coerceAtLeast(0L)
-                        candidates += uri to size
+                        candidates += uri.toString() to size
                     }
-                    candidates.forEach { (uri, size) ->
-                        if (uri.toString() in active) { result.skippedActive++; return@forEach }
-                        if (resolver.delete(uri, null, null) > 0) {
-                            result.deletedFiles++
-                            result.reclaimedBytes += size
-                        } else result.failures++
-                    }
-                } ?: result.failures++
+                } ?: run { result.failures++; return }
             } catch (_: RuntimeException) {
-                // Cleanup must never prevent a new explicit generation attempt. Manual callers
-                // receive a failure count instead of a false success.
                 result.failures++
+                return
+            }
+            candidates.forEach { (uriString, size) ->
+                val uri = Uri.parse(uriString)
+                if (!tryClaim(uriString, result)) return@forEach
+                try {
+                    if (resolver.delete(uri, null, null) > 0) {
+                        result.deletedFiles++
+                        result.reclaimedBytes += size
+                    } else result.failures++
+                } catch (_: RuntimeException) {
+                    result.failures++
+                } finally {
+                    releaseClaim(uriString)
+                }
             }
         }
 
-        private fun cleanupPrivatePartials(context: Context, nowMs: Long, maximumAgeMs: Long?, active: Set<String>, result: CleanupAccumulator) {
+        private fun cleanupPrivatePartials(context: Context, nowMs: Long, maximumAgeMs: Long?, result: CleanupAccumulator) {
             val roots = listOfNotNull(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), context.filesDir)
             roots.forEach roots@{ root ->
                 val directory = File(root, "PDF Blitzkrieg")
@@ -210,12 +289,18 @@ class OutputStore(private val context: Context) : OutputProvider {
                     if (!file.isFile || !file.name.startsWith(".") || !file.name.endsWith(".pdf.partial")) return@files
                     if (maximumAgeMs != null && file.lastModified() >= nowMs - maximumAgeMs) return@files
                     val key = try { file.canonicalPath } catch (_: Exception) { result.failures++; return@files }
-                    if (key in active) { result.skippedActive++; return@files }
-                    val size = file.length().coerceAtLeast(0L)
-                    if (file.delete()) {
-                        result.deletedFiles++
-                        result.reclaimedBytes += size
-                    } else if (file.exists()) result.failures++
+                    if (!tryClaim(key, result)) return@files
+                    try {
+                        val size = file.length().coerceAtLeast(0L)
+                        if (file.delete()) {
+                            result.deletedFiles++
+                            result.reclaimedBytes += size
+                        } else if (file.exists()) result.failures++
+                    } catch (_: RuntimeException) {
+                        result.failures++
+                    } finally {
+                        releaseClaim(key)
+                    }
                 }
             }
         }
@@ -228,7 +313,6 @@ class OutputStore(private val context: Context) : OutputProvider {
         }
 
         private fun deleteCacheEntry(root: File, file: File, result: CleanupAccumulator) {
-            // Never traverse a symlink that escapes the selected private cache root.
             val rootPath = try { root.canonicalPath } catch (_: Exception) { result.failures++; return }
             val path = try { file.canonicalPath } catch (_: Exception) { result.failures++; return }
             if (path == rootPath || !path.startsWith("$rootPath${File.separator}")) {

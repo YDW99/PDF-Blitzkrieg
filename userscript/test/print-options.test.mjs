@@ -1,18 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import po from "../dist/print-options.cjs";
+import po from "./.build/print-options.cjs";
 
 const {
   DEFAULT_RATIO,
   paperDimensions,
   computeContentGeometry,
   validatePrintOptions,
-  parsePageRange,
+  validatePageRange,
   printOptionsFromStorage,
   confirmPrintOptions,
 } = po;
 
-const { planVisualSlices } = (await import("../dist/visual.cjs")).default;
+const { planVisualSlices } = (await import("./.build/visual.cjs")).default;
 
 test("default A4 portrait content ratio is exactly 746/499", () => {
   const geo = computeContentGeometry(validatePrintOptions({}));
@@ -143,25 +143,17 @@ test("page range rejects huge page numbers", () => {
   assert.throws(() => validatePrintOptions({ pageRange: "1-100001" }), /超出范围/);
 });
 
-test("parsePageRange returns merged intervals", () => {
-  assert.deepEqual(parsePageRange("all"), []);
-  assert.deepEqual(parsePageRange(""), []);
-  assert.deepEqual(parsePageRange("1,3,5"), [[1, 1], [3, 3], [5, 5]]);
-  assert.deepEqual(parsePageRange("1-3,5"), [[1, 3], [5, 5]]);
-  assert.deepEqual(parsePageRange("1-5,3-7"), [[1, 7]]);
+test("validatePageRange (formal public entry) returns canonical intervals", () => {
+  assert.equal(validatePageRange("all"), "all");
+  assert.equal(validatePageRange(""), "all");
+  assert.equal(validatePageRange("1,3,5"), "1,3,5");
+  assert.equal(validatePageRange("1-5,3-7"), "1-7");
 });
 
-test("parsePageRange returns empty for invalid input", () => {
-  assert.deepEqual(parsePageRange("0"), []);
-  assert.deepEqual(parsePageRange("abc"), []);
-  assert.deepEqual(parsePageRange("3-1"), []);
-});
-
-test("parsePageRange returns empty for empty segments", () => {
-  assert.deepEqual(parsePageRange("1,,2"), []);
-  assert.deepEqual(parsePageRange(",1"), []);
-  assert.deepEqual(parsePageRange("1,"), []);
-  assert.deepEqual(parsePageRange(","), []);
+test("validatePageRange rejects invalid and empty segments instead of returning all pages", () => {
+  for (const invalid of ["0", "abc", "3-1", "1-3-5", "1,,2", ",1", "1,"]) {
+    assert.throws(() => validatePageRange(invalid));
+  }
 });
 
 test("printOptionsFromStorage reads saved values exactly", () => {

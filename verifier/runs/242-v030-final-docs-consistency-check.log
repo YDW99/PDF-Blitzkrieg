@@ -1,0 +1,7 @@
+UTC start: 2026-12-24T19:51:40Z
+COMMAND: validate release docs against summary JSON, actual artifacts, font metadata, git blob and 166 log
+Traceback (most recent call last):
+  File "<stdin>", line 28, in <module>
+AssertionError
+UTC end: 2026-12-24T19:51:46Z
+EXIT_CODE=1

@@ -1,0 +1,6 @@
+UTC start: 2026-12-24T18:20:16Z
+COMMAND: command -v gh && timeout 20 gh auth status (no token output)
+GH_NOT_INSTALLED
+GH_AUTH_STATUS_EXIT=127
+UTC end: 2026-12-24T18:20:16Z
+EXIT_CODE=127

@@ -1,0 +1,16 @@
+UTC start: 2026-12-24T18:13:46Z
+COMMAND: ps and bounded os.walk inspection of /tmp/android-sdk-reference after 207 SDKMANAGER_EXIT=124
+ROOT_EXISTS True
+ROOT_CHILD .temp dir
+ROOT_CHILD licenses dir
+ROOT_CHILD platforms dir
+REFERENCE_ENTRIES=14000
+REFERENCE_KIND_COUNTS={'file': 11163, 'directory': 2837, 'symlink': 0, 'other': 0}
+android.jar exists=True size=27092450
+core-for-system-modules.jar exists=True size=1450603
+source.properties exists=True size=257
+package.xml exists=True size=17971
+PLATFORM_INSTALLER_DIR_EXISTS False
+INSPECT_PYTHON_EXIT=0
+UTC end: 2026-12-24T18:13:47Z
+EXIT_CODE=0

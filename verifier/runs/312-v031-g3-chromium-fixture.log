@@ -1,0 +1,11 @@
+UTC=2026-12-25T15:28:46Z
+COMMAND: python3 userscript/test/e2e/run_fixture.py (Chromium 151)
+PASS: sr-only headings excluded 
+PASS: no U+FFFD in contract 
+PASS: aria-hidden SVG icons captured icons=2
+PASS: icon PNGs are non-blank blank=0/2
+PASS: all layouts share one sourceWidth widths={390}
+PASS: multiple slice heights exercised sourceHeights=[463, 572, 382]
+PASS: mixed CJK/Latin line text preserved lines=1 joined='中文abc.def ghi中文 混合font-run第二行text'
+{"pages": 3, "icons": 2, "sourceHeights": [463, 572, 382], "warnings": []}
+RC=0

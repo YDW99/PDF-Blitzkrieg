@@ -1,0 +1,16 @@
+UTC start: 2026-12-25T19:13:16.285Z
+COMMAND: /tmp/toolchain/gradle-8.9/bin/gradle --offline --no-daemon --no-parallel --max-workers=1 clean
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:clean UP-TO-DATE
+> Task :bridge:clean UP-TO-DATE
+> Task :core:clean UP-TO-DATE
+> Task :benchmark:inspector:clean UP-TO-DATE
+> Task :benchmark:runner:clean UP-TO-DATE
+
+BUILD SUCCESSFUL in 7s
+5 actionable tasks: 5 up-to-date
+
+
+UTC end: 2026-12-25T19:13:24.508Z
+EXIT_CODE=0

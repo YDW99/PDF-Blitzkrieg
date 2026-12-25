@@ -1,0 +1,41 @@
+2026-12-06T05:32:01+08:00
+Performing Streamed Install
+Success
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.VisualTextFontProbeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+dev.pdfblitzkrieg.core.VisualTextFontProbeInstrumentedTest:
+INSTRUMENTATION_STATUS: test=writeCjkFontMappingProbes
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=dev.pdfblitzkrieg.core.VisualTextFontProbeInstrumentedTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=writeCjkFontMappingProbes
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 15.319
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+INSTRUMENT_EXIT=0
+adb: error: failed to stat remote object '/sdcard/Android/data/dev.pdfblitzkrieg.core.test/files/acceptance/font-probe-deduplicated-cjk.pdf': No such file or directory
+I/O Error: Couldn't open file 'verifier/runs/096-v015-font-probe-deduplicated-cjk.pdf': No such file or directory.
+== deduplicated-cjk ==
+cat: verifier/runs/096-v015-font-probe-deduplicated-cjk.txt: No such file or directory
+Traceback (most recent call last):
+  File "<stdin>", line 2, in <module>
+  File "/usr/local/lib/python3.12/pathlib.py", line 1027, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'verifier/runs/096-v015-font-probe-deduplicated-cjk.txt'
+2026-12-06T05:34:36+08:00

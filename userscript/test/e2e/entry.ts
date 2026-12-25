@@ -1,0 +1,43 @@
+import {
+  captureStructuredDocument,
+  planStructuredSlices,
+  collectStructuredLinks,
+  layoutStructuredLinks,
+  androidColor,
+  toNativeUri,
+} from "../../src/structured";
+import {
+  rasterizeIndependentElement,
+  textNodeLines,
+  visibleTextParent,
+  captureVisualDocument,
+  normalizeImageResource,
+  TRANSPARENT_PIXEL,
+  MAX_VISUAL_TEXT_RUNS_PER_SLICE,
+} from "../../src/visual";
+import { extractDocument, imageResource, imageSource } from "../../src/extractor";
+import { computeContentGeometry, validatePrintOptions } from "../../src/print-options";
+
+declare global {
+  interface Window { __bk: Record<string, unknown> }
+}
+window.__bk = {
+  captureStructuredDocument,
+  planStructuredSlices,
+  collectStructuredLinks,
+  layoutStructuredLinks,
+  androidColor,
+  toNativeUri,
+  rasterizeIndependentElement,
+  textNodeLines,
+  visibleTextParent,
+  captureVisualDocument,
+  normalizeImageResource,
+  TRANSPARENT_PIXEL,
+  MAX_VISUAL_TEXT_RUNS_PER_SLICE,
+  extractDocument,
+  imageResource,
+  imageSource,
+  computeContentGeometry,
+  validatePrintOptions,
+};

@@ -1,0 +1,647 @@
+{
+  "README.md": {
+    "gitBlob": "6afb25044d9299a945ba15b0937f5762b7e9d198",
+    "group": "docs",
+    "size": 11522
+  },
+  "app/build.gradle.kts": {
+    "gitBlob": "10577701d8a7a4cbd15e50ca5665aa69af9c38de",
+    "group": "app",
+    "size": 1053
+  },
+  "app/src/androidTest/java/dev/pdfblitzkrieg/AppUiTest.kt": {
+    "gitBlob": "ef7176351d356815526293944dedd9ac9df75c68",
+    "group": "app",
+    "size": 5897
+  },
+  "app/src/main/java/dev/pdfblitzkrieg/BridgeForegroundService.kt": {
+    "gitBlob": "c6f4c8f56777c8f16af64846242955ea544101ef",
+    "group": "app",
+    "size": 3803
+  },
+  "app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt": {
+    "gitBlob": "a063aefe785718be941772fd4187ffc72e8bfe86",
+    "group": "app",
+    "size": 17910
+  },
+  "app/src/main/java/dev/pdfblitzkrieg/OutputStore.kt": {
+    "gitBlob": "0a8a962c6ce60c73f1c21857f52edba2cc9fc60f",
+    "group": "app",
+    "size": 12899
+  },
+  "app/src/main/res/raw/blitzkrieg_extractor_user.js": {
+    "gitBlob": "e1592d4677f00b2b7c991acfd86a31cbd32b4fc6",
+    "group": "app",
+    "size": 111373
+  },
+  "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt": {
+    "gitBlob": "a1b3102ba3cd3bd280f5b05bdd0e329a96addc2b",
+    "group": "bridge",
+    "size": 7887
+  },
+  "bridge/src/main/java/dev/pdfblitzkrieg/bridge/ContractValidator.kt": {
+    "gitBlob": "6f446bee147c839e18c12b278f3cfeadb705d2fe",
+    "group": "bridge",
+    "size": 284
+  },
+  "bridge/src/main/java/dev/pdfblitzkrieg/bridge/JobStore.kt": {
+    "gitBlob": "e8e8e8ddcceebd50d59f92a331c634a3690c6b7b",
+    "group": "bridge",
+    "size": 8910
+  },
+  "bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeContractTest.kt": {
+    "gitBlob": "6aa2ce4798ca6b77d14f657448a877823ea79469",
+    "group": "bridge",
+    "size": 7566
+  },
+  "core/build.gradle.kts": {
+    "gitBlob": "4204079001d98f70a0b5aafbbf2cd824e4f60081",
+    "group": "core",
+    "size": 1558
+  },
+  "core/src/androidTest/java/dev/pdfblitzkrieg/core/PdfForgeInstrumentedTest.kt": {
+    "gitBlob": "11751bcff275d8473028630af8c396e5ffca08ec",
+    "group": "core",
+    "size": 17253
+  },
+  "core/src/main/java/dev/pdfblitzkrieg/core/Contract.kt": {
+    "gitBlob": "4fbc3c19c99274131b3fb90e02ab36838b39c3b5",
+    "group": "core",
+    "size": 27013
+  },
+  "core/src/main/java/dev/pdfblitzkrieg/core/PageGeometry.kt": {
+    "gitBlob": "2ded388fbc79736ce395e4e1604bdb9a4ad076c7",
+    "group": "core",
+    "size": 5576
+  },
+  "core/src/main/java/dev/pdfblitzkrieg/core/PagePreparer.kt": {
+    "gitBlob": "81ceefcd3b396a3d9847a2a6515d667f1114d188",
+    "group": "core",
+    "size": 11339
+  },
+  "core/src/main/java/dev/pdfblitzkrieg/core/PdfForge.kt": {
+    "gitBlob": "a3c721e6c53a17a0c108b5ea2fd2e42cd3783627",
+    "group": "core",
+    "size": 4788
+  },
+  "core/src/main/java/dev/pdfblitzkrieg/core/PdfLinkPostProcessor.kt": {
+    "gitBlob": "e0c0a749344261f58b0d4641c20b6c57c21a8eff",
+    "group": "core",
+    "size": 17148
+  },
+  "core/src/main/java/dev/pdfblitzkrieg/core/PdfWriter.kt": {
+    "gitBlob": "a52201319399c487c7a6b538bea945e0caf0941a",
+    "group": "core",
+    "size": 8391
+  },
+  "core/src/main/java/dev/pdfblitzkrieg/core/PreparedPage.kt": {
+    "gitBlob": "7c83d6a6925b32e8f0aabbaf717a0fdf3db890be",
+    "group": "core",
+    "size": 13541
+  },
+  "core/src/main/java/dev/pdfblitzkrieg/core/Style.kt": {
+    "gitBlob": "9b56d28b8552d70b020be4ff1c8edb487fa325e7",
+    "group": "core",
+    "size": 1797
+  },
+  "core/src/test/java/dev/pdfblitzkrieg/core/ContractParserTest.kt": {
+    "gitBlob": "ac2e6868062b240d0407a01909f64201b0f849a2",
+    "group": "core",
+    "size": 15818
+  },
+  "core/src/test/java/dev/pdfblitzkrieg/core/DirectLinkValidationTest.kt": {
+    "gitBlob": "b9b88e0260a61258ff89f9da745f87845810cf59",
+    "group": "core",
+    "size": 11955
+  },
+  "core/src/test/java/dev/pdfblitzkrieg/core/PageGeometryTest.kt": {
+    "gitBlob": "addf5177948fbaa2e64797b738aee8951ed7f360",
+    "group": "core",
+    "size": 4427
+  },
+  "core/src/test/java/dev/pdfblitzkrieg/core/PdfLinkPostProcessorTest.kt": {
+    "gitBlob": "358181e03975c03d5b93d0f8c7910139257d65be",
+    "group": "core",
+    "size": 8391
+  },
+  "core/src/test/java/dev/pdfblitzkrieg/core/StructuredPagePreparerTest.kt": {
+    "gitBlob": "743ef34f11aaf1116cd9a279400e157b7af42a8e",
+    "group": "core",
+    "size": 5009
+  },
+  "docs/发布检查.md": {
+    "gitBlob": "b49be8912a887564f021516dcdab6d565696d856",
+    "group": "docs",
+    "size": 13148
+  },
+  "docs/契约与桥接口.md": {
+    "gitBlob": "17f5179ef2da1c54ddffd7da9f0599ac4f151ae7",
+    "group": "docs",
+    "size": 15890
+  },
+  "docs/支持矩阵与LNA.md": {
+    "gitBlob": "d00768f6d4a69add879661edae3320c8822fe120",
+    "group": "docs",
+    "size": 5598
+  },
+  "userscript/dist/Blitzkrieg-Extractor.user.js": {
+    "gitBlob": "e1592d4677f00b2b7c991acfd86a31cbd32b4fc6",
+    "group": "userscript",
+    "size": 111373
+  },
+  "userscript/dist/bridge.cjs": {
+    "gitBlob": "d224bf9c7135888a60c7b57781ec257f184f6b34",
+    "group": "userscript",
+    "size": 6805
+  },
+  "userscript/dist/extractor.cjs": {
+    "gitBlob": "c0b3891de5dbc080b323d8e268031ee8247d487c",
+    "group": "userscript",
+    "size": 17144
+  },
+  "userscript/dist/print-options.cjs": {
+    "gitBlob": "ed227004f935cfc188df0ccffd26f12bfa6af7aa",
+    "group": "userscript",
+    "size": 9658
+  },
+  "userscript/dist/readiness.cjs": {
+    "gitBlob": "99eef3e357cfa8ecceeeac7d8191d797da77a225",
+    "group": "userscript",
+    "size": 7773
+  },
+  "userscript/dist/structured-browser.js": {
+    "gitBlob": "c851911f570316894332d9ce73b046ce2203349a",
+    "group": "userscript",
+    "size": 56635
+  },
+  "userscript/dist/structured.cjs": {
+    "gitBlob": "af9ec7833c67d2f7323092ccd3e0922af064ae73",
+    "group": "userscript",
+    "size": 54372
+  },
+  "userscript/dist/visual-browser.js": {
+    "gitBlob": "29b1181ad40af4a20e1e25edec708fc6e0e4bae9",
+    "group": "userscript",
+    "size": 42102
+  },
+  "userscript/dist/visual.cjs": {
+    "gitBlob": "e4ed1de5e65737a25f3c709b14f4509c74e5f176",
+    "group": "userscript",
+    "size": 40486
+  },
+  "userscript/package-lock.json": {
+    "gitBlob": "26b315f68cfcc1d8064bdc35a1089a2210b084df",
+    "group": "userscript",
+    "size": 44321
+  },
+  "userscript/package.json": {
+    "gitBlob": "0121366690f3253675b7273bd06fa6787990971c",
+    "group": "userscript",
+    "size": 399
+  },
+  "userscript/scripts/build-test.mjs": {
+    "gitBlob": "6b81a5452fdb35bd39e45f1986a3b8b6245f0e18",
+    "group": "userscript",
+    "size": 1287
+  },
+  "userscript/scripts/verify-structured.js": {
+    "gitBlob": "cf878080c2ed7525bc0cd0bd5515ed190296f4f0",
+    "group": "userscript",
+    "size": 8377
+  },
+  "userscript/scripts/verify-workflow.js": {
+    "gitBlob": "ea7bbbd95c1c94cd9d255ba30061a2713e803528",
+    "group": "userscript",
+    "size": 13245
+  },
+  "userscript/src/bridge.ts": {
+    "gitBlob": "6053e92da19ca00722208a643cebed94908f20c2",
+    "group": "userscript",
+    "size": 5855
+  },
+  "userscript/src/extractor.ts": {
+    "gitBlob": "1c493ac339e25e01a68f99acec13584edfdfc44a",
+    "group": "userscript",
+    "size": 13585
+  },
+  "userscript/src/main.ts": {
+    "gitBlob": "3dfd87abf67570994ac79ef0bcdd5d0d92148bfc",
+    "group": "userscript",
+    "size": 21924
+  },
+  "userscript/src/meta.js": {
+    "gitBlob": "bd62ce6d0c930f02978e108109e6e2f42b4d96d1",
+    "group": "userscript",
+    "size": 576
+  },
+  "userscript/src/print-options.ts": {
+    "gitBlob": "43535dfb1fc21270f2d5b11e05488c1f1f923e29",
+    "group": "userscript",
+    "size": 8175
+  },
+  "userscript/src/structured.ts": {
+    "gitBlob": "064a2c51d2d0e0dbae3d64c214883a5f41275495",
+    "group": "userscript",
+    "size": 25729
+  },
+  "userscript/src/visual.ts": {
+    "gitBlob": "df7787166904200b3f4d97f0979f744e6c8e1dc0",
+    "group": "userscript",
+    "size": 33382
+  },
+  "userscript/test/bridge.test.mjs": {
+    "gitBlob": "a4dc4142d302026df05410818d2b6a0cd6311352",
+    "group": "userscript",
+    "size": 5308
+  },
+  "userscript/test/print-options.test.mjs": {
+    "gitBlob": "2f04d56a60e78f77408b724100d3614532560d00",
+    "group": "userscript",
+    "size": 11561
+  },
+  "userscript/test/structured.test.mjs": {
+    "gitBlob": "b7df70c520533ead17db28779255a355a5f8cdd1",
+    "group": "userscript",
+    "size": 15409
+  },
+  "verifier/README.md": {
+    "gitBlob": "874a7713dd3abe5c9579712945b67c44af6cd26d",
+    "group": "docs",
+    "size": 11658
+  },
+  "verifier/runs/166-v030-core-targeted-tests.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/166-v030-core-targeted-tests.log": {
+    "gitBlob": "10c658e8c4b72eba803a27add436582beb04d6f9",
+    "group": "evidence",
+    "size": 2231
+  },
+  "verifier/runs/169-v030-final-clean-build.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/169-v030-final-clean-build.log": {
+    "gitBlob": "a57f135c463aae491243737917558cf69a12e262",
+    "group": "evidence",
+    "size": 12362
+  },
+  "verifier/runs/170-v030-final-artifact-verification.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/170-v030-final-artifact-verification.log": {
+    "gitBlob": "26697b9b9c55b44c07f0d83a5239a7889ea5dd44",
+    "group": "evidence",
+    "size": 27454
+  },
+  "verifier/runs/184-v030-environment-preflight.exit": {
+    "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/184-v030-environment-preflight.log": {
+    "gitBlob": "fe4aef59a9486e42e49fb3b234510291be49107f",
+    "group": "evidence",
+    "size": 3658
+  },
+  "verifier/runs/185-v030-platform35-repair.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/185-v030-platform35-repair.log": {
+    "gitBlob": "3c647e272bda16d1b46e8ad5c10ee8a1f5a7eb01",
+    "group": "evidence",
+    "size": 341
+  },
+  "verifier/runs/186-v030-platform35-repair-retry.exit": {
+    "gitBlob": "fba7ed526e434d8e4d615d8c9eca14f252c8a0f4",
+    "group": "evidence",
+    "size": 4
+  },
+  "verifier/runs/186-v030-platform35-repair-retry.log": {
+    "gitBlob": "151e1617824f4d2f1e4c925155b7718d7136cccd",
+    "group": "evidence",
+    "size": 586
+  },
+  "verifier/runs/187-v030-environment-preflight.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/187-v030-environment-preflight.log": {
+    "gitBlob": "7a727212f8bd7203d30efe836191ceb979d80750",
+    "group": "evidence",
+    "size": 3506
+  },
+  "verifier/runs/190-v030-platform35-rsync-repair.exit": {
+    "gitBlob": "fba7ed526e434d8e4d615d8c9eca14f252c8a0f4",
+    "group": "evidence",
+    "size": 4
+  },
+  "verifier/runs/190-v030-platform35-rsync-repair.log": {
+    "gitBlob": "64841167f926f16362a0f51742e596573bb04feb",
+    "group": "evidence",
+    "size": 554
+  },
+  "verifier/runs/193-v030-platform35-fresh-rsync.exit": {
+    "gitBlob": "fba7ed526e434d8e4d615d8c9eca14f252c8a0f4",
+    "group": "evidence",
+    "size": 4
+  },
+  "verifier/runs/193-v030-platform35-fresh-rsync.log": {
+    "gitBlob": "237ee59d0f5a20a181d5854cde63033e07bbfbb3",
+    "group": "evidence",
+    "size": 553
+  },
+  "verifier/runs/195-v030-platform35-content-only.exit": {
+    "gitBlob": "fba7ed526e434d8e4d615d8c9eca14f252c8a0f4",
+    "group": "evidence",
+    "size": 4
+  },
+  "verifier/runs/195-v030-platform35-content-only.log": {
+    "gitBlob": "13b151a66493bebb204fb9e3513c4e93e95a0df2",
+    "group": "evidence",
+    "size": 615
+  },
+  "verifier/runs/196-v030-platform35-bounded-sync.log": {
+    "gitBlob": "b1ce1d1d981f31fee5fc5010dbdc1c11724e53ee",
+    "group": "evidence",
+    "size": 1838
+  },
+  "verifier/runs/201-v030-platform35-stop-sequential.exit": {
+    "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/201-v030-platform35-stop-sequential.log": {
+    "gitBlob": "33ca0cdda82aeed25fccf753408a3182a9a3c6c8",
+    "group": "evidence",
+    "size": 1909
+  },
+  "verifier/runs/202-v030-platform35-forced-stop.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/202-v030-platform35-forced-stop.log": {
+    "gitBlob": "1857260e5623145e453a945ee9b7f606227978ab",
+    "group": "evidence",
+    "size": 336
+  },
+  "verifier/runs/204-v030-platform35-parallel-repair.log": {
+    "gitBlob": "a1178fa6673e10315d10742dee789c40e4df8739",
+    "group": "evidence",
+    "size": 1137
+  },
+  "verifier/runs/207-v030-reference-platform35-post-restart.exit": {
+    "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/207-v030-reference-platform35-post-restart.log": {
+    "gitBlob": "be17ce39a95ecf1c57fc34f0608d187e9f9538f5",
+    "group": "evidence",
+    "size": 26261
+  },
+  "verifier/runs/209-v030-platform35-official-archive-verification.exit": {
+    "gitBlob": "00750edc07d6415dcc07ae0351e9397b0222b7ba",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/209-v030-platform35-official-archive-verification.log": {
+    "gitBlob": "9c899d33c41b84b8e107dc45ccf0bed682ef90cd",
+    "group": "evidence",
+    "size": 1900
+  },
+  "verifier/runs/210-v030-platform35-official-archive-full-match.exit": {
+    "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/210-v030-platform35-official-archive-full-match.log": {
+    "gitBlob": "62a577a116423880b3fafe9183710d9c3b5c07a7",
+    "group": "evidence",
+    "size": 852
+  },
+  "verifier/runs/211-v030-platform35-official-archive-full-match-fixed.exit": {
+    "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/211-v030-platform35-official-archive-full-match-fixed.log": {
+    "gitBlob": "8407850d10d35ce8b7e4d9098a398d70428358e6",
+    "group": "evidence",
+    "size": 947
+  },
+  "verifier/runs/213-v030-reference-package-xml-completion-and-full-verify.exit": {
+    "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/213-v030-reference-package-xml-completion-and-full-verify.log": {
+    "gitBlob": "75b16ec10ea14b46c3d604161b9d7a682a04f242",
+    "group": "evidence",
+    "size": 284
+  },
+  "verifier/runs/214-v030-reference-package-xml-completion-full-verify-rerun.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/214-v030-reference-package-xml-completion-full-verify-rerun.log": {
+    "gitBlob": "a9d3e3b95c65b83220fb1a9214fd8a53d645e73a",
+    "group": "evidence",
+    "size": 1091
+  },
+  "verifier/runs/217-v030-userscript-current-source-rebuild.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/217-v030-userscript-current-source-rebuild.log": {
+    "gitBlob": "0eeecc715772f6d7715befe603e3264da8e32534",
+    "group": "evidence",
+    "size": 17036
+  },
+  "verifier/runs/218-v030-run-217-evidence-rejection.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/218-v030-run-217-evidence-rejection.log": {
+    "gitBlob": "e90700b3586b691ce2f6b517c07173d619b0b818",
+    "group": "evidence",
+    "size": 488
+  },
+  "verifier/runs/219-v030-userscript-current-source-rebuild.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/219-v030-userscript-current-source-rebuild.log": {
+    "gitBlob": "65bc927e63919bbb70040f0083a81549b3653be0",
+    "group": "evidence",
+    "size": 16030
+  },
+  "verifier/runs/221-v030-platform35-resumable-repair.diff": {
+    "gitBlob": "003b9c550c159d5ecabd1d491e17c8f297d4246f",
+    "group": "evidence",
+    "size": 640
+  },
+  "verifier/runs/221-v030-platform35-resumable-repair.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/221-v030-platform35-resumable-repair.log": {
+    "gitBlob": "2fee947ec823c1dec550b82994c7789e92a1ad6c",
+    "group": "evidence",
+    "size": 2489
+  },
+  "verifier/runs/225-logged-run-success-self-test.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/225-logged-run-success-self-test.log": {
+    "gitBlob": "9293625082c7154674bbefbebda2d11fc0497d73",
+    "group": "evidence",
+    "size": 137
+  },
+  "verifier/runs/226-logged-run-timeout-self-test.exit": {
+    "gitBlob": "fc902f4f956b349ac5763a01f37a53ee607614d5",
+    "group": "evidence",
+    "size": 4
+  },
+  "verifier/runs/226-logged-run-timeout-self-test.log": {
+    "gitBlob": "5b1bd2ba91c5e102e3f7b8d4fad2b8e7e5ae9146",
+    "group": "evidence",
+    "size": 151
+  },
+  "verifier/runs/227-logged-run-self-test-summary.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/227-logged-run-self-test-summary.log": {
+    "gitBlob": "9a945653bf083199eef2fe6ebb626df5444837f0",
+    "group": "evidence",
+    "size": 541
+  },
+  "verifier/runs/235-v030-reference-platform-tools-sdkmanager.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/235-v030-reference-platform-tools-sdkmanager.log": {
+    "gitBlob": "cc5ad865434cb643fc8b5faefe86b9eed9b89fa1",
+    "group": "evidence",
+    "size": 24207
+  },
+  "verifier/runs/236-v030-persistent-platform-tools-install.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/236-v030-persistent-platform-tools-install.log": {
+    "gitBlob": "4030e03931928236cfb6b45073b478ab4684bfed",
+    "group": "evidence",
+    "size": 592
+  },
+  "verifier/runs/237-v030-stop-fuse-aapt2-build-and-archive.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/237-v030-stop-fuse-aapt2-build-and-archive.log": {
+    "gitBlob": "2b9fcb016a6ffda1dfa352f9d374a69f3bb609f0",
+    "group": "evidence",
+    "size": 415
+  },
+  "verifier/runs/241-v030-release-evidence-summary.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/241-v030-release-evidence-summary.json": {
+    "gitBlob": "c14770a92b65c717c70b8b4e6061308d89b69d24",
+    "group": "evidence",
+    "size": 1341
+  },
+  "verifier/runs/241-v030-release-evidence-summary.log": {
+    "gitBlob": "b19f3d759feb8940accbde17112af302634f5008",
+    "group": "evidence",
+    "size": 1573
+  },
+  "verifier/runs/243-v030-final-docs-consistency-recheck.exit": {
+    "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+    "group": "evidence",
+    "size": 2
+  },
+  "verifier/runs/243-v030-final-docs-consistency-recheck.log": {
+    "gitBlob": "0aef8b9d215a6767b440705cd80dc30e21f4ecbb",
+    "group": "evidence",
+    "size": 495
+  },
+  "verifier/runs/structured-browser.json": {
+    "gitBlob": "06ee97d3d2e9d12b40a63723294810d2553d8018",
+    "group": "evidence",
+    "size": 1554
+  },
+  "verifier/runs/v030-workflow.json": {
+    "gitBlob": "97b49e14ec969849dc516325af86da9acad1a49c",
+    "group": "evidence",
+    "size": 2318
+  },
+  "verifier/v2/acceptance.md": {
+    "gitBlob": "440c0a9ac469b2d83eb59ec806d7fc2dc53ea280",
+    "group": "verifier_code",
+    "size": 2224
+  },
+  "verifier/v2/compare_trees.py": {
+    "gitBlob": "1210c6dbf1c385a7181ebebbaf7d464255d3e697",
+    "group": "verifier_code",
+    "size": 1343
+  },
+  "verifier/v2/final_build.sh": {
+    "gitBlob": "7e8d8127f51c01ceaceae805bb7748e7cb5d93ce",
+    "group": "verifier_code",
+    "size": 9219
+  },
+  "verifier/v2/logged_run.py": {
+    "gitBlob": "bfff74d7290294ded40b2ae71fd8f9a3010d29fb",
+    "group": "verifier_code",
+    "size": 2359
+  },
+  "verifier/v2/parallel_tree.py": {
+    "gitBlob": "21981372101d3dd8964b7188478722c3260e66b7",
+    "group": "verifier_code",
+    "size": 11545
+  },
+  "verifier/v2/preflight.py": {
+    "gitBlob": "008e73d4257144e6cf397db1dd8c65451735915d",
+    "group": "verifier_code",
+    "size": 10437
+  },
+  "verifier/v2/repair_platform35.sh": {
+    "gitBlob": "e3943a5e8f9381bf4350b5dd0db9b07965e83803",
+    "group": "verifier_code",
+    "size": 5362
+  },
+  "verifier/v2/source_fingerprint.py": {
+    "gitBlob": "27e69ba873e53dd50c647333872226442dba20a7",
+    "group": "verifier_code",
+    "size": 1494
+  },
+  "verifier/verify_artifact.py": {
+    "gitBlob": "c5753e9ce99678b67a4a341a201e377637f8ba37",
+    "group": "verifier_code",
+    "size": 29958
+  }
+}

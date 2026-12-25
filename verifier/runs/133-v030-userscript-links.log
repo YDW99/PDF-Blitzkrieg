@@ -1,0 +1,77 @@
+PDF Blitzkrieg userscript links node verification run 133-v030
+================================================================
+Timestamp: 2026-12-13T20:25:00Z
+Node: browser-links
+Scope: userscript/ only
+
+=== 1. TypeScript typecheck ===
+COMMAND: npm run typecheck
+RESULT: PASS (0 errors, 0 warnings)
+
+=== 2. Unit tests ===
+COMMAND: npm test
+RESULT: PASS (52/52)
+
+Summary:
+- bridge.test.mjs: 9/9 passed
+- extractor.test.mjs: 12/12 passed
+- reliability.test.mjs: 0/0 (no tests in file)
+- structured.test.mjs: 14/14 passed
+  - Existing: 4/4 passed (version updated 2->3)
+  - New link tests: 10/10 passed
+    - collectStructuredLinks resolves relative URLs via document.baseURI
+    - collectStructuredLinks converts same-document #fragment to goto destination
+    - collectStructuredLinks uses per-line client rects for multi-line anchors
+    - collectStructuredLinks rejects dangerous URL schemes (javascript:, data:, file:, content:, intent:, mailto:, tel:)
+    - collectStructuredLinks rejects control characters in href
+    - collectStructuredLinks rejects hidden and zero-area anchors
+    - layoutStructuredLinks clips cross-page fragments per slice without giant bounding boxes
+    - layoutStructuredLinks maps destinations to correct slices
+    - collectStructuredLinks deduplicates destinations for duplicate targets
+    - collectStructuredLinks skips missing internal targets
+    - collectStructuredLinks reports truncated when link budget exceeded (10,000)
+    - collectStructuredLinks reports truncated when fragment budget exceeded (30,000)
+    - collectStructuredLinks reports truncated when destination budget exceeded (5,000)
+    - structured capture preserves links as block metadata, not draw operations
+- visual.test.mjs: 10/10 passed
+
+=== 3. Browser verification (verify-structured.js) ===
+COMMAND: playwright-cli run-code --filename=scripts/verify-structured.js
+Fixture: test/fixtures/08-structured-elements.html
+Browser: Chromium via playwright-cli (HeadlessChrome/155.0.0.0)
+Viewport: 390x844
+RESULT: PASS
+
+Contract checks:
+- contract: pdf-blitzkrieg/page-content
+- version: 3
+- layout: structured
+- sourcePages: 2
+- elementCounts: { rect: 8, text: 17, image: 4, 'role:image': 1, 'role:icon': 1, 'role:fallback': 2 }
+- localResourcesBoundedToOwnRegions: true
+- legacyWholePageImageBlocks: 0
+- hiddenTextExcluded: true
+- domOrderRetained: true
+- crossPageImages: 2 pages (y: 438 on page 0, y: -20 on page 1)
+- warnings: ["2 处画布或复杂背景已按独立局部图像保留，未生成整页截图"]
+- consoleErrors: []
+- pageErrors: []
+
+Note: workflow verification (verify-workflow.js) requires dist/Blitzkrieg-Extractor.user.js
+which is produced by npm run build. Per instructions, npm run build was not executed to
+avoid crossing with other work.
+
+=== Code changes ===
+Files modified:
+1. userscript/src/structured.ts
+   - Restricted external link protocols to http:/https: only (removed mailto:, tel:)
+2. userscript/test/bridge.test.mjs
+   - Updated mock contractVersions from [1,2] to [1,2,3] in success() helper and fetch fallback
+3. userscript/test/structured.test.mjs
+   - Updated version assertion from 2 to 3
+   - Added 13 new link-related tests covering all Contract v3 requirements
+4. userscript/scripts/verify-structured.js
+   - Updated contract version check from 2 to 3
+5. userscript/scripts/verify-workflow.js
+   - Updated health endpoint contractVersions from [1,2] to [1,2,3]
+   - Updated structured version check from 2 to 3

@@ -1,20 +1,64 @@
 # Verifier 索引
 
-## 当前版本：v0.3.0／versionCode 9
+## 当前版本：v0.3.4／versionCode 13／油猴脚本 0.3.4
 
-当前发布候选只声明本地闭环通过，最终验收口径为 `PASS_FOR_ARTIFACT_JVM_AND_LOCAL_CHROMIUM_CHECKS_ONLY`。
+当前版本采用统一的活跃验收工具集 `verifier/tool/` 与发布配置 `verifier/releases/`。**`v1`–`v6` 子目录、各版本 `acceptance.md` 与根 `verify_artifact.py` 作为历史版本的冻结快照原路径、原字节保留**，只用于复核对应历史批次，**不再作为当前版本的验收入口，也不要照抄旧脚本里的 Usage 路径运行**。
 
-### 验收标准与工具
+### 当前活跃验收工具（`verifier/tool/`）
 
-- `v2/acceptance.md`：v0.3.0 发布恢复验收标准。覆盖现场恢复、完整 Temurin JDK、Platform 35 逐文件一致、最终干净构建、APK／脚本一致、文档与 NOT_RUN 边界、公私仓顺序同步及验证留痕。
-- `v2/preflight.py`：只读环境预检。检查固定官方 Platform 35 形态（14,000 项、11,163 文件、2,837 目录、0 符号链接）、全量 SHA-256、四个关键文件固定官方哈希、完整 JDK、Build Tools 与 `local.properties`。
-- `v2/parallel_tree.py`、`v2/repair_platform35.sh`：有界、可续跑的并行内容同步与替换工具。先在暂存树复制和全量比较，通过后才重命名，并保留回滚备份；不保留所有者、权限或时间戳作为 SDK 内容验收条件。
-- `v2/source_fingerprint.py`：对显式源码输入计算确定性 SHA-256 指纹，用于证明构建前后及隔离构建副本与原始工作区一致。
-- `v2/final_build.sh`：最终干净构建入口。要求 187 与 219 成功，在本地隔离工作区和本地 SDK 覆盖层执行 clean、字体校验、JVM 测试、App 与测试 APK 任务，再拷回 XML 和 APK 供验收。
-- `v2/logged_run.py`：通用验证执行器，记录 UTC 起止时间、真实 argv、退出码和 `.exit`；超时会终止子进程组并记 124。
-- `verify_artifact.py`：严格产物验收器。检查 187／169／219 的退出码、整行唯一标记、源码新鲜度和指纹，测试 XML 与隔离构建原文件字节一致，以及 APK／脚本／字体／签名／静态边界和 NOT_RUN 输出。
+| 模块 | 职责与设计要点 |
+|---|---|
+| `logged_run.py` | 运行留痕器：默认 `O_EXCL` 语义拒绝覆盖已有 `.log`/`.exit`；启动前先把 `.exit` 原子写成 `RUNNING`；`Popen` 启动失败也原子写入 `127`；超时会杀整个进程组并返回 `124`；日志保留 `UTC start:`/`COMMAND:`/`UTC end:`/`EXIT_CODE=` 协议。run_id 严格校验禁止 `/` 与 `..` 路径穿越 |
+| `process_utils.py` | 子进程硬超时执行器：独立会话、超时 `SIGKILL` 整个进程组并按 `/proc` PPID 链清理逃逸孙进程、最终 `wait` 回收，不依赖固定 PID 复用 |
+| `fs_utils.py` | 树哈希/类型感知比较（区分同名文件与目录）、`assert_not_symlink_root`（在 `resolve()` 前检查符号链接）、带进程级截止时间的 `io_with_deadline`、基于 `renameat2(RENAME_EXCHANGE)`（不支持时带唯一 UUID 备份与校验回滚）的原子目录替换、基于 `fcntl.flock` 的构建互斥锁（替代 `ps | grep` 猜测） |
+| `fingerprint.py` | 全量构建输入清单：覆盖 `app/src`、`core/src`、`bridge/src`、`benchmark/android`、`userscript/src`（含 `meta.js` 与内嵌 raw 资源）、各模块与 `benchmark/runner` Gradle 文件、`settings.gradle.kts`、`gradle.properties` 等；显式排除机器本地的 `local.properties`；扫描根或子项出现 symlink 直接拒绝 |
+| `clean_build.py` | 干净隔离构建编排：非 FUSE `/tmp` 全新工作区（不存在或为空目录）、`flock` 全局构建锁；分开执行 Gradle `clean` 与带 `--no-build-cache` 的构建/测试调用；在干净副本跑 `npm run typecheck` → `npm test` → `npm run build` 后才生成双向 `inputManifest`，并同步 `app/src/main/res/raw`；输出 `build-result.json`（记录 argv、退出码、XML 与 APK 哈希、步骤日志 SHA-256） |
+| `verify_release.py` | 配置驱动的产物验收器：每个检查独立捕获异常并支持惰性计算详情（缺文件也输出完整 JSON `FAIL` 而不崩溃）；校验 `REPO == ws == inputManifest` **双向集合与哈希完全相等**；交付脚本、`dist`、`raw`、干净构建新产出、APK 内嵌 `res/raw` **六方字节一致**；JUnit XML 集合与哈希绑定构建清单、精确总数/跳过白名单与必需测试方法 0 跳过校验；Node TAP 失败与跳过计数；`apksigner` 返回码与钉死证书 SHA-256、`aapt2 badging`/`xmltree` 包名/版本/SDK/scheme/FileProvider；字体 `font_audit` 端到端检查；117 与 655 个历史基线文件哈希保全；验收工具自测门禁；无设备时 `deviceInstrumentation` 明确输出 `"NOT_RUN"`、总体结果为 `PASS_LOCAL_ONLY_DEVICE_NOT_RUN`（绝不冒充设备通过） |
+| `font_audit.py` | 独立字体审计：fontTools `bestCmap` 映射一一对应（0 重复 glyph）+ MuPDF/FreeType 实际嵌入 PDF 后 `get_text()` 码点逐一回环一致（已在旧 OTF 上红灯验证能抓出 `•`→`・` U+30FB 错映射） |
+| `verify_remote_sync.py` | 未来远端同步回读校验器（离线函数，本工具自身不访问 GitHub）：要求私有仓所有文件在**同一目标 commit** 回读、117 等不变量精确匹配、公网脚本固定 commit 与 README 引用一致、`dependabot` 等受保护引用不变、远端无根 APK/`local.properties` 等禁传文件。已含正反例单元自测 |
 
-### 当前有效证据
+### 复现命令
+
+```bash
+# 1. 全局串行构建工具（沙箱内多进程共用时，所有 Gradle 经包装器 flock 排队并限制内存）
+python3 verifier/tool/clean_build.py   --ws /tmp/pdfb-v034-clean-ws   --out /tmp/pdfb-v034-build-result.json   --runs-dir verifier/runs   --run-id-prefix <全新的三位数字前缀>   # 绝不复用已有编号；本版有效记录编号见下节
+
+# 2. 发布产物严格验收（--require-device 在连接真机/模拟器时强制 L3 instrumentation 必须执行并通过）
+python3 verifier/tool/verify_release.py   --profile verifier/releases/v0.3.4.json   --build-result /tmp/pdfb-v034-build-result.json   --out verifier/runs/<全新编号>-v034-release-verification.json
+
+# 3. 验收工具自身单元测试（18 项，覆盖陈旧 .exit、启动失败 127、超时杀孙进程、symlink、额外源码、skip 等）
+cd verifier/tool && python3 -m unittest test_tool.py -v
+```
+
+### v0.3.4 当前有效证据与测试统计
+
+- **统一验收器结论**：`PASS_LOCAL_ONLY_DEVICE_NOT_RUN`（`allChecksPassed=true`，`deviceInstrumentation="NOT_RUN"`），完整机器可读报告见 `verifier/runs/341-v034-release-verification-result.json`（同名/日志凭证见 `verifier/runs/` 相邻编号记录）。含义：本地 JVM 单测、脚本单测与类型检查、干净构建脚本重建、六方字节一致、APK 签名/包信息/ZIP CRC、字体端到端审计、历史证据保全与验收工具自测全部通过；**L3 设备 instrumentation 因本环境无设备未执行，不冒充通过**。
+- **测试统计（来自干净构建工作区原始 XML 与 TAP 日志，SHA-256 绑定构建清单）**：
+  - Core JVM：11 个 suite／87 项（失败 0、错误 0、跳过 1）（唯一跳过项为 ADR-001 明确白名单 `RobolectricPdfSpikeTest.pdfDocumentBytesRoundTripThroughIndependentPdfBox`，在验收器中按精确 `Class#method` 白名单放行，任何额外 skip 都会判失败）。
+  - Bridge JVM：3 个 suite／25 项（失败 0、错误 0、跳过 0）（含真实本地 socket 的 400/411/413、keep-alive 复用与早拒关闭、start-stop-start 重启、过载恢复测试）。
+  - App JVM：1 个 suite／4 项（失败 0、错误 0、跳过 0）（纯 JVM 深链配对策略、ASCII 令牌校验与分享块/页预算测试；App 不再是 `NO-SOURCE`）。
+  - 跨语言契约门禁 `ContractParityTest` 包含在 Core JVM 内：真实 Chromium 采集并导出的 7 份契约 JSON 全部通过 `ContractParser.parse` 且链接/fragment 数一致，未跳过。`requiredTestCases` 共 62 个指定必需行为用例经校验 0 缺失、0 跳过。
+  - 用户脚本：typecheck（`tsc --noEmit`）0 错误；Node/TAP `130/130` 通过（fail 0、skipped 0）。测试 bundle 输出到 `userscript/test/.build/`，`dist/` 只含正式脚本。
+- **干净构建与脚本六方一致性**：在 `/tmp` 非 FUSE 全新目录执行单独 Gradle `clean` 后，以 `--no-build-cache --no-daemon` 执行 7 个精确任务（精确任务名匹配，非前缀匹配），`BUILD SUCCESSFUL in 1m 56s`，190 个 actionable tasks（190 executed、0 up-to-date）。日志 `335-v034-gradle-build-and-unit-tests.log`（SHA-256 `ac431b453ad8fb8a9b081083611e87b97c32772e4ea53b8ed444d71c87351e27`）与 `build-result.json` 记录的输入 manifest 双向核对 `repo == ws == inputManifest`。正式构建在干净工作区执行了 `npm run build` 后，`dist` 脚本、`app/src/main/res/raw`、仓库两处副本、交付脚本及 APK 内嵌 `res/raw/blitzkrieg_extractor_user.js` 六方字节一致：180,092 字节，SHA-256 `174b6d17b1575dd05b70d334415980dc1a5ecd658074c45b2945b2ff38e794f4`。
+- **交付产物**：APK `22,564,321` 字节，SHA-256 `21643c293b00862df9818daddf392d159c73d580735d0435f535bb0156e2a8f9`，debug 证书 SHA-256 `e1758d37cef7a95d888580b0f522524c2481bb764e1dbd5d4093d3344a91f436`；脚本 SHA-256 `174b6d17b1575dd05b70d334415980dc1a5ecd658074c45b2945b2ff38e794f4`，Git blob `216e0f92ab203f9a22eafe25fc723460234bfaa1`。
+- **失败尝试留痕**：`334-v034-userscript-*`（typecheck `.exit=1`）是首次干净构建尝试的真实失败记录——FUSE 不保存 `.bin` 符号链接导致 `node_modules/.bin/tsc` 复制为含相对路径 `require('../lib/tsc.js')` 的普通文件，在新目录找不到 `lib/tsc.js`；在 `clean_build.py` 中改为按各包 `package.json` 的 `bin` 字段重建真实 symlink 后，以全新编号前缀 `335-v034` 重跑成功。`334` 日志与 `.exit` 原样保留，未覆盖或删除。所有 v0.3.4 前已有历史证据（`evidence-baseline.json` 中 655 个文件）经哈希逐一核验 0 修改、0 缺失。
+
+### 设备、真实宿主与性能边界（v0.3.4）
+
+- 本沙箱容器无可用 Android 真机/模拟器（`/dev/kvm` 不存在，`adb devices` 无在线设备），L3 Android `PdfDocument` instrumentation 在本环境中 **`NOT_RUN`**。Core、App（含深链确认与手动停止旋转回归）、桥及独立 `:benchmark:runner` 测试 APK 均已编译打包成功并通过 CRC 检查。
+- 生产代码已修复旧仪器测试中陈旧的小写 `"complete"`、`min` 缩放坐标与图标外采样点断言，但修复后的断言**仍需在连接设备后通过 `:core:connectedDebugAndroidTest`、`:app:connectedDebugAndroidTest` 或 `--require-device` 实跑裁决**，不能以编译通过代证。
+- 真实 Android Tampermonkey／X 浏览器宿主、真实 PDF 阅读器内 URI 点击与 GoTo 跳转、真机端到端生成、Android Edge 与系统打印同条件性能对比均为 **`NOT_RUN`**。
+- 桌面 Chromium 采集与站点行为验证是独立证据层：历史 run 330 已采集桌面 Chromium 访问 `m.bilibili.com` 的真实链接并经 JVM `PdfLinkPostProcessor` 写入 PDF 由 PyMuPDF 审计；本环境线上搜狐重定向至 `/limit/` 仍无法完成整页验收。桌面 Chromium／mock 桥／PyMuPDF 均不等价于手机端真实阅读器点击。
+
+---
+
+## 历史档案：v0.3.0 及更早版本（冻结快照，原样保留）
+
+以下内容完整保留自历史版本索引。其中的版本号、测试统计（如 Core 54 项、Bridge 16 项、脚本 85 项、App `NO-SOURCE`、证书 `99d340…`）、证书覆盖安装说明与文件指针均**仅描述对应历史版本**，不代表当前 v0.3.4 状态。
+
+> 当时 v0.3.0／versionCode 9 的本地结论为 `PASS_FOR_ARTIFACT_JVM_AND_LOCAL_CHROMIUM_CHECKS_ONLY`（口径同下述非设备证明约束）。
+
+### 当时 v0.3.0 的有效证据（历史归档，非当前版本证明）
 
 - `214-v030-reference-package-xml-completion-full-verify-rerun.log`：官方 `platform-35_r02.zip`（64,273,788 字节，SHA-256 `0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0`）CRC 通过；归档 11,162 文件与参考树全部哈希匹配；完整 `package.xml` 补齐后参考树为 14,000 项。`OFFICIAL_REFERENCE_COMPLETE=PASS`。
 - `221-v030-platform35-resumable-repair.log`／`.exit`／`.diff`：持久 Platform 35 暂存同步与全量比较通过、带备份替换成功、退出码 0。当前成功标记为 `STAGING_COMPARISON=PASS`、`REPLACEMENT=PASS`、`POST_REPLACEMENT_REQUIRED_FILES=PASS`、`REPAIR_COMPLETE=PASS`。
@@ -95,3 +139,10 @@ v0.2.0 的当前文档已归档到发布检查重写前的历史版本；旧证�
 - 验收证据只接受当前指定 run 的真实 `.exit` 与日志共同支持的结果；被后续实例污染的共享退出文件、仅有部分日志或被标记为 rejected 的记录一律不用。
 - `PASS_FOR_ARTIFACT_JVM_AND_LOCAL_CHROMIUM_CHECKS_ONLY` 不是设备通过证明。编译、Robolectric 操作历史、桌面 PDFBox、桌面 Chromium、mock 桥和单元测试均不能替代真机、Edge、Tampermonkey 或真实阅读器。
 - `pdftotext` 只证明特定文本对象可提取。PNG／JPG／PDF 设备证据默认不提交远端；保留 JSON／日志中的大小与 SHA-256 供本地复核。旧版本记录继续保留，不构成当前代码回归证明。
+
+> **冻结历史脚本注意**：以下 v3–v6 目录与根 `verify_artifact.py` 为各版本当时的验收快照，保留原路径与内容以便审计对应批次；它们在后续审查中被发现存在部分静态断言误判/漏检或单向比对局限，当前版本统一由 `verifier/tool/` 修正。不要把下列历史通过记录当作 v0.3.4 的验收证据。
+
+- v3（2026-12-25）：针对 GitHub 仓库页问题 PDF 的根因修复验收标准与脚本，见 `verifier/v3/acceptance.md`；只覆盖本轮 UTF-8 解码、隐藏文本过滤、SVG 图标、统一分页缩放、文字绘制与发布同步门禁，不改动 v1/v2 历史目录。
+- v4（2026-12-25T15:47:00Z）：完整继承 v3 产品门槛 G1–G5 与远端 G6，仅修正 `verifier/v4/verify_v031.py` 两处静态断言（排除注释中的 `parseBody()`、改为核验 `local.properties` 不在远端同步映射而非禁止本地构建存在该文件）；v3 脚本失败留痕于 317，318 为并行批次在编辑落盘前启动旧脚本的失败留痕，顺序执行的 v4 有效验收记录为 319。真机／真实阅读器／真实宿主／Edge 对照与 G6 远端同步不在本地通过声明内。
+- v5（2026-12-26）：B站首页 `COS indirection changed` 根因修复验收，见 `verifier/v5/acceptance.md` 与 `verifier/v5/verify_v032.py`；只覆盖 COS 解引用语义等价、防篡改保留、真实 PDF 语料压力与 v0.3.2 干净构建交付，不改动 v1–v4 目录。
+- v6（2026-12-26）：超链接完整复刻修复验收，见 `verifier/v6/acceptance.md` 与 `verifier/v6/verify_v033.py`；覆盖 font-size:0 误杀修复、overflow 热区裁剪、碎片/重叠清理、线上 B站链接（桌面 Chromium 采集 + JVM 原生 PDFBox 后处理 + PyMuPDF 审计，非真机点击）全链路、v0.3.3/脚本 0.3.2 干净构建，不改动 v1–v5 目录。

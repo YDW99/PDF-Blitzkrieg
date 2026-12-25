@@ -1,0 +1,129 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :bridge:generateDebugResValues UP-TO-DATE
+> Task :bridge:generateDebugResources UP-TO-DATE
+> Task :bridge:packageDebugResources UP-TO-DATE
+> Task :bridge:parseDebugLocalResources UP-TO-DATE
+> Task :bridge:generateDebugRFile UP-TO-DATE
+> Task :bridge:javaPreCompileDebug UP-TO-DATE
+> Task :bridge:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:verifyVisualTextFont
+> Task :core:preBuild
+> Task :core:preDebugBuild
+> Task :core:generateDebugResValues UP-TO-DATE
+> Task :core:generateDebugResources UP-TO-DATE
+> Task :core:packageDebugResources UP-TO-DATE
+> Task :core:parseDebugLocalResources UP-TO-DATE
+> Task :core:generateDebugRFile UP-TO-DATE
+> Task :bridge:generateDebugUnitTestStubRFile UP-TO-DATE
+> Task :core:compileDebugKotlin UP-TO-DATE
+> Task :core:javaPreCompileDebug UP-TO-DATE
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:preDebugUnitTestBuild
+> Task :core:writeDebugAarMetadata UP-TO-DATE
+> Task :core:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :core:compileDebugLibraryResources UP-TO-DATE
+> Task :core:generateDebugUnitTestResValues UP-TO-DATE
+> Task :core:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :core:generateDebugUnitTestResources UP-TO-DATE
+> Task :core:mergeDebugUnitTestResources UP-TO-DATE
+> Task :bridge:compileDebugKotlin UP-TO-DATE
+> Task :core:extractDeepLinksDebug UP-TO-DATE
+> Task :bridge:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :bridge:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:processDebugManifest UP-TO-DATE
+> Task :core:processDebugUnitTestManifest UP-TO-DATE
+> Task :core:processDebugUnitTestResources UP-TO-DATE
+> Task :bridge:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :bridge:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :bridge:processDebugJavaRes UP-TO-DATE
+> Task :bridge:processDebugUnitTestJavaRes UP-TO-DATE
+> Task :core:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:mergeDebugShaders UP-TO-DATE
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets UP-TO-DATE
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets UP-TO-DATE
+> Task :core:mergeDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :core:generateDebugUnitTestConfig UP-TO-DATE
+> Task :core:processDebugJavaRes UP-TO-DATE
+> Task :bridge:testDebugUnitTest UP-TO-DATE
+> Task :core:preDebugAndroidTestBuild
+> Task :core:checkDebugAndroidTestAarMetadata UP-TO-DATE
+> Task :core:generateDebugAndroidTestResValues UP-TO-DATE
+> Task :core:mapDebugAndroidTestSourceSetPaths UP-TO-DATE
+> Task :core:generateDebugAndroidTestResources UP-TO-DATE
+> Task :core:mergeDebugAndroidTestResources UP-TO-DATE
+> Task :core:processDebugAndroidTestManifest UP-TO-DATE
+> Task :core:processDebugAndroidTestResources UP-TO-DATE
+> Task :core:compileDebugAndroidTestKotlin UP-TO-DATE
+> Task :core:javaPreCompileDebugAndroidTest UP-TO-DATE
+> Task :core:compileDebugAndroidTestJavaWithJavac NO-SOURCE
+> Task :core:mergeDebugAndroidTestShaders UP-TO-DATE
+> Task :core:compileDebugAndroidTestShaders NO-SOURCE
+> Task :core:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :core:mergeDebugAndroidTestAssets UP-TO-DATE
+> Task :core:compressDebugAndroidTestAssets UP-TO-DATE
+> Task :core:desugarDebugAndroidTestFileDependencies UP-TO-DATE
+> Task :core:dexBuilderDebugAndroidTest
+> Task :core:mergeDebugAndroidTestGlobalSynthetics
+> Task :core:processDebugAndroidTestJavaRes
+> Task :core:mergeDebugAndroidTestJavaResource
+> Task :core:checkDebugAndroidTestDuplicateClasses UP-TO-DATE
+> Task :core:mergeExtDexDebugAndroidTest UP-TO-DATE
+> Task :core:bundleLibRuntimeToDirDebug
+> Task :core:mergeLibDexDebugAndroidTest
+> Task :core:mergeProjectDexDebugAndroidTest
+> Task :core:mergeDebugJniLibFolders
+> Task :core:mergeDebugNativeLibs NO-SOURCE
+> Task :core:copyDebugJniLibsProjectOnly
+> Task :core:mergeDebugAndroidTestJniLibFolders
+> Task :core:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :core:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:validateSigningDebugAndroidTest
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugUnitTestJavaRes UP-TO-DATE
+
+> Task :core:testDebugUnitTest
+
+DirectLinkValidationTest > multiLineLinkProducesPerLineRectangles FAILED
+    java.lang.AssertionError at DirectLinkValidationTest.kt:274
+
+DirectLinkValidationTest > directKotlinCallerRejectsDangerousUriSchemes FAILED
+    java.lang.AssertionError at DirectLinkValidationTest.kt:18
+
+DirectLinkValidationTest > directKotlinCallerRejectsControlCharactersInUri FAILED
+    java.lang.AssertionError at DirectLinkValidationTest.kt:18
+
+DirectLinkValidationTest > directKotlinCallerRejectsRelativeUris FAILED
+    java.lang.AssertionError at DirectLinkValidationTest.kt:18
+
+DirectLinkValidationTest > directKotlinCallerEnforcesDestinationBudgets FAILED
+    java.lang.AssertionError at DirectLinkValidationTest.kt:20
+
+40 tests completed, 5 failed, 1 skipped
+
+> Task :core:testDebugUnitTest FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':core:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///mnt/agents/output/app/core/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 1m 31s
+75 actionable tasks: 16 executed, 59 up-to-date

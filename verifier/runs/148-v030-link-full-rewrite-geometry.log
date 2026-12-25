@@ -1,0 +1,46 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:verifyVisualTextFont
+> Task :core:preBuild
+> Task :core:preDebugBuild
+> Task :core:generateDebugResValues UP-TO-DATE
+> Task :core:generateDebugResources UP-TO-DATE
+> Task :core:packageDebugResources UP-TO-DATE
+> Task :core:parseDebugLocalResources UP-TO-DATE
+> Task :core:generateDebugRFile UP-TO-DATE
+> Task :core:javaPreCompileDebug UP-TO-DATE
+> Task :core:preDebugUnitTestBuild
+> Task :core:writeDebugAarMetadata UP-TO-DATE
+> Task :core:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :core:compileDebugLibraryResources UP-TO-DATE
+> Task :core:generateDebugUnitTestResValues UP-TO-DATE
+> Task :core:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :core:generateDebugUnitTestResources UP-TO-DATE
+> Task :core:mergeDebugUnitTestResources UP-TO-DATE
+> Task :core:extractDeepLinksDebug UP-TO-DATE
+> Task :core:processDebugManifest UP-TO-DATE
+> Task :core:processDebugUnitTestManifest UP-TO-DATE
+> Task :core:processDebugUnitTestResources UP-TO-DATE
+> Task :core:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:mergeDebugShaders UP-TO-DATE
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets UP-TO-DATE
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets UP-TO-DATE
+> Task :core:mergeDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :core:generateDebugUnitTestConfig UP-TO-DATE
+> Task :core:compileDebugKotlin
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibRuntimeToJarDebug
+> Task :core:bundleLibCompileToJarDebug
+> Task :core:processDebugJavaRes UP-TO-DATE
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugUnitTestJavaRes UP-TO-DATE
+> Task :core:testDebugUnitTest
+
+BUILD SUCCESSFUL in 46s
+33 actionable tasks: 7 executed, 26 up-to-date

@@ -2,7 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFile } from "node:fs/promises";
-import bridge from "../dist/bridge.cjs";
+import bridge from "./.build/bridge.cjs";
 const { findBridge, rawRequest, readValue, writeValue } = bridge;
 const originalFetch = globalThis.fetch;
 
@@ -53,7 +53,7 @@ test("legacy GM lexical binding works without a globalThis property", async () =
       calls++;
       options.onload({ status: 200, responseText: '{"ok":true}', response: null });
     };`, context);
-  vm.runInContext(await readFile(new URL("../dist/bridge.cjs", import.meta.url), "utf8"), context);
+  vm.runInContext(await readFile(new URL("./.build/bridge.cjs", import.meta.url), "utf8"), context);
   assert.equal(vm.runInContext("typeof globalThis.GM_xmlhttpRequest", context), "undefined");
   const response = await vm.runInContext(`module.exports.rawRequest({
     method: 'GET', url: 'http://127.0.0.1:47500/v1/health', timeout: 1000
@@ -123,4 +123,15 @@ test("a request host that ignores timeout is aborted by the local watchdog", asy
   globalThis.GM_xmlhttpRequest = () => ({ abort() { aborted = true; } });
   await assert.rejects(rawRequest({ url: "http://127.0.0.1:47500/v1/health", timeout: 15 }), /TIMEOUT/);
   assert.equal(aborted, true);
+});
+
+test("JSON POST requests explicitly declare UTF-8 charset", async () => {
+  const seen = [];
+  globalThis.GM_xmlhttpRequest = (options) => {
+    seen.push(options);
+    options.onload({ status: 200, responseText: '{"ok":true}', response: '{"ok":true}' });
+  };
+  const bridge = (await import("./.build/bridge.cjs?utf8check=1")).default;
+  await bridge.jsonRequest(47500, "POST", "/v1/generate", "tok", JSON.stringify({ text: "中文" }));
+  assert.equal(seen[0].headers["Content-Type"], "application/json; charset=utf-8");
 });

@@ -1,0 +1,489 @@
+
+> blitzkrieg-extractor@0.3.1 build
+> node scripts/build.mjs
+
+
+> blitzkrieg-extractor@0.3.1 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: fetch fallback discovers the bridge without any GM API
+ok 1 - fetch fallback discovers the bridge without any GM API
+  ---
+  duration_ms: 31.731518
+  ...
+# Subtest: fallback storage is memory-only rather than page localStorage
+ok 2 - fallback storage is memory-only rather than page localStorage
+  ---
+  duration_ms: 0.15515
+  ...
+# Subtest: legacy GM lexical binding works without a globalThis property
+ok 3 - legacy GM lexical binding works without a globalThis property
+  ---
+  duration_ms: 5.91048
+  ...
+# Subtest: fetch fallback returns binary image bodies and response headers
+ok 4 - fetch fallback returns binary image bodies and response headers
+  ---
+  duration_ms: 2.10576
+  ...
+# Subtest: legacy GM API accepts a healthy cached port
+ok 5 - legacy GM API accepts a healthy cached port
+  ---
+  duration_ms: 0.76176
+  ...
+# Subtest: a legacy v1-only App is not mistaken for the structured bridge
+ok 6 - a legacy v1-only App is not mistaken for the structured bridge
+  ---
+  duration_ms: 1.02977
+  ...
+# Subtest: modern GM API probes all candidates together and persists the lowest healthy port
+ok 7 - modern GM API probes all candidates together and persists the lowest healthy port
+  ---
+  duration_ms: 1.48696
+  ...
+# Subtest: all unavailable ports return null after exactly eleven probes
+ok 8 - all unavailable ports return null after exactly eleven probes
+  ---
+  duration_ms: 2.260451
+  ...
+# Subtest: a request host that ignores timeout is aborted by the local watchdog
+ok 9 - a request host that ignores timeout is aborted by the local watchdog
+  ---
+  duration_ms: 15.924019
+  ...
+# Subtest: JSON POST requests explicitly declare UTF-8 charset
+ok 10 - JSON POST requests explicitly declare UTF-8 charset
+  ---
+  duration_ms: 3.779879
+  ...
+# Subtest: fixture 1: article, heading and bold run
+ok 11 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 185.196429
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 12 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 139.991432
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 13 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 123.601042
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 14 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 112.961674
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 15 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 129.337612
+  ...
+# Subtest: a successfully decoded currentSrc wins over a stale lazy URL
+ok 16 - a successfully decoded currentSrc wins over a stale lazy URL
+  ---
+  duration_ms: 5.36176
+  ...
+# Subtest: a data-URL placeholder does not hide a real lazy cover
+ok 17 - a data-URL placeholder does not hide a real lazy cover
+  ---
+  duration_ms: 4.01178
+  ...
+# Subtest: image resources retry one transient failure and return binary data
+ok 18 - image resources retry one transient failure and return binary data
+  ---
+  duration_ms: 252.756274
+  ...
+# Subtest: permanent client errors and unsupported contract formats are not retried
+ok 19 - permanent client errors and unsupported contract formats are not retried
+  ---
+  duration_ms: 0.72952
+  ...
+# Subtest: AVIF is available only to the browser visual pipeline and remains size-limited
+ok 20 - AVIF is available only to the browser visual pipeline and remains size-limited
+  ---
+  duration_ms: 0.50967
+  ...
+# Subtest: default A4 portrait content ratio is exactly 746/499
+ok 21 - default A4 portrait content ratio is exactly 746/499
+  ---
+  duration_ms: 0.93178
+  ...
+# Subtest: A4 portrait geometry with default margins
+ok 22 - A4 portrait geometry with default margins
+  ---
+  duration_ms: 0.19783
+  ...
+# Subtest: Letter landscape geometry
+ok 23 - Letter landscape geometry
+  ---
+  duration_ms: 0.12319
+  ...
+# Subtest: zero margins yield larger content area
+ok 24 - zero margins yield larger content area
+  ---
+  duration_ms: 0.09782
+  ...
+# Subtest: custom margins are preserved and validated
+ok 25 - custom margins are preserved and validated
+  ---
+  duration_ms: 0.15307
+  ...
+# Subtest: margin bottom less than 28 still uses 28 for contentBottom
+ok 26 - margin bottom less than 28 still uses 28 for contentBottom
+  ---
+  duration_ms: 0.089
+  ...
+# Subtest: extreme but valid margins still produce adequate content area
+ok 27 - extreme but valid margins still produce adequate content area
+  ---
+  duration_ms: 0.72985
+  ...
+# Subtest: invalid paper throws
+ok 28 - invalid paper throws
+  ---
+  duration_ms: 0.28124
+  ...
+# Subtest: invalid orientation throws
+ok 29 - invalid orientation throws
+  ---
+  duration_ms: 0.16349
+  ...
+# Subtest: invalid margins throw
+ok 30 - invalid margins throw
+  ---
+  duration_ms: 0.18187
+  ...
+# Subtest: missing fields use defaults
+ok 31 - missing fields use defaults
+  ---
+  duration_ms: 0.4603
+  ...
+# Subtest: page range normalizes all and empty to all
+ok 32 - page range normalizes all and empty to all
+  ---
+  duration_ms: 0.20455
+  ...
+# Subtest: page range parses single pages
+ok 33 - page range parses single pages
+  ---
+  duration_ms: 0.26484
+  ...
+# Subtest: page range parses and normalizes ranges
+ok 34 - page range parses and normalizes ranges
+  ---
+  duration_ms: 0.16827
+  ...
+# Subtest: page range merges overlapping intervals
+ok 35 - page range merges overlapping intervals
+  ---
+  duration_ms: 0.118831
+  ...
+# Subtest: page range rejects invalid input
+ok 36 - page range rejects invalid input
+  ---
+  duration_ms: 0.238729
+  ...
+# Subtest: page range rejects empty segments
+ok 37 - page range rejects empty segments
+  ---
+  duration_ms: 0.112531
+  ...
+# Subtest: page range rejects excessive parts
+ok 38 - page range rejects excessive parts
+  ---
+  duration_ms: 0.25804
+  ...
+# Subtest: page range rejects huge page numbers
+ok 39 - page range rejects huge page numbers
+  ---
+  duration_ms: 0.12826
+  ...
+# Subtest: parsePageRange returns merged intervals
+ok 40 - parsePageRange returns merged intervals
+  ---
+  duration_ms: 0.27048
+  ...
+# Subtest: parsePageRange returns empty for invalid input
+ok 41 - parsePageRange returns empty for invalid input
+  ---
+  duration_ms: 0.0759
+  ...
+# Subtest: parsePageRange returns empty for empty segments
+ok 42 - parsePageRange returns empty for empty segments
+  ---
+  duration_ms: 0.05102
+  ...
+# Subtest: printOptionsFromStorage reads saved values exactly
+ok 43 - printOptionsFromStorage reads saved values exactly
+  ---
+  duration_ms: 0.19704
+  ...
+# Subtest: printOptionsFromStorage parses comma margins
+ok 44 - printOptionsFromStorage parses comma margins
+  ---
+  duration_ms: 0.107271
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted paper
+ok 45 - printOptionsFromStorage falls back to defaults on corrupted paper
+  ---
+  duration_ms: 0.06608
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted orientation
+ok 46 - printOptionsFromStorage falls back to defaults on corrupted orientation
+  ---
+  duration_ms: 0.055049
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted margins
+ok 47 - printOptionsFromStorage falls back to defaults on corrupted margins
+  ---
+  duration_ms: 0.059951
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted page range
+ok 48 - printOptionsFromStorage falls back to defaults on corrupted page range
+  ---
+  duration_ms: 0.063751
+  ...
+# Subtest: printOptionsFromStorage falls back when margin string has empty segment
+ok 49 - printOptionsFromStorage falls back when margin string has empty segment
+  ---
+  duration_ms: 0.114429
+  ...
+# Subtest: confirmPrintOptions produces concise summary
+ok 50 - confirmPrintOptions produces concise summary
+  ---
+  duration_ms: 0.084391
+  ...
+# Subtest: planVisualSlices uses custom ratio when provided
+ok 51 - planVisualSlices uses custom ratio when provided
+  ---
+  duration_ms: 0.178729
+  ...
+# Subtest: planVisualSlices ratio defaults preserve old behavior
+ok 52 - planVisualSlices ratio defaults preserve old behavior
+  ---
+  duration_ms: 0.05792
+  ...
+# Subtest: Letter landscape ratio changes slice heights
+ok 53 - Letter landscape ratio changes slice heights
+  ---
+  duration_ms: 0.181029
+  ...
+# Subtest: bounded page preparation activates lazy content and restores scroll
+ok 54 - bounded page preparation activates lazy content and restores scroll
+  ---
+  duration_ms: 47.037997
+  ...
+# Subtest: extractor reads common lazy URLs and excludes hidden placeholders
+ok 55 - extractor reads common lazy URLs and excludes hidden placeholders
+  ---
+  duration_ms: 44.282518
+  ...
+# Subtest: preparation remains bounded when a page grows forever
+ok 56 - preparation remains bounded when a page grows forever
+  ---
+  duration_ms: 16.021899
+  ...
+# Subtest: page preparation honors cancellation and still restores scroll
+ok 57 - page preparation honors cancellation and still restores scroll
+  ---
+  duration_ms: 6.526669
+  ...
+# Subtest: a completed broken image can still be promoted from data-src
+ok 58 - a completed broken image can still be promoted from data-src
+  ---
+  duration_ms: 4.4409
+  ...
+# Subtest: CSS colors retain alpha in Android color order
+ok 59 - CSS colors retain alpha in Android color order
+  ---
+  duration_ms: 1.11904
+  ...
+# Subtest: structured pagination keeps DOM order and assigns each text line once
+ok 60 - structured pagination keeps DOM order and assigns each text line once
+  ---
+  duration_ms: 0.43161
+  ...
+# Subtest: structured capture emits independent text, image and decoration rather than a page image
+ok 61 - structured capture emits independent text, image and decoration rather than a page image
+  ---
+  duration_ms: 67.342066
+  ...
+# Subtest: structured capture propagates cancellation before DOM traversal
+ok 62 - structured capture propagates cancellation before DOM traversal
+  ---
+  duration_ms: 5.081159
+  ...
+# Subtest: collectStructuredLinks resolves relative URLs via document.baseURI
+ok 63 - collectStructuredLinks resolves relative URLs via document.baseURI
+  ---
+  duration_ms: 11.073369
+  ...
+# Subtest: collectStructuredLinks converts same-document \#fragment to goto destination
+ok 64 - collectStructuredLinks converts same-document \#fragment to goto destination
+  ---
+  duration_ms: 9.368549
+  ...
+# Subtest: collectStructuredLinks uses per-line client rects for multi-line anchors
+ok 65 - collectStructuredLinks uses per-line client rects for multi-line anchors
+  ---
+  duration_ms: 9.90603
+  ...
+# Subtest: collectStructuredLinks rejects dangerous URL schemes
+ok 66 - collectStructuredLinks rejects dangerous URL schemes
+  ---
+  duration_ms: 9.822599
+  ...
+# Subtest: collectStructuredLinks rejects control characters in href
+ok 67 - collectStructuredLinks rejects control characters in href
+  ---
+  duration_ms: 6.23457
+  ...
+# Subtest: collectStructuredLinks rejects hidden and zero-area anchors
+ok 68 - collectStructuredLinks rejects hidden and zero-area anchors
+  ---
+  duration_ms: 6.992689
+  ...
+# Subtest: layoutStructuredLinks clips cross-page fragments per slice without giant bounding boxes
+ok 69 - layoutStructuredLinks clips cross-page fragments per slice without giant bounding boxes
+  ---
+  duration_ms: 0.20897
+  ...
+# Subtest: layoutStructuredLinks maps destinations to correct slices
+ok 70 - layoutStructuredLinks maps destinations to correct slices
+  ---
+  duration_ms: 0.11129
+  ...
+# Subtest: collectStructuredLinks deduplicates destinations for duplicate targets
+ok 71 - collectStructuredLinks deduplicates destinations for duplicate targets
+  ---
+  duration_ms: 8.85256
+  ...
+# Subtest: collectStructuredLinks skips missing internal targets
+ok 72 - collectStructuredLinks skips missing internal targets
+  ---
+  duration_ms: 6.866469
+  ...
+# Subtest: collectStructuredLinks reports truncated when link budget exceeded
+ok 73 - collectStructuredLinks reports truncated when link budget exceeded
+  ---
+  duration_ms: 2346.552371
+  ...
+# Subtest: collectStructuredLinks reports truncated when fragment budget exceeded
+ok 74 - collectStructuredLinks reports truncated when fragment budget exceeded
+  ---
+  duration_ms: 117.411953
+  ...
+# Subtest: collectStructuredLinks reports truncated when destination budget exceeded
+ok 75 - collectStructuredLinks reports truncated when destination budget exceeded
+  ---
+  duration_ms: 1967.806262
+  ...
+# Subtest: structured capture preserves links as block metadata, not draw operations
+ok 76 - structured capture preserves links as block metadata, not draw operations
+  ---
+  duration_ms: 10.79648
+  ...
+# Subtest: visually clipped sr-only headings are excluded even when Range returns full text width
+ok 77 - visually clipped sr-only headings are excluded even when Range returns full text width
+  ---
+  duration_ms: 8.79051
+  ...
+# Subtest: decorative aria-hidden SVG icons are visually rendered and local roots reset offsets
+not ok 78 - decorative aria-hidden SVG icons are visually rendered and local roots reset offsets
+  ---
+  duration_ms: 9.38612
+  location: '/mnt/agents/output/app/userscript/test/structured.test.mjs:334:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /top:0/. Input:
+    
+    'display:block;position:static;left:auto;top:auto;margin:0;transform:none;box-sizing:border-box;width:16px;height:16px;max-width:none;max-height:none'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: 'display:block;position:static;left:auto;top:auto;margin:0;transform:none;box-sizing:border-box;width:16px;height:16px;max-width:none;max-height:none'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///mnt/agents/output/app/userscript/test/structured.test.mjs:343:10)
+    Test.runInAsyncScope (node:async_hooks:206:9)
+    Test.run (node:internal/test_runner/test:796:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:526:18)
+    Test.postRun (node:internal/test_runner/test:889:19)
+    Test.run (node:internal/test_runner/test:835:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: collectStructuredLinks drops contained duplicate line fragments for one anchor
+ok 79 - collectStructuredLinks drops contained duplicate line fragments for one anchor
+  ---
+  duration_ms: 8.51435
+  ...
+# Subtest: visual slices prefer element bottoms and remain continuous
+ok 80 - visual slices prefer element bottoms and remain continuous
+  ---
+  duration_ms: 1.23488
+  ...
+# Subtest: visual slices use the A4 content ratio without boundaries
+ok 81 - visual slices use the A4 content ratio without boundaries
+  ---
+  duration_ms: 0.12306
+  ...
+# Subtest: visual slices do not emit a tiny trailing page
+ok 82 - visual slices do not emit a tiny trailing page
+  ---
+  duration_ms: 0.07302
+  ...
+# Subtest: visual slices enforce the page cap and report truncation
+ok 83 - visual slices enforce the page cap and report truncation
+  ---
+  duration_ms: 0.07555
+  ...
+# Subtest: visual slice planning rejects empty dimensions and normalizes an invalid cap
+ok 84 - visual slice planning rejects empty dimensions and normalizes an invalid cap
+  ---
+  duration_ms: 0.3321
+  ...
+# Subtest: visual text lines are assigned once and clipped into their owning slice
+ok 85 - visual text lines are assigned once and clipped into their owning slice
+  ---
+  duration_ms: 0.3456
+  ...
+# Subtest: visual text layout enforces per-slice and per-run budgets with a warning signal
+ok 86 - visual text layout enforces per-slice and per-run budgets with a warning signal
+  ---
+  duration_ms: 3.71671
+  ...
+# Subtest: visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+ok 87 - visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+  ---
+  duration_ms: 0.28994
+  ...
+# Subtest: visual capture propagates cancellation before cloning or rasterization
+ok 88 - visual capture propagates cancellation before cloning or rasterization
+  ---
+  duration_ms: 32.071438
+  ...
+# Subtest: article extraction explicitly identifies its non-visual layout
+ok 89 - article extraction explicitly identifies its non-visual layout
+  ---
+  duration_ms: 36.247928
+  ...
+# Subtest: textNodeLines splits by vertical line position rather than non-monotonic client rect count
+ok 90 - textNodeLines splits by vertical line position rather than non-monotonic client rect count
+  ---
+  duration_ms: 5.00552
+  ...
+1..90
+# tests 90
+# suites 0
+# pass 89
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9494.645744
+RC=1

@@ -1,0 +1,4 @@
+UTC start: 2026-12-24T19:33:18Z
+COMMAND: bash -c 'bash -n verifier/v2/final_build.sh && python3 -c "from pathlib import Path; compile(Path(\"verifier/verify_artifact.py\").read_text(), \"verifier/verify_artifact.py\", \"exec\")"'
+UTC end: 2026-12-24T19:33:19Z
+EXIT_CODE=0

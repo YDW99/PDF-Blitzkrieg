@@ -1,0 +1,13 @@
+UTC start: 2026-12-25T19:18:10.903Z
+COMMAND: python3 verifier/tool/verify_release.py --profile verifier/releases/v0.3.4.json --build-result /tmp/pdfb-v034-build-result.json --out /mnt/agents/output/app/verifier/runs/340-v034-release-verification-result.json
+{
+  "result": "FAIL",
+  "deviceInstrumentation": "NOT_RUN",
+  "failedChecks": [
+    "apk_signature_badging_manifest"
+  ],
+  "out": "/mnt/agents/output/app/verifier/runs/340-v034-release-verification-result.json"
+}
+
+UTC end: 2026-12-25T19:19:29.316Z
+EXIT_CODE=1

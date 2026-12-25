@@ -1,0 +1,41 @@
+UTC start: 2026-12-14T06:20:07Z
+COMMAND: compile parallel_tree.py; bash -n repair_platform35.sh; isolated copy/compare/type-reconciliation/symlink/same-size-rewrite self-test
+COMMAND: /usr/local/bin/python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py copy /tmp/parallel-tree-test-203/source /tmp/parallel-tree-test-203/target
+MODE=copy SOURCE=/tmp/parallel-tree-test-203/source TARGET=/tmp/parallel-tree-test-203/target
+COPY_REMOVED_EXTRA_ENTRIES=3
+COPY_DIRECTORIES=1 COPY_SYMLINKS=1
+COPY_PROGRESS=2/2
+COPY_FILES=2 COPY_WORKERS=16
+COPY_STRUCTURE=PASS
+TRANSIENT_IO_RETRIES=0
+COMMAND: /usr/local/bin/python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py compare /tmp/parallel-tree-test-203/source /tmp/parallel-tree-test-203/target
+MODE=compare SOURCE=/tmp/parallel-tree-test-203/source TARGET=/tmp/parallel-tree-test-203/target
+SOURCE_ENTRIES=4 TARGET_ENTRIES=4
+ONLY_SOURCE=0 ONLY_TARGET=0
+METADATA_MISMATCH=0
+HASH_PROGRESS=2/2
+FILES_HASHED=2
+CONTENT_MISMATCH=0
+COMPARE_WORKERS=16 TRANSIENT_IO_RETRIES=0
+TREE_COMPARISON=PASS
+COMMAND: /usr/local/bin/python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py copy /tmp/parallel-tree-test-203/source /tmp/parallel-tree-test-203/target
+MODE=copy SOURCE=/tmp/parallel-tree-test-203/source TARGET=/tmp/parallel-tree-test-203/target
+COPY_REMOVED_EXTRA_ENTRIES=0
+COPY_DIRECTORIES=1 COPY_SYMLINKS=1
+COPY_PROGRESS=2/2
+COPY_FILES=2 COPY_WORKERS=16
+COPY_STRUCTURE=PASS
+TRANSIENT_IO_RETRIES=0
+COMMAND: /usr/local/bin/python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py compare /tmp/parallel-tree-test-203/source /tmp/parallel-tree-test-203/target
+MODE=compare SOURCE=/tmp/parallel-tree-test-203/source TARGET=/tmp/parallel-tree-test-203/target
+SOURCE_ENTRIES=4 TARGET_ENTRIES=4
+ONLY_SOURCE=0 ONLY_TARGET=0
+METADATA_MISMATCH=0
+HASH_PROGRESS=2/2
+FILES_HASHED=2
+CONTENT_MISMATCH=0
+COMPARE_WORKERS=16 TRANSIENT_IO_RETRIES=0
+TREE_COMPARISON=PASS
+PARALLEL_TREE_SELF_TEST=PASS
+UTC end: 2026-12-14T06:20:08Z
+EXIT_CODE=0

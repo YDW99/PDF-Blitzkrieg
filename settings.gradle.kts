@@ -11,4 +11,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "pdf-blitzkrieg"
-include(":core", ":bridge", ":app", ":benchmark:inspector")
+include(":core", ":bridge", ":app", ":benchmark:inspector", ":benchmark:runner")

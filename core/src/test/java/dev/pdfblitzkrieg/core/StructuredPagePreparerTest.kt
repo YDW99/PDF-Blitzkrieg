@@ -107,4 +107,39 @@ class StructuredPagePreparerTest {
 
     private fun firstBitmapRecycled(page: PreparedPage): Boolean =
         page.ops.filterIsInstance<StructuredImageOp>().all { it.bitmap.isRecycled }
+
+    @Test fun uniformScaleIsIndependentOfSliceHeight() {
+        fun fragment(sourceHeight: Float): android.graphics.RectF {
+            val layout = Block.Layout(
+                390f, sourceHeight, emptyList(),
+                links = listOf(LayoutLink(
+                    listOf(SourceRect(10f, 10f, 30f, 20f)),
+                    LayoutAction.Uri("https://example.test"),
+                )),
+            )
+            val chunk = PagePreparer(CancellationToken(), null, PageGeometry.DEFAULT)
+                .prepare(0, PageContent(listOf(layout)), emptyMap())
+            return try { android.graphics.RectF(chunk.pages.single().links.single().fragments.single()) }
+                finally { chunk.close() }
+        }
+        val shortSlice = fragment(200f)
+        val tallSlice = fragment(2000f)
+        assertEquals(shortSlice.left, tallSlice.left, 0.0001f)
+        assertEquals(shortSlice.top, tallSlice.top, 0.0001f)
+        assertEquals(shortSlice.bottom, tallSlice.bottom, 0.0001f)
+    }
+
+    @Test fun structuredTextDrawDoesNotHorizontallyStretchGlyphs() {
+        val op = StructuredTextOp(
+            LayoutElement.Text("Hello", 10f, 10f, 500f, 20f, 14f),
+            390f, 600f, null, PageGeometry.DEFAULT,
+        )
+        val bitmap = Bitmap.createBitmap(595, 842, Bitmap.Config.ARGB_8888)
+        try {
+            op.draw(Canvas(bitmap))
+            val field = op.javaClass.getDeclaredField("paint").apply { isAccessible = true }
+            val paint = field.get(op) as android.graphics.Paint
+            assertEquals(1f, paint.textScaleX, 0.0001f)
+        } finally { bitmap.recycle() }
+    }
 }

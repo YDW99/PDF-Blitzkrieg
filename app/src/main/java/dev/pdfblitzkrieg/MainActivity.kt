@@ -1,6 +1,7 @@
 package dev.pdfblitzkrieg
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -15,29 +16,28 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import dev.pdfblitzkrieg.bridge.OutputTransaction
 import dev.pdfblitzkrieg.core.Block
-import dev.pdfblitzkrieg.core.GenerationOptions
 import dev.pdfblitzkrieg.core.Meta
 import dev.pdfblitzkrieg.core.PageContent
 import dev.pdfblitzkrieg.core.PageContentContract
-import dev.pdfblitzkrieg.core.PdfForge
-import dev.pdfblitzkrieg.core.RenderTask
 import dev.pdfblitzkrieg.core.TextRun
-import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
     private val tokens by lazy { TokenStore(this) }
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "blitzkrieg-ui-cleanup").apply { isDaemon = true }
+    }
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var statusValue: TextView
     private lateinit var portValue: TextView
@@ -46,12 +46,25 @@ class MainActivity : Activity() {
     private lateinit var outputValue: TextView
     private lateinit var cleanupValue: TextView
     private lateinit var openButton: Button
+    private lateinit var sampleButton: Button
+    private lateinit var sharedButton: Button
     private lateinit var sharedSection: LinearLayout
     private lateinit var sharedPreview: TextView
     private var sharedPayload: SharedPayload? = null
     private var lastUri: Uri? = null
-    private var directTask: RenderTask? = null
     private var cleanupRunning = false
+    private var pairingDialog: AlertDialog? = null
+
+    private val directStateListener: (DirectPdfRunner.State) -> Unit = { state ->
+        handler.post {
+            if (isFinishing) return@post
+            if (!::outputValue.isInitialized) return@post
+            outputValue.text = state.statusText
+            lastUri = state.lastUri?.let(Uri::parse)
+            openButton.visibility = if (state.openVisible) View.VISIBLE else View.GONE
+            renderDirectButtons(state.running)
+        }
+    }
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -65,8 +78,11 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.rgb(8, 15, 28)
         window.navigationBarColor = Color.rgb(8, 15, 28)
         setContentView(buildContent())
+        DirectPdfRunner.addListener(directStateListener)
         handleIntent(intent)
-        if (!BridgeForegroundService.running) BridgeForegroundService.start(this)
+        if (!BridgeForegroundService.running && !BridgeForegroundService.manuallyStopped) {
+            BridgeForegroundService.start(this, manual = false)
+        }
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
@@ -78,7 +94,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!BridgeForegroundService.running && !BridgeForegroundService.manuallyStopped) BridgeForegroundService.start(this)
+        if (!BridgeForegroundService.running && !BridgeForegroundService.manuallyStopped) {
+            BridgeForegroundService.start(this, manual = false)
+        }
         handler.removeCallbacks(refresh)
         handler.post(refresh)
     }
@@ -89,7 +107,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        directTask?.cancel()
+        pairingDialog?.dismiss()
+        pairingDialog = null
+        // Direct PDF tasks belong to DirectPdfRunner (process-scoped) and intentionally survive rotation.
+        DirectPdfRunner.removeListener(directStateListener)
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -122,7 +143,9 @@ class MainActivity : Activity() {
         toggleButton = action("启动本地桥", true) {
             if (BridgeForegroundService.running) {
                 startService(Intent(this, BridgeForegroundService::class.java).setAction(BridgeForegroundService.ACTION_STOP))
-            } else BridgeForegroundService.start(this)
+            } else {
+                BridgeForegroundService.start(this, manual = true)
+            }
             handler.postDelayed({ updateStatus() }, 500)
         }
         bridgeCard += toggleButton
@@ -141,6 +164,7 @@ class MainActivity : Activity() {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PDF Blitzkrieg token", tokens.token()))
             toast("令牌已复制")
         }
+        security += action("手动配对令牌", false) { showManualPairingDialog() }
         security += action("重新生成令牌", false) {
             tokenValue.text = tokens.regenerate()
             toast("新令牌已生效，请同步更新油猴脚本")
@@ -150,9 +174,9 @@ class MainActivity : Activity() {
         val generateCard = card()
         generateCard += text("验证核心引擎", 17, INK, true)
         generateCard += text("生成一份含标题、长段落和表格的 3 页测试文档，直接写入 Downloads / PDF Blitzkrieg。", 13, MUTED)
-        val sampleButton = action("生成测试 PDF", true) { generate(testContract(), it as Button) }
+        sampleButton = action("生成测试 PDF", true) { onDirectButtonClicked(isSample = true) }
         generateCard += sampleButton
-        outputValue = text("尚未生成", 13, MUTED).apply { id = R.id.output_status }
+        outputValue = text(DirectPdfRunner.currentState().statusText, 13, MUTED).apply { id = R.id.output_status }
         generateCard += outputValue
         openButton = action("打开最近生成的 PDF", false) { openLastPdf() }.apply { visibility = View.GONE }
         generateCard += openButton
@@ -170,14 +194,13 @@ class MainActivity : Activity() {
         sharedSection += text("已接收分享内容", 17, INK, true)
         sharedPreview = text("", 14, MUTED).apply { maxLines = 5 }
         sharedSection += sharedPreview
-        sharedSection += action("生成分享内容 PDF", true) {
-            sharedPayload?.let { payload -> generate(payload.toContract(), it as Button) }
-        }
+        sharedButton = action("生成分享内容 PDF", true) { onDirectButtonClicked(isSample = false) }
+        sharedSection += sharedButton
         content += sharedSection
 
         val browser = card()
         browser += text("浏览器接入", 17, INK, true)
-        browser += text("1. 安装并启用油猴脚本；打开本 App 会自动启动本地桥。\n2. 复制上方令牌，在脚本菜单中设置。\n3. 回到网页，点击右下角「生成 PDF」。\n\n浏览器必须与 App 位于同一台 Android 设备；电脑浏览器不能用 127.0.0.1 访问手机。Chrome Android 不支持扩展时，直接使用系统「分享 → PDF Blitzkrieg」。若浏览器要求本地网络访问（LNA），请仅允许本机回环连接。", 14, MUTED).apply { setLineSpacing(0f, 1.3f) }
+        browser += text("1. 安装并启用油猴脚本；打开本 App 会自动启动本地桥。\n2. 复制上方令牌，在脚本菜单中设置；也可点网页生成链接拉起确认配对。\n3. 回到网页，点击右下角「生成 PDF」。\n\n浏览器必须与 App 位于同一台 Android 设备；电脑浏览器不能用 127.0.0.1 访问手机。Chrome Android 不支持扩展时，直接使用系统「分享 → PDF Blitzkrieg」。若浏览器要求本地网络访问（LNA），请仅允许本机回环连接。", 14, MUTED).apply { setLineSpacing(0f, 1.3f) }
         browser += action("分享油猴脚本", false) { shareUserscript() }
         content += browser
 
@@ -185,6 +208,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(22), 0, 0)
         }
+        renderDirectButtons(DirectPdfRunner.currentState().running)
         updateStatus()
         return scroll
     }
@@ -194,16 +218,86 @@ class MainActivity : Activity() {
             sharedPayload = payload
             sharedSection.visibility = View.VISIBLE
             sharedPreview.text = payload.text.take(1_200)
-            toast("已接收内容，请确认后生成")
+            toast(if (payload.truncatedInput) "已接收内容（超长部分已按预算截断），请确认后生成" else "已接收内容，请确认后生成")
         }
         if (DeepLinkInlet.isGenerate(intent)) {
-            DeepLinkInlet.token(intent)?.let {
-                tokens.adopt(it)
-                tokenValue.text = it
+            val currentToken = tokens.token()
+            val decision = decideBridgePairing(currentToken, DeepLinkInlet.rawToken(intent))
+            when (decision.mode) {
+                PairingMode.START_ONLY -> {
+                    if (decision.invalidTokenProvided) {
+                        toast("深链令牌格式无效（仅支持 32–128 位 ASCII 字符），已忽略且未替换当前令牌")
+                    } else {
+                        toast("本地桥已启动，正在等待浏览器自动重连")
+                    }
+                    BridgeForegroundService.start(this, manual = true)
+                }
+                PairingMode.CONFIRM_REQUIRED -> {
+                    val candidate = decision.candidateToken ?: return
+                    if (pairingDialog?.isShowing == true) {
+                        toast("已有令牌替换确认对话框，请先处理后再发起新的配对请求")
+                        return
+                    }
+                    val origin = intent.data?.let { "${it.scheme}://${it.host}" } ?: "外部应用"
+                    val dialog = AlertDialog.Builder(this)
+                        .setTitle("是否用新令牌替换当前令牌？")
+                        .setMessage(
+                            "来源：$origin\n\n" +
+                                "当前令牌尾号：…${currentToken.takeLast(6)}\n" +
+                                "新令牌尾号：…${candidate.takeLast(6)}\n\n" +
+                                "只有你确认替换后，新令牌才会写入并用于本地桥；未确认前当前令牌保持不变。",
+                        )
+                        .setPositiveButton("替换并启动") { _, _ ->
+                            try {
+                                tokens.adopt(candidate)
+                                tokenValue.text = candidate
+                                BridgeForegroundService.start(this, manual = true)
+                                toast("已替换令牌并启动本地桥")
+                            } catch (error: Throwable) {
+                                toast("令牌替换失败：${error.message ?: error.javaClass.simpleName}")
+                            }
+                        }
+                        .setNegativeButton("保留原令牌启动") { _, _ ->
+                            BridgeForegroundService.start(this, manual = true)
+                            toast("已保留原令牌启动本地桥")
+                        }
+                        .setNeutralButton("取消", null)
+                        .setOnDismissListener { pairingDialog = null }
+                        .create()
+                    pairingDialog = dialog
+                    dialog.setCancelable(false)
+                    dialog.show()
+                }
             }
-            BridgeForegroundService.start(this)
-            toast("本地桥已启动，正在等待浏览器自动重连")
         }
+    }
+
+    private fun showManualPairingDialog() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            hint = "粘贴 32–128 位 ASCII 令牌"
+            setTextColor(INK)
+        }
+        val container = LinearLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("手动配对桥令牌")
+            .setMessage("请输入油猴脚本菜单中显示的令牌，确认后立即生效。")
+            .setView(container)
+            .setPositiveButton("保存令牌") { _, _ ->
+                val candidate = input.text.toString().trim()
+                try {
+                    tokens.adopt(candidate)
+                    tokenValue.text = candidate
+                    toast("令牌已更新并立即生效")
+                } catch (error: Throwable) {
+                    toast("令牌格式无效：需 32–128 位字母、数字、- 或 _")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun updateStatus() {
@@ -213,61 +307,36 @@ class MainActivity : Activity() {
         statusValue.setTextColor(if (running) Color.rgb(52, 211, 153) else INK)
         portValue.text = when {
             running -> "http://127.0.0.1:${BridgeForegroundService.port} · Contract v1／v2／v3"
-            BridgeForegroundService.lastError != null -> "启动失败：${BridgeForegroundService.lastError}"
+            BridgeForegroundService.lastError != null -> "提示：${BridgeForegroundService.lastError}"
             else -> "启动后顺序探测端口 47500–47510"
         }
         toggleButton.text = if (running) "停止本地桥" else "启动本地桥"
     }
 
-    private fun generate(contract: PageContentContract, button: Button) {
-        if (directTask != null) {
-            toast("已有 PDF 正在生成")
+    private fun renderDirectButtons(running: Boolean) {
+        if (::sampleButton.isInitialized) {
+            sampleButton.text = if (running) "取消正在生成的 PDF" else "生成测试 PDF"
+            sampleButton.isEnabled = true
+        }
+        if (::sharedButton.isInitialized) {
+            sharedButton.text = if (running) "取消正在生成的 PDF" else "生成分享内容 PDF"
+            sharedButton.isEnabled = true
+        }
+    }
+
+    private fun onDirectButtonClicked(isSample: Boolean) {
+        if (DirectPdfRunner.currentState().running) {
+            DirectPdfRunner.cancelCurrent()
             return
         }
-        val task = RenderTask()
-        directTask = task
-        button.isEnabled = false
-        outputValue.text = "正在准备页面并串行写入…"
-        worker.execute {
-            var transaction: OutputTransaction? = null
-            var committed = false
-            try {
-                task.cancellation.throwIfCancelled()
-                val activeTransaction = OutputStore(applicationContext).create(contract.meta.title)
-                transaction = activeTransaction
-                val stats = activeTransaction.outputStream.use {
-                    PdfForge.generate(
-                        contract, it,
-                        options = GenerationOptions(
-                            visualTextAssets = applicationContext.assets,
-                            linkContext = applicationContext,
-                            temporaryDirectory = cacheDir,
-                        ),
-                        task = task,
-                    )
-                }
-                task.cancellation.throwIfCancelled()
-                val result = activeTransaction.commit(stats)
-                committed = true
-                lastUri = Uri.parse(result.uri)
-                runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
-                    outputValue.text = "已生成 ${result.pages} 页 · ${(result.sizeBytes / 1024.0).roundToInt()} KiB · ${result.durationMs} ms"
-                    openButton.visibility = View.VISIBLE
-                    button.isEnabled = true
-                    toast("PDF 已写入下载目录")
-                }
-            } catch (error: Throwable) {
-                runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
-                    outputValue.text = if (task.isCancellationRequested) "已取消，未完成文件已清理" else "生成失败：${error.message ?: error.javaClass.simpleName}"
-                    button.isEnabled = true
-                }
-            } finally {
-                if (!committed) try { transaction?.abort() } catch (_: Throwable) { }
-                directTask = null
-            }
-        }
+        val started = DirectPdfRunner.start(
+            applicationContext,
+            contractProvider = if (isSample) ({ testContract() }) else ({ sharedPayload?.toContract() ?: testContract() }),
+            onCommitted = {
+                handler.post { if (!isFinishing) toast("PDF 已写入下载目录") }
+            },
+        )
+        if (!started) toast("已有 PDF 正在生成")
     }
 
     private fun cleanupTemporaryFiles(button: Button) {

@@ -1,0 +1,27 @@
+summary_utc=2026-12-07T07:18:40.981338+00:00
+build_log=verifier/runs/136-v020-baseline-clean-build-full-jdk.log
+build_exit_code=0
+core: xml_files=5 suites=5 tests=22 failures=0 errors=0 skipped=1
+  TEST-dev.pdfblitzkrieg.core.BoundedPageQueueTest.xml: tests=2 failures=0 errors=0 skipped=0
+  TEST-dev.pdfblitzkrieg.core.ContractParserTest.xml: tests=16 failures=0 errors=0 skipped=0
+  TEST-dev.pdfblitzkrieg.core.RenderTaskRegistryTest.xml: tests=1 failures=0 errors=0 skipped=0
+  TEST-dev.pdfblitzkrieg.core.RobolectricPdfSpikeTest.xml: tests=1 failures=0 errors=0 skipped=1
+  TEST-dev.pdfblitzkrieg.core.StructuredPagePreparerTest.xml: tests=2 failures=0 errors=0 skipped=0
+bridge: xml_files=2 suites=2 tests=16 failures=0 errors=0 skipped=0
+  TEST-dev.pdfblitzkrieg.bridge.BridgeContractTest.xml: tests=10 failures=0 errors=0 skipped=0
+  TEST-dev.pdfblitzkrieg.bridge.JobStoreTest.xml: tests=6 failures=0 errors=0 skipped=0
+app: xml_files=0 suites=0 tests=0 failures=0 errors=0 skipped=0
+app: NO_TEST_XML; Gradle task NO-SOURCE is not a test pass
+core_plus_bridge: {"errors": 0, "failures": 0, "skipped": 1, "tests": 38}
+artifact=app/build/outputs/apk/debug/app-debug.apk size=13337781 sha256=9747fef21f5f09707ff2b8cd3cd4917c0ea63830970edbd49d0fa54570474775
+artifact=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk size=595577 sha256=f2020e73d7857ca35c3ee52f48e2212470c332209630d55e379d48e13b07fec8
+artifact=core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk size=12944724 sha256=3e730a934454652ae36daa29fb60f9a6014ee4937ba94db34605451b739d04c7
+android_instrumentation=NOT_RUN (test APKs compiled only; no emulator/device command executed)
+real_edge_or_system_print_benchmark=NOT_RUN
+next_version_links=NOT_IMPLEMENTED_BY_THIS_BASELINE
+--- APK package metadata ---
+package: name='dev.pdfblitzkrieg' versionCode='8' versionName='0.2.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'26'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'

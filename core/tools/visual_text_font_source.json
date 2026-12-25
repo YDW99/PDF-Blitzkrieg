@@ -1,8 +1,9 @@
 {
-  "source": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+  "source": "NotoSansCJK-Regular.ttc",
   "sourceSha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a",
   "sourceFaceIndex": 2,
   "sourceFamily": "Noto Sans CJK SC",
+  "fontToolsVersion": "4.58.0",
   "outputFamily": "Blitzkrieg Text",
   "license": "SIL Open Font License 1.1",
   "unicodeRanges": [
@@ -75,7 +76,7 @@
       65519
     ]
   ],
-  "excludedAliases": "Kangxi radicals and CJK compatibility ideographs are outside the subset",
-  "outputBytes": 13253748,
-  "outputSha256": "226f23081eba18a9ed9ba1b2833216234dda0ee5e82fd4c821817b45cdc4805b"
+  "excludedAliases": "Kangxi radicals and CJK compatibility ideographs are outside the subset; 20 non-canonical shared-glyph cmap aliases removed for 1:1 glyph reverse lookup",
+  "outputBytes": 13253688,
+  "outputSha256": "10e864310a8b552777c3e8fca84487899a4545a130af64a69520db937183d23a"
 }

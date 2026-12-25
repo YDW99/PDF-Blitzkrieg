@@ -6,13 +6,12 @@ android {
         applicationId = "dev.pdfblitzkrieg"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.3.0"
+        versionCode = 14
+        versionName = "0.3.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
     buildFeatures { buildConfig = true }
-    sourceSets { getByName("androidTest").java.srcDir("${rootDir}/benchmark/android") }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }

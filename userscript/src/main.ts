@@ -1,4 +1,5 @@
 import { findBridge, jsonRequest, readValue, writeValue } from "./bridge";
+import type { JsonRequestOptions } from "./bridge";
 import { extractDocument, imageResource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
 import { preparePage } from "./readiness";
@@ -23,6 +24,26 @@ const IMAGE_BUDGET_MS = 90_000;
 const TOTAL_BUDGET_MS = 8 * 60_000;
 
 type LayoutMode = "structured" | "visual" | "article";
+type Job = Record<string, any>;
+type BridgeTransport = {
+  findBridge: () => Promise<number | null>;
+  jsonRequest: typeof jsonRequest;
+};
+
+export interface WorkflowDependencies {
+  transport?: Partial<BridgeTransport>;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  imageResource?: typeof imageResource;
+  normalizeImageResource?: typeof normalizeImageResource;
+  extractDocument?: typeof extractDocument;
+  captureStructuredDocument?: typeof captureStructuredDocument;
+  captureVisualDocument?: typeof captureVisualDocument;
+  preparePage?: typeof preparePage;
+  openBridgeApp?: () => void;
+}
+
+let menusRegistered = false;
 
 function layoutMode(): LayoutMode {
   const saved = readValue<string>("layoutMode", "structured");
@@ -44,18 +65,54 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function openBridgeApp(): void {
+function jobIdentifier(job: Job | null | undefined): string | null {
+  if (!job) return null;
+  const id = job.id ?? job.jobId;
+  return typeof id === "string" && id ? id : null;
+}
+
+/** Native JobStore writes state="CANCELLED" and puts the human reason in reason/error. */
+export function throwForTerminalJob(job: Job): void {
+  if (!job || typeof job.state !== "string") return;
+  if (job.state === "CANCELLED") {
+    const error = new Error("CANCELLED");
+    (error as Error & { terminalJob?: boolean }).terminalJob = true;
+    throw error;
+  }
+  if (job.state === "FAILED") {
+    const reason = typeof job.error === "string" && job.error.trim() ? job.error : "GENERATION_FAILED";
+    const error = new Error(reason);
+    (error as Error & { terminalJob?: boolean }).terminalJob = true;
+    throw error;
+  }
+}
+
+export function openBridgeApp(userGesture = false): void {
+  if (typeof document === "undefined") return;
   const uri = `pdfblitzkrieg://connect?token=${encodeURIComponent(token())}`;
   const frame = document.createElement("iframe");
   frame.style.display = "none";
   frame.src = uri;
   document.documentElement.append(frame);
-  setTimeout(() => frame.remove(), 4000);
+  const frameTimer = setTimeout(() => frame.remove(), 4000);
+  (frameTimer as unknown as { unref?: () => void }).unref?.();
+  if (userGesture) {
+    // A real anchor click inside a user gesture survives CSP frame-src / gesture policies.
+    const anchor = document.createElement("a");
+    anchor.href = uri;
+    anchor.textContent = "点击打开 PDF Blitzkrieg App 完成配对";
+    anchor.style.cssText = "position:fixed;top:12px;left:12px;z-index:2147483647;background:#17243b;color:#fff;padding:10px 14px;border-radius:8px;font:14px system-ui";
+    document.documentElement.append(anchor);
+    try { anchor.click(); } catch { /* visible link remains clickable */ }
+    const anchorTimer = setTimeout(() => anchor.remove(), 15_000);
+    (anchorTimer as unknown as { unref?: () => void }).unref?.();
+  }
 }
 
-function install(): void {
-  if (document.getElementById(BUTTON_ID)) return;
-  if (typeof GM_registerMenuCommand === "function") {
+export function install(): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (window.top !== window.self) return;
+  if (!menusRegistered && typeof GM_registerMenuCommand === "function") {
     GM_registerMenuCommand("设置本地桥令牌", () => {
       const entered = prompt("粘贴 PDF Blitzkrieg App 中显示的令牌", "")?.trim();
       if (!entered) return;
@@ -63,6 +120,10 @@ function install(): void {
       writeValue("token", entered);
       writeValue("bridgePort", 0);
       alert("令牌已保存");
+    });
+    GM_registerMenuCommand("打开本地 App 配对", () => {
+      try { openBridgeApp(true); } catch { /* manual instructions below */ }
+      alert("已尝试拉起 PDF Blitzkrieg App。若未自动打开，请手动打开 App 复制令牌，或使用菜单「设置本地桥令牌」粘贴。");
     });
     GM_registerMenuCommand("使用元素保真布局（默认）", () => {
       writeValue("layoutMode", "structured");
@@ -112,7 +173,9 @@ function install(): void {
       writeValue("printPageRange", validated.pageRange);
       alert(confirmPrintOptions(validated));
     });
+    menusRegistered = true;
   }
+  if (document.getElementById(BUTTON_ID)) return;
   if (!document.getElementById(STYLE_ID)) {
     const style = document.createElement("style");
     style.id = STYLE_ID;
@@ -131,68 +194,121 @@ function install(): void {
   });
 }
 
-type Job = Record<string, any>;
-
 export class Workflow {
   running = false;
-  private cancelRequested = false;
-  private timeoutRequested = false;
-  private submissionInFlight = false;
+  cancelRequested = false;
+  timeoutRequested = false;
+  submissionInFlight = false;
+  jobId: string | null = null;
   private port: number | null = null;
-  private jobId: string | null = null;
   private authToken = "";
+  private postAttempted = false;
+  private cancelController: AbortController | null = null;
+  private readonly transport: BridgeTransport;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly now: () => number;
+  private readonly imageResourceFn: typeof imageResource;
+  private readonly normalizeImageFn: typeof normalizeImageResource;
+  private readonly extractDocumentFn: typeof extractDocument;
+  private readonly captureStructuredFn: typeof captureStructuredDocument;
+  private readonly captureVisualFn: typeof captureVisualDocument;
+  private readonly preparePageFn: typeof preparePage;
+  private readonly openAppFn: () => void;
 
-  constructor(private readonly button: HTMLButtonElement) {}
+  constructor(private readonly button: HTMLButtonElement, deps: WorkflowDependencies = {}) {
+    this.transport = {
+      findBridge: deps.transport?.findBridge ?? findBridge,
+      jsonRequest: deps.transport?.jsonRequest ?? jsonRequest,
+    };
+    this.sleep = deps.sleep ?? sleep;
+    this.now = deps.now ?? (() => Date.now());
+    this.imageResourceFn = deps.imageResource ?? imageResource;
+    this.normalizeImageFn = deps.normalizeImageResource ?? normalizeImageResource;
+    this.extractDocumentFn = deps.extractDocument ?? extractDocument;
+    this.captureStructuredFn = deps.captureStructuredDocument ?? captureStructuredDocument;
+    this.captureVisualFn = deps.captureVisualDocument ?? captureVisualDocument;
+    this.preparePageFn = deps.preparePage ?? preparePage;
+    this.openAppFn = deps.openBridgeApp ?? (() => openBridgeApp(false));
+  }
 
   private status(text: string): void {
     this.button.textContent = text;
   }
 
-  private checkpoint(): void {
-    if (this.cancelRequested) throw new Error("CANCELLED");
+  checkpoint(): void {
+    if (this.cancelRequested || this.cancelController?.signal.aborted) throw new Error("CANCELLED");
   }
 
-  private async connect(): Promise<void> {
+  private request(port: number, method: string, path: string, body?: string, timeout = 15_000) {
+    const extra: JsonRequestOptions = {};
+    if (this.cancelController) extra.signal = this.cancelController.signal;
+    return this.transport.jsonRequest(port, method, path, this.authToken, body, timeout, extra);
+  }
+
+  async connect(): Promise<void> {
     this.authToken = token();
-    let port = await findBridge();
+    let sawHealthy401 = false;
+    let port = await this.transport.findBridge();
+    this.checkpoint();
     if (port !== null) {
-      const auth = await jsonRequest(port, "GET", "/v1/jobs", this.authToken).catch(() => null);
+      const auth = await this.request(port, "GET", "/v1/jobs", undefined, 8_000).catch((error: unknown) => {
+        if (error instanceof Error && error.message === "CANCELLED") throw error;
+        return null;
+      });
+      this.checkpoint();
       if (auth?.status === 200) { this.port = port; return; }
       if (auth?.status === 401) {
+        sawHealthy401 = true;
         this.authToken = token();
-        const retry = await jsonRequest(port, "GET", "/v1/jobs", this.authToken).catch(() => null);
+        const retry = await this.request(port, "GET", "/v1/jobs", undefined, 8_000).catch((error: unknown) => {
+          if (error instanceof Error && error.message === "CANCELLED") throw error;
+          return null;
+        });
+        this.checkpoint();
         if (retry?.status === 200) { this.port = port; return; }
       }
     }
 
     // Opening the App is asynchronous. Keep probing briefly instead of failing immediately.
     this.status("正在启动 PDF Blitzkrieg…");
-    try { openBridgeApp(); } catch { /* manual launch remains available */ }
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
+    try { this.openAppFn(); } catch { /* manual launch remains available */ }
+    const deadline = this.now() + 15_000;
+    while (this.now() < deadline) {
       this.checkpoint();
-      await sleep(900);
-      port = await findBridge();
+      const remainingBeforeSleep = deadline - this.now();
+      if (remainingBeforeSleep < 500) break;
+      await this.sleep(Math.min(900, Math.max(0, remainingBeforeSleep - 500)));
+      this.checkpoint();
+      port = await this.transport.findBridge();
+      this.checkpoint();
       if (port === null) continue;
-      const auth = await jsonRequest(port, "GET", "/v1/jobs", this.authToken).catch(() => null);
+      const remaining = deadline - this.now();
+      if (remaining < 500) break;
+      const auth = await this.request(port, "GET", "/v1/jobs", undefined, Math.max(500, Math.min(5_000, remaining))).catch((error: unknown) => {
+        if (error instanceof Error && error.message === "CANCELLED") throw error;
+        return null;
+      });
+      this.checkpoint();
       if (auth?.status === 200) { this.port = port; return; }
-      if (auth?.status === 401) continue;
+      if (auth?.status === 401) { sawHealthy401 = true; continue; }
     }
-    throw new Error("NO_BRIDGE");
+    throw new Error(sawHealthy401 ? "TOKEN_MISMATCH" : "NO_BRIDGE");
   }
 
-  private async loadContract(): Promise<ExtractionResult> {
+  async loadContract(): Promise<ExtractionResult> {
     this.status("等待页面与图片就绪…");
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pageTimedOut = false;
-    const shouldCancel = () => this.cancelRequested || pageTimedOut;
+    const shouldCancel = () => this.cancelRequested || pageTimedOut || Boolean(this.cancelController?.signal.aborted);
+    const cancelSignal = this.cancelController?.signal;
     try {
       return await Promise.race([
         (async () => {
-          await preparePage(document, { shouldCancel });
+          await this.preparePageFn(document, { shouldCancel });
           this.checkpoint();
           const print = printOptionsFromStorage(readValue);
-          const ratio = computeContentGeometry(print).contentRatio;
+          const geometry = computeContentGeometry(print);
+          const ratio = geometry.contentRatio;
           const attachPrint = (extracted: ExtractionResult): ExtractionResult => {
             extracted.contract.meta.print = {
               paper: print.paper,
@@ -204,16 +320,17 @@ export class Workflow {
           };
           if (layoutMode() === "article") {
             this.status("正在重排正文…");
-            const extracted = extractDocument(document);
-            if (extracted.contract.pages[0].blocks.length === 0) throw new Error("EMPTY_PAGE");
+            const extracted = this.extractDocumentFn(document);
+            if (!extracted.contract.pages.some(page => page.blocks.length > 0)) throw new Error("EMPTY_PAGE");
             return attachPrint(extracted);
           }
           const mode = layoutMode();
           this.status(mode === "structured" ? "正在提取独立网页元素…" : "正在保留整页视觉快照…");
           try {
             if (mode === "structured") {
-              const structured = await captureStructuredDocument(document, {
+              const structured = await this.captureStructuredFn(document, {
                 shouldCancel,
+                signal: cancelSignal,
                 onProgress: (completed, total) => {
                   if (this.running && total > 0) this.status(`处理独立图标与局部内容 ${completed}/${total}…`);
                 },
@@ -222,8 +339,9 @@ export class Workflow {
               if (!structured.contract.pages.length) throw new Error("EMPTY_PAGE");
               return attachPrint(structured);
             }
-            const visual = await captureVisualDocument(document, {
+            const visual = await this.captureVisualFn(document, {
               shouldCancel,
+              signal: cancelSignal,
               onProgress: (completed, total, phase) => {
                 if (!this.running) return;
                 this.status(phase === "resources"
@@ -231,6 +349,7 @@ export class Workflow {
                   : `渲染网页切片 ${completed}/${total}…`);
               },
               contentRatio: ratio,
+              contentWidth: geometry.contentWidth,
             });
             if (!visual.contract.pages.length) throw new Error("EMPTY_PAGE");
             return attachPrint(visual);
@@ -239,11 +358,11 @@ export class Workflow {
             if (code === "CANCELLED" || code === "PAGE_TIMEOUT") throw error;
             console.warn(`PDF Blitzkrieg ${mode} capture failed; using article fallback`, error);
             this.status(mode === "structured" ? "元素提取不可用，正在降级为正文重排…" : "视觉快照不可用，正在降级为正文重排…");
-            const fallback = extractDocument(document);
+            const fallback = this.extractDocumentFn(document);
             fallback.warnings.unshift(mode === "structured"
               ? `元素保真生成失败（${code}），已降级为正文重排；PDF 不保留网页原布局`
               : `整页快照生成失败（${code}），已降级为正文重排；PDF 不保留网页原版布局`);
-            if (fallback.contract.pages[0].blocks.length === 0) throw new Error("EMPTY_PAGE");
+            if (!fallback.contract.pages.some(page => page.blocks.length > 0)) throw new Error("EMPTY_PAGE");
             return attachPrint(fallback);
           }
         })(),
@@ -259,27 +378,33 @@ export class Workflow {
     }
   }
 
-  private async loadImages(extracted: ExtractionResult): Promise<void> {
+  async loadImages(extracted: ExtractionResult): Promise<void> {
     let cursor = 0;
     let completed = 0;
     let totalCharacters = Object.values(extracted.contract.resources).reduce((sum, resource) => sum + resource.data.length, 0);
-    const deadline = Date.now() + IMAGE_BUDGET_MS;
+    const deadline = this.now() + IMAGE_BUDGET_MS;
     const worker = async () => {
       while (cursor < extracted.images.length) {
         this.checkpoint();
-        if (Date.now() >= deadline) throw new Error("IMAGE_TIMEOUT");
+        if (this.now() >= deadline) throw new Error("IMAGE_TIMEOUT");
         const index = cursor++;
         const image = extracted.images[index];
         this.status(`处理图片 ${Math.min(completed + 1, extracted.images.length)}/${extracted.images.length}…`);
         try {
-          let resource = await imageResource(image, { allowBrowserFormats: extracted.contract.version >= 2 });
-          if (extracted.contract.version >= 2) resource = await normalizeImageResource(document, resource);
+          let resource = await this.imageResourceFn(image, {
+            allowBrowserFormats: extracted.contract.version >= 2,
+            ...(this.cancelController ? { signal: this.cancelController.signal } : {}),
+          });
+          this.checkpoint();
+          if (extracted.contract.version >= 2) {
+            resource = await this.normalizeImageFn(document, resource, this.cancelController ? { signal: this.cancelController.signal } : {});
+          }
           this.checkpoint();
           totalCharacters += resource.data.length;
           if (totalCharacters > 44 * 1024 * 1024) throw new Error("TOO_LARGE");
           extracted.contract.resources[image.ref] = resource;
         } catch (error) {
-          if (error instanceof Error && ["CANCELLED", "TOO_LARGE"].includes(error.message)) throw error;
+          if (this.cancelRequested || (error instanceof Error && ["CANCELLED", "TOO_LARGE"].includes(error.message))) throw error;
           extracted.warnings.push(`已跳过图片 ${image.ref}`);
           for (const page of extracted.contract.pages) {
             page.blocks = page.blocks.map((block: Record<string, any>) => {
@@ -298,91 +423,131 @@ export class Workflow {
     this.checkpoint();
   }
 
-  private async recoverJob(port: number, submittedAt: number): Promise<Job | null> {
-    const response = await jsonRequest(port, "GET", "/v1/jobs", this.authToken, undefined, 8000);
-    if (response.status !== 200 || !Array.isArray(response.body.jobs)) return null;
-    const jobs = response.body.jobs.filter((job: Job) => Number(job.createdAt || 0) >= submittedAt - 2000);
-    jobs.sort((a: Job, b: Job) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-    return jobs[0] || null;
+  async recoverJob(port: number, submittedAt: number): Promise<Job | null> {
+    const response = await this.transport.jsonRequest(port, "GET", "/v1/jobs", this.authToken, undefined, 8000);
+    if (response.status !== 200 || !Array.isArray(response.body?.jobs)) return null;
+    const jobs = (response.body.jobs as Job[]).filter((job: Job) => job && Number(job.createdAt || 0) >= submittedAt - 2000 && jobIdentifier(job));
+    // Without a server-echoed request id we can only claim an unambiguously unique candidate;
+    // never pick "latest" and risk downloading/cancelling another tab's PDF.
+    return jobs.length === 1 ? jobs[0] : null;
   }
 
-  private async pollJob(id: string): Promise<Job> {
+  async pollJob(id: string): Promise<Job> {
     let failures = 0;
     while (true) {
       this.checkpoint();
+      let retryable = false;
       try {
-        const response = await jsonRequest(this.port!, "GET", `/v1/jobs/${encodeURIComponent(id)}`, this.authToken, undefined, 8000);
-        if (response.status === 200) {
+        const response = await this.request(this.port!, "GET", `/v1/jobs/${encodeURIComponent(id)}`, undefined, 8000);
+        if (response.status === 200 && response.body && typeof response.body.state === "string") {
           failures = 0;
           const job = response.body;
-          if (job.state === "COMPLETE") return job;
-          if (job.state === "FAILED" || job.state === "CANCELLED") throw new Error(job.error || "GENERATION_FAILED");
+          if (job.state === "COMPLETE") {
+            if (this.cancelRequested) throw new Error("CANCELLED_AFTER_COMMIT");
+            return job;
+          }
+          throwForTerminalJob(job);
           this.status(job.totalPages > 0 ? `生成 PDF ${job.completedPages}/${job.totalPages} 页…` : "正在生成 PDF…");
         } else if (response.status === 404) {
           throw new Error("JOB_LOST");
-        } else if (++failures >= 3) {
-          throw new Error("BRIDGE_DISCONNECTED");
+        } else {
+          retryable = true; // Includes 200 with null/array/missing state body.
         }
       } catch (error) {
-        if (error instanceof Error && ["CANCELLED", "JOB_LOST", "BRIDGE_DISCONNECTED"].includes(error.message)) throw error;
-        if (error instanceof Error && !["NETWORK", "TIMEOUT"].includes(error.message)) throw error;
-        if (++failures >= 3) {
-          const replacement = await findBridge();
+        if ((error as Error & { terminalJob?: boolean })?.terminalJob) throw error;
+        if (error instanceof Error && ["CANCELLED", "CANCELLED_AFTER_COMMIT", "JOB_LOST"].includes(error.message)) throw error;
+        if (!(error instanceof Error) || !["NETWORK", "TIMEOUT"].includes(error.message)) {
+          if (!retryable) throw error;
+        }
+        retryable = true;
+      }
+      if (retryable) {
+        failures++;
+        if (failures >= 3) {
+          const replacement = await this.transport.findBridge();
+          this.checkpoint();
           if (replacement !== null) { this.port = replacement; failures = 0; }
           else throw new Error("BRIDGE_DISCONNECTED");
         }
       }
-      await sleep(700);
+      await this.sleep(700);
     }
   }
 
-  private async generate(extracted: ExtractionResult): Promise<Job> {
+  async generate(extracted: ExtractionResult): Promise<Job> {
     this.status("正在提交生成任务…");
     let job: Job | null = null;
-    const submittedAt = Date.now();
+    const submittedAt = this.now();
     this.submissionInFlight = true;
+    this.postAttempted = true;
     try {
-      const response = await jsonRequest(this.port!, "POST", "/v1/generate", this.authToken, JSON.stringify(extracted.contract), 130_000);
+      const response = await this.request(this.port!, "POST", "/v1/generate", JSON.stringify(extracted.contract), 130_000);
       if (response.status === 200 || response.status === 202) job = response.body;
       else if (response.status === 409) throw new Error("BUSY");
       else if (response.status === 413) throw new Error("TOO_LARGE");
       else if (response.status === 401) throw new Error("TOKEN_MISMATCH");
-      else throw new Error(response.body.error || `HTTP_${response.status}`);
+      else throw new Error(response.body?.error || `HTTP_${response.status}`);
     } catch (error) {
-      if (!(error instanceof Error) || !["NETWORK", "TIMEOUT"].includes(error.message)) throw error;
-      // The server may have accepted the POST before its response was lost. Attach to that
-      // task; never blindly POST the same document again.
-      await sleep(1000);
-      job = await this.recoverJob(this.port!, submittedAt).catch(() => null);
+      const code = error instanceof Error ? error.message : "GENERATION_FAILED";
+      if (code === "CANCELLED" || this.cancelRequested) throw new Error(this.timeoutRequested ? "TIMEOUT" : "CANCELLED");
+      if (!["NETWORK", "TIMEOUT"].includes(code)) throw error;
+      // The server may have accepted the POST before its response was lost. Attach only to an
+      // unambiguous task; never blindly POST or guess the newest job in a multi-tab race.
+      await this.sleep(1000);
+      this.checkpoint();
+      job = await this.recoverJob(this.port!, submittedAt).catch((recoverError: unknown) => {
+        if (recoverError instanceof Error && recoverError.message === "CANCELLED") throw recoverError;
+        return null;
+      });
       if (!job) throw new Error("RESULT_UNKNOWN");
-      if (job.state === "FAILED" || job.state === "CANCELLED") throw new Error(job.error || "GENERATION_FAILED");
+      this.jobId = jobIdentifier(job);
+      throwForTerminalJob(job);
     } finally {
       this.submissionInFlight = false;
     }
     if (!job) throw new Error("GENERATION_FAILED");
-    if (job.state === "COMPLETE") return job;
-    this.jobId = typeof job.id === "string" ? job.id : null;
+    this.jobId = jobIdentifier(job) || this.jobId;
+    throwForTerminalJob(job);
+    if (job.state === "COMPLETE") {
+      if (this.cancelRequested) {
+        await this.cancelRemote();
+        throw new Error("CANCELLED_AFTER_COMMIT");
+      }
+      this.checkpoint();
+      return job;
+    }
     if (!this.jobId) throw new Error("GENERATION_FAILED");
-    if (this.cancelRequested) await this.cancelRemote();
+    if (this.cancelRequested) {
+      await this.cancelRemote();
+      throw new Error("CANCELLED");
+    }
     this.checkpoint();
     return await this.pollJob(this.jobId);
   }
 
-  private async perform(): Promise<void> {
+  async perform(): Promise<void> {
     await this.connect();
     this.checkpoint();
     const extracted = await this.loadContract();
+    this.checkpoint();
     await this.loadImages(extracted);
+    this.checkpoint();
     const result = await this.generate(extracted);
-    if (result.outputUri) this.download(result.outputUri);
+    if (this.cancelRequested) {
+      this.button.style.background = "#526072";
+      this.status(this.friendlyError("CANCELLED_AFTER_COMMIT"));
+      return;
+    }
+    const downloaded = result.outputUri ? this.download(result.outputUri) : false;
     const failedPages = Number(result.failedPages || 0);
     const warningCount = Number(result.warnings?.length || 0) + extracted.warnings.length + failedPages;
     this.button.style.background = warningCount ? "#a15c00" : "#18794e";
     const layoutLabel = extracted.contract.meta.layout === "structured" ? "元素保真"
       : extracted.contract.meta.layout === "visual" ? "整页快照" : "正文重排";
+    const savedHint = result.outputUri && !downloaded ? " · 已保存到 下载/PDF Blitzkrieg" : "";
     this.status(warningCount
-      ? `${layoutLabel} PDF 已生成 · ${warningCount} 条警告`
-      : `${layoutLabel} PDF 已生成 · ${result.pages || 0} 页`);
+      ? `${layoutLabel} PDF 已生成 · ${warningCount} 条警告${savedHint}`
+      : `${layoutLabel} PDF 已生成 · ${result.pages || 0} 页${savedHint}`);
     if (extracted.warnings.length) console.warn("PDF Blitzkrieg", extracted.warnings);
     if (result.warnings?.length) console.warn("PDF Blitzkrieg", result.warnings);
   }
@@ -393,7 +558,9 @@ export class Workflow {
     this.cancelRequested = false;
     this.timeoutRequested = false;
     this.submissionInFlight = false;
+    this.postAttempted = false;
     this.jobId = null;
+    this.cancelController = new AbortController();
     this.button.disabled = false;
     this.button.style.background = "#17243b";
     this.status("准备生成 · 点击取消");
@@ -401,31 +568,36 @@ export class Workflow {
       this.timeoutRequested = true;
       this.cancelRequested = true;
       this.status("生成超时，正在取消并清理…");
-      void this.cancelRemote();
+      this.cancelController?.abort();
+      void this.cancelRemote(true);
     }, TOTAL_BUDGET_MS);
     try {
-      // Do not abandon the performing promise: it may be inside POST. Keeping this run active
-      // prevents a second click from overlapping an older, not-yet-cancelled submission.
       await this.perform();
     } catch (error) {
       let code = error instanceof Error ? error.message : "GENERATION_FAILED";
-      if (this.timeoutRequested && code === "CANCELLED") code = "TIMEOUT";
-      await this.cancelRemote();
-      this.button.style.background = code === "CANCELLED" ? "#526072" : "#a42828";
+      if (code !== "CANCELLED_AFTER_COMMIT" && (this.cancelRequested || code === "CANCELLED")) {
+        code = this.timeoutRequested ? "TIMEOUT" : "CANCELLED";
+      }
+      if (this.timeoutRequested && code === "TIMEOUT") { /* already mapped */ }
+      if (code !== "CANCELLED_AFTER_COMMIT") await this.cancelRemote(true);
+      const neutralCancel = code === "CANCELLED" || code === "TIMEOUT" || code === "CANCELLED_AFTER_COMMIT";
+      this.button.style.background = neutralCancel ? "#526072" : "#a42828";
       this.status(this.friendlyError(code));
-      console.error("PDF Blitzkrieg", error);
+      if (!neutralCancel) console.error("PDF Blitzkrieg", error);
     } finally {
       clearTimeout(timer);
       this.running = false;
       this.submissionInFlight = false;
       this.jobId = null;
+      this.cancelController = null;
       this.button.disabled = false;
-      setTimeout(() => {
+      const resetTimer = setTimeout(() => {
         if (!this.running) {
           this.button.textContent = "生成 PDF";
           this.button.style.background = "#17243b";
         }
       }, 6000);
+      (resetTimer as unknown as { unref?: () => void }).unref?.();
     }
   }
 
@@ -434,35 +606,47 @@ export class Workflow {
     this.cancelRequested = true;
     this.button.disabled = true;
     this.status("正在取消并清理…");
+    this.cancelController?.abort();
     await this.cancelRemote();
   }
 
-  private async cancelRemote(): Promise<void> {
-    if (!this.port || (!this.jobId && !this.submissionInFlight)) return;
+  async cancelRemote(force = false): Promise<void> {
+    if (!this.port || (!this.jobId && !this.submissionInFlight && !(force && this.postAttempted))) return;
     const id = this.jobId || "active";
-    try { await jsonRequest(this.port, "POST", `/v1/jobs/${encodeURIComponent(id)}/cancel`, this.authToken, "{}", 5000); }
-    catch { /* App-side timeout is the final backstop */ }
+    try {
+      // Do not pass the already-aborted run signal here: the cancel request itself must go out.
+      const response = await this.transport.jsonRequest(
+        this.port, "POST", `/v1/jobs/${encodeURIComponent(id)}/cancel`, this.authToken, "{}", 5000,
+      );
+      if ((response.status < 200 || response.status >= 300) && response.status !== 404) {
+        console.warn(`PDF Blitzkrieg cancel returned HTTP ${response.status}`);
+      }
+    } catch { /* App-side timeout is the final backstop */ }
   }
 
-  private friendlyError(code: string): string {
+  friendlyError(code: string): string {
     switch (code) {
       case "CANCELLED": return "已取消，未保留未完成 PDF";
+      case "CANCELLED_AFTER_COMMIT": return "已取消，但 PDF 可能已保存到 下载/PDF Blitzkrieg（未自动打开）";
       case "TIMEOUT": return "生成超时，已取消并清理";
       case "PAGE_TIMEOUT": return "页面展开或元素提取超时，请减少内容后重试";
       case "IMAGE_TIMEOUT": return "图片处理超时，请重试";
       case "EMPTY_PAGE": return "未读取到可生成内容，请展开页面后重试";
-      case "NO_BRIDGE": return "仍未连接本地桥：请打开 App 并保持同机浏览器";
-      case "TOKEN_MISMATCH": return "桥令牌不匹配，请在 App 中重新连接";
+      case "NO_BRIDGE": return "仍未连接本地桥：请手动打开 PDF Blitzkrieg App 保持运行，或用菜单「打开本地 App 配对」/「设置本地桥令牌」配对";
+      case "TOKEN_MISMATCH": return "桥令牌不匹配：请打开 App 重新复制令牌，或用菜单「设置本地桥令牌」粘贴";
       case "BUSY": return "已有 PDF 正在生成，请等待或先取消";
       case "TOO_LARGE": return "页面内容超过大小限制";
       case "BRIDGE_DISCONNECTED": return "桥连接中断，请重新打开 App";
-      case "RESULT_UNKNOWN": return "提交结果未知，请在 App 检查任务，未自动重发";
+      case "RESULT_UNKNOWN": return "提交结果未知，请在 App 检查任务，未自动重发或下载";
       case "BRIDGE_API_UNAVAILABLE": return "请启用油猴脚本及 GM 请求权限";
       default: return `生成失败：${code.slice(0, 90)}`;
     }
   }
 
-  private download(uri: string): void {
+  download(uri: string): boolean {
+    // PDFs are already committed to Downloads/MediaStore. content:// links in web pages are
+    // usually blocked or open an ERR_UNKNOWN_URL_SCHEME tab; tell the user where the file is.
+    if (/^(content|file):/i.test(uri)) return false;
     const anchor = document.createElement("a");
     anchor.href = uri;
     anchor.download = "PDF-Blitzkrieg.pdf";
@@ -470,8 +654,12 @@ export class Workflow {
     document.documentElement.append(anchor);
     anchor.click();
     anchor.remove();
+    return true;
   }
 }
 
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install, { once: true });
-else install();
+if (typeof globalThis !== "undefined" && !(globalThis as { __PDF_BLITZKRIEG_NO_AUTOINSTALL?: boolean }).__PDF_BLITZKRIEG_NO_AUTOINSTALL &&
+  typeof window !== "undefined" && typeof document !== "undefined" && window.top === window.self) {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install, { once: true });
+  else install();
+}

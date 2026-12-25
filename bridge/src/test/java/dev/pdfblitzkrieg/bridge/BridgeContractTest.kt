@@ -10,10 +10,12 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.Socket
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicReference
 
 class BridgeContractTest {
     private lateinit var server: BridgeServer
     private val token = "test-token"
+    private val capturedText = AtomicReference<String?>(null)
 
     @Before fun start() {
         server = BridgeServer("0.1.0-test", { token }, memoryOutput(), syncTimeoutMs = 5_000, jobStore = controlledJobs(memoryOutput()))
@@ -102,6 +104,68 @@ class BridgeContractTest {
         assertEquals(404, request("POST", "/v1/jobs/not-a-job/cancel", body = "{}", token = token).status)
     }
 
+    @Test fun charsetlessContentTypePreservesChineseAcrossSplitPackets() {
+        val expected = "中文标题：仓库文件与闪电战 🚀"
+        capturedText.set(null)
+        server.stop()
+        server = BridgeServer("0.1.0-test", { token }, memoryOutput(), syncTimeoutMs = 5_000, jobStore = controlledJobs(memoryOutput()) { contract ->
+            capturedText.set(contract.pages[0].blocks.filterIsInstance<dev.pdfblitzkrieg.core.Block.Heading>().first().text)
+        })
+        server.start()
+        val body = """
+            {"contract":"pdf-blitzkrieg/page-content","version":1,
+             "meta":{"title":"中文标题"},"pages":[{"blocks":[{"type":"heading","level":1,"text":"$expected"}]}],"resources":{}}
+        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
+        Socket(BridgeServer.LOOPBACK, server.boundPort!!).use { socket ->
+            socket.soTimeout = 10_000
+            val out = socket.getOutputStream()
+            out.write((
+                "POST /v1/generate HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n" +
+                    "X-Blitzkrieg-Token: $token\r\nContent-Type: application/json\r\n" +
+                    "Content-Length: ${body.size}\r\n\r\n"
+                ).toByteArray(StandardCharsets.US_ASCII))
+            var offset = 0
+            while (offset < body.size) {
+                val end = minOf(body.size, offset + 7)
+                out.write(body, offset, end - offset)
+                out.flush()
+                offset = end
+            }
+            val raw = socket.getInputStream().readBytes().toString(StandardCharsets.UTF_8)
+            val status = raw.substringBefore("\r\n").split(" ")[1].toInt()
+            assertEquals(raw, 200, status)
+        }
+        assertEquals(expected, capturedText.get())
+        assertTrue(!capturedText.get()!!.contains('\uFFFD'))
+    }
+
+    @Test fun malformedUtf8IsRejectedWithoutQueueingJob() {
+        val prefix = """{"contract":"pdf-blitzkrieg/page-content","version":1,"meta":{"title":"x"},"pages":[{"blocks":[{"type":"heading","level":1,"text":"""".toByteArray(StandardCharsets.UTF_8)
+        val suffix = """"}]}],"resources":{}}""".toByteArray(StandardCharsets.UTF_8)
+        val bytes = prefix + byteArrayOf(0xE4.toByte(), 0xB8.toByte(), 0x28.toByte()) + suffix
+        val response = rawRequest(bytes)
+        assertEquals(response.body, 400, response.status)
+        val jobs = request("GET", "/v1/jobs", token = token)
+        assertTrue(jobs.body, !jobs.body.contains("\"jobId\""))
+    }
+
+    private fun rawRequest(bytes: ByteArray): Raw {
+        Socket(BridgeServer.LOOPBACK, server.boundPort!!).use { socket ->
+            socket.soTimeout = 10_000
+            val head = buildString {
+                append("POST /v1/generate HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n")
+                append("X-Blitzkrieg-Token: $token\r\nContent-Type: application/json\r\n")
+                append("Content-Length: ${bytes.size}\r\n\r\n")
+            }.toByteArray(StandardCharsets.US_ASCII)
+            socket.getOutputStream().write(head + bytes)
+            socket.getOutputStream().flush()
+            val raw = socket.getInputStream().readBytes().toString(StandardCharsets.UTF_8)
+            val headText = raw.substringBefore("\r\n\r\n")
+            val status = headText.lineSequence().first().split(" ")[1].toInt()
+            return Raw(status, raw.substringAfter("\r\n\r\n"), emptyMap())
+        }
+    }
+
     private fun contract(version: Int = 1) = """
         {"contract":"pdf-blitzkrieg/page-content","version":$version,
          "meta":{"title":"Bridge test"},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"Hello"}]}]}],"resources":{}}
@@ -149,9 +213,14 @@ class BridgeContractTest {
         }
     }
 
-    private fun controlledJobs(output: OutputProvider, failRender: Boolean = false) = JobStore(output).apply {
+    private fun controlledJobs(
+        output: OutputProvider,
+        failRender: Boolean = false,
+        onContract: (dev.pdfblitzkrieg.core.PageContentContract) -> Unit = {},
+    ) = JobStore(output).apply {
         generator = { contract, _, progress, _ ->
             if (failRender) throw IllegalStateException("injected render failure")
+            onContract(contract)
             progress(contract.pages.size, contract.pages.size)
             GenerationStats(contract.pages.size, 10, 1, "test-writer")
         }

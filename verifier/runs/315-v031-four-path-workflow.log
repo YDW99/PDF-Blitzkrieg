@@ -1,0 +1,4 @@
+UTC=2026-12-25T15:45:00Z
+COMMAND: python3 -m http.server 18767 + playwright-cli -s=v031wf3 open .../06-portal-visual.html + run-code --filename=scripts/verify-workflow.js
+RC=0
+RESULT: status=passed userscriptVersion=0.3.1 pageErrors=0 consoleErrors=0 (saved to 315-v031-four-path-workflow.json)

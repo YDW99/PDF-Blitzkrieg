@@ -24,7 +24,7 @@ class BridgeEndToEndTest {
         var resultUri: Uri? = null
         try {
             val health = request(server.boundPort!!, "GET", "/v1/health")
-            assertEquals(200, health.first)
+            assertEquals(health.second, 200, health.first)
             assertTrue(JSONObject(health.second).getBoolean("ok"))
 
             val body = """
@@ -38,14 +38,14 @@ class BridgeEndToEndTest {
             val response = request(server.boundPort!!, "POST", "/v1/generate", body, tokens.token())
             assertEquals(response.second, 200, response.first)
             val json = JSONObject(response.second)
-            assertEquals("complete", json.getString("state"))
+            assertEquals("COMPLETE", json.getString("state"))
             assertTrue(json.getLong("sizeBytes") > 1_000)
             resultUri = Uri.parse(json.getString("uri"))
             val bytes = context.contentResolver.openInputStream(resultUri)!!.use { it.readBytes() }
             assertEquals("%PDF", bytes.copyOfRange(0, 4).toString(Charsets.US_ASCII))
         } finally {
             server.stop()
-            resultUri?.let { context.contentResolver.delete(it, null, null) }
+            resultUri?.let { try { context.contentResolver.delete(it, null, null) } catch (_: Throwable) { } }
         }
     }
 
@@ -56,8 +56,15 @@ class BridgeEndToEndTest {
         val payload = ShareInlet.extract(share)!!
         assertEquals("Shared title", payload.title)
         assertEquals(1, payload.toContract().pages.size)
+
+        val withCharset = Intent(Intent.ACTION_SEND).setType("text/plain; charset=utf-8")
+            .putExtra(Intent.EXTRA_TEXT, "Charset parameter should be accepted")
+        assertTrue(ShareInlet.extract(withCharset) != null)
+
         val deepLink = Intent(Intent.ACTION_VIEW, Uri.parse("blitzkrieg://generate"))
         assertTrue(DeepLinkInlet.isGenerate(deepLink))
+        assertTrue(DeepLinkInlet.isGenerate(Intent(Intent.ACTION_VIEW, Uri.parse("pdfblitzkrieg://connect"))))
+        assertEquals(null, DeepLinkInlet.token(Intent(Intent.ACTION_VIEW, Uri.parse("pdfblitzkrieg://connect?token=" + "中".repeat(40)))))
     }
 
     private fun request(port: Int, method: String, path: String, body: String = "", token: String = ""): Pair<Int, String> {
@@ -70,7 +77,7 @@ class BridgeEndToEndTest {
         if (body.isNotEmpty()) {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(body.toByteArray()) }
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         }
         val status = connection.responseCode
         val stream = if (status >= 400) connection.errorStream else connection.inputStream

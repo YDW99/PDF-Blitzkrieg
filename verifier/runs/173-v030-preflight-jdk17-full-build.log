@@ -1,0 +1,8 @@
+UTC start: 2026-12-13T23:00:02Z
+SDK: sdk.dir=/tmp/android-sdk
+JAVA_HOME=/mnt/agents/.tools/jdk-17
+openjdk version "17.0.21.1" 2026-11-17
+OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+COMMAND: /mnt/agents/.tools/gradle-8.9/bin/gradle :app:clean :bridge:clean :core:clean :core:verifyVisualTextFont :core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :core:assembleDebugAndroidTest :app:assembleDebugAndroidTest --no-build-cache --console=plain
+Starting a Gradle Daemon, 1 incompatible Daemon could not be reused, use --status for details

@@ -1,0 +1,24 @@
+UTC start: 2026-12-13T23:59:27Z
+COMMAND: read-only candidate SDK inventory; three javac runs; JDK archive identity and libjvm comparison
+CANDIDATE=/mnt/agents/.tools/android-sdk/.temp/PackageOperation01/unzip/android-35
+CANDIDATE_FILES=4293
+CANDIDATE_DIRS=24
+TARGET_FILES=6077
+TARGET_DIRS=33
+JAVAC_RUN=1
+javac 17.0.21.1
+JAVAC_EXIT=0
+JAVAC_RUN=2
+javac 17.0.21.1
+JAVAC_EXIT=0
+JAVAC_RUN=3
+javac 17.0.21.1
+JAVAC_EXIT=0
+0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4  /mnt/agents/.tools/jdk17.tar.gz
+JDK_ARCHIVE_ROOT=jdk-17.0.21.1+2/
+LIBJVM_CURRENT=94e3812c6ae400244c2333d6a7e2d45c56dfde010a102d2316a53146df269e07  /mnt/agents/.tools/jdk-17/lib/server/libjvm.so
+LIBJVM_ARCHIVE=
+RECOVERY_AFTER_TOOL_TIMEOUT: 2026-12-14T00:04:52Z
+TIMEOUT_SECONDS=300
+EXIT_CODE=NOT_CAPTURED_TOOL_TIMEOUT
+POST_TIMEOUT_PROCESS=NOT_RUNNING

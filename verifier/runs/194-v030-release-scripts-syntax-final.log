@@ -1,0 +1,4 @@
+UTC start: 2026-12-14T05:54:57Z
+COMMAND: bash -n verifier/v2/final_build.sh verifier/v2/repair_platform35.sh && python3 -m py_compile verifier/verify_artifact.py verifier/v2/preflight.py verifier/v2/compare_trees.py
+EXIT_CODE=0
+UTC end: 2026-12-14T05:54:57Z

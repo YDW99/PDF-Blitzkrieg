@@ -1,0 +1,24 @@
+UTC=2026-12-25T16:45:51Z
+COMMAND: python3 verifier/v6/verify_v033.py ...
+PASS: app/core/bridge/userscript src matches clean-build source n=57 mism=[]
+PASS: delivered script has UserScript header, GM grants and @version 0.3.2 
+PASS: meta.js and verify-workflow.js non-empty and restored 
+PASS: userscript typecheck rc=0 
+PASS: userscript tests >=94 pass 0 fail pass=94 fail=0
+PASS: G3 Chromium fixture passes incl icon font-size:0 link 
+PASS: four-path workflow passed with userscriptVersion 0.3.2 
+PASS: clean Core JVM tests >=59 pass 0 fail/err {'core': (59, 0, 0, 1), 'bridge': (18, 0, 0, 0)}
+PASS: clean Bridge JVM tests 18 pass 
+PASS: no temporary E2E/corpus test files in source 
+PASS: red runs 328 and 329 recorded exit=1 
+PASS: three script copies identical 5f698325dff937605a79fd27ded3324253f1844bfaa737aa2b1a14437715d666
+PASS: delivered APK equals clean build aef2fb2d46549fca8aa99581e61cc9a091a519e6b4ded517a53e5bd710b6ab90
+PASS: APK CRC ok 
+PASS: APK embedded script hash matches 
+PASS: zipalign ok 
+PASS: apksigner ok 
+PASS: APK versionCode=12 versionName=0.3.3 
+PASS: same debug certificate as v0.3.1 (in-place upgrade allowed) 
+RESULT=PASS_LOCAL_V6_ONLY_DEVICE_LINK_CLICK_NOT_RUN
+APK_SHA256=aef2fb2d46549fca8aa99581e61cc9a091a519e6b4ded517a53e5bd710b6ab90 APK_SIZE=22513569 SCRIPT_SHA256=5f698325dff937605a79fd27ded3324253f1844bfaa737aa2b1a14437715d666 SCRIPT_SIZE=122696
+RC=0

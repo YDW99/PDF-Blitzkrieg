@@ -1,0 +1,22 @@
+UTC=2026-12-25T16:19:00Z
+COMMAND: python3 verifier/v5/verify_v032.py /tmp/pdfb-v032-ws /mnt/agents/output/PDF-Blitzkrieg-v0.3.2-调试版.apk
+PASS: clean-build source matches persistent source files=54 mismatches=[]
+PASS: no strict indirection wrapper equality throw remains 
+PASS: dereference loop guards cycles and uses raw getItem for dict keys 
+PASS: Core JVM clean tests all pass (>=58 tests, 0 fail/err) [58, 0, 0, 1]
+PASS: Bridge JVM clean tests all pass (18 tests, 0 fail/err) [18, 0, 0, 0]
+PASS: both v0.3.2 COS regression tests executed 
+PASS: local-only corpus stress test not in source tree 
+PASS: red run 323 preserved with exit=1 and COS indirection message 
+PASS: green/corpus run 324 preserved with exit=0 and 78-page corpus passes 
+PASS: delivered APK byte-identical to clean build 82204147e2beba9c92a829ba3b5b3424617d6fef2fec4ef6cdc645baa0f31a56
+PASS: APK CRC valid 
+PASS: embedded userscript unchanged v0.3.1 hash ad5cfbf33b1a12a86a574050130eb0a534f35682ad87a194abb61bf5aeb561d5
+PASS: bundled font present in APK 
+PASS: zipalign passes 
+PASS: apksigner passes 
+PASS: versionCode=11 versionName=0.3.2 
+PASS: Core and App AndroidTest APKs present ['core-debug-androidTest.apk', 'app-debug-androidTest.apk']
+RESULT=PASS_LOCAL_V5_ONLY_DEVICE_NOT_RUN
+{"apkSha256": "82204147e2beba9c92a829ba3b5b3424617d6fef2fec4ef6cdc645baa0f31a56", "apkSize": 22511561, "jvm": {"core": [58, 0, 0, 1], "bridge": [18, 0, 0, 0]}, "scriptSha256": "ad5cfbf33b1a12a86a574050130eb0a534f35682ad87a194abb61bf5aeb561d5"}
+RC=0

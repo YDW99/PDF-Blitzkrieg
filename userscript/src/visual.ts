@@ -1,5 +1,6 @@
 import { imageResource, imageSource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
+import { rawRequest } from "./bridge";
 
 const PDF_CONTENT_RATIO = 746 / 499;
 const MAX_VISUAL_PAGES = 200;
@@ -8,18 +9,22 @@ const MAX_INLINE_RESOURCE_CHARS = 44 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_CHARS = 44 * 1024 * 1024;
 const MAX_VISUAL_TEXT_NODES = 30_000;
 const MAX_VISUAL_TEXT_RUNS = 30_000;
-const MAX_VISUAL_TEXT_RUNS_PER_SLICE = 2_000;
+export const MAX_VISUAL_TEXT_RUNS_PER_SLICE = 2_000;
 const MAX_VISUAL_TEXT_CHARS = 600_000;
 const MAX_VISUAL_TEXT_RUN_CHARS = 2_000;
 const MAX_VISUAL_TEXT_NODE_CHARS = 200_000;
 // Leave room inside the bridge's 50 MiB request limit after the 44 MiB JPEG budget.
 const MAX_VISUAL_TEXT_JSON_BYTES = 2 * 1024 * 1024;
+const MAX_RENDER_CHUNK_HEIGHT = 16_384;
+const MAX_LOCAL_RASTER_PIXELS = 6_000_000;
+const MAX_USE_DEPTH = 16;
+const MAX_USE_EXPANDED_NODES = 60_000;
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const SVG_NS = "http://www.w3.org/2000/svg";
-// Valid, independently decoded 1×1 transparent PNG. The previous placeholder had a broken
-// IDAT stream and itself produced a broken-image icon with alt text in Chromium.
+// Valid, independently decoded 1×1 transparent PNG.
 export const TRANSPARENT_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
 const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+const HIDDEN_SELECTOR = "[hidden],[inert],script,style,noscript,iframe,object,embed";
 
 export interface VisualSlice { top: number; height: number }
 export interface VisualPlan { slices: VisualSlice[]; truncated: boolean }
@@ -28,10 +33,16 @@ export interface CaptureOptions {
   shouldCancel?: () => boolean;
   onProgress?: (completed: number, total: number, phase: VisualProgressPhase) => void;
   maxPages?: number;
+  /** Actual printed content width in pt; visual image blocks use it as widthHint. */
+  contentWidth?: number;
+  /** External cancellation signal propagated to image loads and subrequests. */
+  signal?: AbortSignal;
   /** Internal standalone-element capture controls; never used for the legacy whole-page mode. */
   transparentBackground?: boolean;
   decorationOnly?: boolean;
   contentRatio?: number;
+  /** Internal structured-capture set of elements omitted as overlapping floating fixed overlays. */
+  omitElements?: WeakSet<Element>;
 }
 
 export interface VisualTextRun {
@@ -44,40 +55,344 @@ export interface VisualTextRun {
   bold: boolean;
 }
 
-export interface TextLine { text: string; rect: DOMRect }
+export interface LineRect { x: number; y: number; left: number; right: number; top: number; bottom: number; width: number; height: number }
+export interface TextLine { text: string; rect: LineRect }
 interface VisualTextCollection { runs: VisualTextRun[]; truncated: boolean; hasVisibleText: boolean }
 export interface VisualTextLayout { slices: VisualTextRun[][]; truncated: boolean }
 
 function normalizedText(value: string): string { return value.replace(/\s+/g, " ").trim(); }
 function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
+function centerY(rect: { top: number; bottom?: number; height: number }): number {
+  return rect.top + ((rect.bottom ?? rect.top + rect.height) - rect.top) / 2;
+}
+function truncateUtf16(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const sliced = value.slice(0, max);
+  return /[\uD800-\uDBFF]$/.test(sliced) ? sliced.slice(0, -1) : sliced;
+}
+function checkpoint(options: CaptureOptions): void {
+  if (options.shouldCancel?.() || options.signal?.aborted) throw new Error("CANCELLED");
+}
+
+function clipPathHidesAll(style: CSSStyleDeclaration, current: Element): boolean {
+  const clip = style.clip || "";
+  if (clip && clip !== "auto") {
+    const match = /rect\(([^)]+)\)/i.exec(clip);
+    if (match) {
+      const edges = match[1].trim().split(/[\s,]+/);
+      if (edges.length === 4) {
+        const num = (edge: string) => edge === "auto" ? null : (Number.isFinite(Number.parseFloat(edge)) ? Number.parseFloat(edge) : null);
+        const top = num(edges[0]);
+        const right = num(edges[1]);
+        const bottom = num(edges[2]);
+        const left = num(edges[3]);
+        // right:auto means unconstrained right edge; a known collapsed pair is enough to hide.
+        if ((top !== null && bottom !== null && bottom <= top) ||
+          (left !== null && right !== null && right <= left)) return true;
+      }
+    }
+  }
+  const cp = (style.clipPath || "").trim();
+  if (cp && cp !== "none") {
+    const circle = /^circle\(\s*([^)]+)\)/i.exec(cp);
+    if (circle) {
+      const radius = circle[1].split(/\s+/)[0];
+      if (Number.parseFloat(radius) === 0) return true;
+    }
+    const ellipse = /^ellipse\(\s*([^)]+)\)/i.exec(cp);
+    if (ellipse) {
+      const radii = ellipse[1].split(/\s+/).slice(0, 2);
+      if (radii.some(r => Number.parseFloat(r) === 0)) return true;
+    }
+    const inset = /^inset\(\s*([^)]+)\)/i.exec(cp);
+    if (inset) {
+      const tokens = inset[1].trim().split(/[\s,]+/).filter(Boolean).map(token => ({
+        value: Number.parseFloat(token), percent: token.endsWith("%"),
+      })).filter(t => Number.isFinite(t.value));
+      if (tokens.length >= 1 && tokens.length <= 4) {
+        const [t, r, b, l] = tokens.length === 1 ? [tokens[0], tokens[0], tokens[0], tokens[0]]
+          : tokens.length === 2 ? [tokens[0], tokens[1], tokens[0], tokens[1]]
+          : tokens.length === 3 ? [tokens[0], tokens[1], tokens[2], tokens[1]] : tokens;
+        const needBox = [t, r, b, l].some(v => !v.percent);
+        const box = needBox ? current.getBoundingClientRect() : null;
+        const toPx = (v: { value: number; percent: boolean }, base: number) => v.percent ? v.value * base / 100 : v.value;
+        const w = box?.width || 0;
+        const h = box?.height || 0;
+        const verticalHidden = t.percent && b.percent ? t.value + b.value >= 99.9 : (h > 0 && toPx(t, h) + toPx(b, h) >= h - 0.01);
+        const horizontalHidden = l.percent && r.percent ? l.value + r.value >= 99.9 : (w > 0 && toPx(l, w) + toPx(r, w) >= w - 0.01);
+        if (verticalHidden || horizontalHidden) return true;
+      }
+    }
+  }
+  return false;
+}
 
 export function visibleTextParent(element: Element, view: Window): boolean {
+  // closest() includes the element itself; run these once instead of at every ancestor level.
+  if (element.closest(OWN_UI) || element.closest(HIDDEN_SELECTOR)) return false;
+  const inSvg = element.namespaceURI === SVG_NS || Boolean(element.closest("svg"));
   let current: Element | null = element;
   while (current) {
-    if (current.matches(OWN_UI) || current.closest(OWN_UI) ||
-      current.closest("[hidden],[aria-hidden='true'],[inert],script,style,noscript,iframe,object,embed")) return false;
     const style = view.getComputedStyle(current);
     if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" ||
       style.contentVisibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
+    // Decorative SVGs use aria-hidden while remaining visually rendered, so keep them;
+    // plain HTML spans marked aria-hidden (duplicate/animation-only labels) stay excluded.
+    if (current.getAttribute("aria-hidden") === "true" && !inSvg) return false;
+    if (clipPathHidesAll(style, current)) return false;
+    if ((style.position === "absolute" || style.position === "fixed") &&
+      (style.overflowX === "hidden" || style.overflowX === "clip" || style.overflowY === "hidden" || style.overflowY === "clip")) {
+      const box = current.getBoundingClientRect();
+      if (box.width <= 2 && box.height <= 2) return false;
+    }
     if (current === element.ownerDocument.body) break;
     current = current.parentElement;
   }
   return true;
 }
 
-/** Split a text node at the browser's actual line boxes without measuring every character. */
+function ancestorOverflowClipBox(document: Document, parent: Element): { left: number; right: number; top: number; bottom: number } {
+  let left = -Number.MAX_VALUE, top = -Number.MAX_VALUE;
+  let right = Number.MAX_VALUE, bottom = Number.MAX_VALUE;
+  const view = document.defaultView;
+  if (view) {
+    let ancestor: Element | null = parent;
+    while (ancestor) {
+      const style = view.getComputedStyle(ancestor);
+      const overflowX = style.overflowX || style.overflow || "";
+      const overflowY = style.overflowY || style.overflow || "";
+      if ((overflowX && overflowX !== "visible") || (overflowY && overflowY !== "visible")) {
+        const bounds = ancestor.getBoundingClientRect();
+        if (bounds.width > 0 && bounds.height > 0) {
+          // CSS overflow clips to the padding box (border box inset by clientLeft/clientTop).
+          const padLeft = bounds.left + (ancestor.clientLeft || 0);
+          const padTop = bounds.top + (ancestor.clientTop || 0);
+          const clientW = ancestor.clientWidth > 0 ? ancestor.clientWidth : bounds.width;
+          const clientH = ancestor.clientHeight > 0 ? ancestor.clientHeight : bounds.height;
+          if (overflowX && overflowX !== "visible") {
+            left = Math.max(left, padLeft);
+            right = Math.min(right, padLeft + clientW);
+          }
+          if (overflowY && overflowY !== "visible") {
+            top = Math.max(top, padTop);
+            bottom = Math.min(bottom, padTop + clientH);
+          }
+        }
+      }
+      if (ancestor === document.body) break;
+      ancestor = ancestor.parentElement;
+    }
+  }
+  return { left, right, top, bottom };
+}
+
+function unionClippedLineRect(document: Document, parent: Element, rects: Array<{ left: number; right: number; top: number; bottom: number }>): LineRect | null {
+  if (!rects.length) return null;
+  const box = ancestorOverflowClipBox(document, parent);
+  const left = Math.max(Math.min(...rects.map(rect => rect.left)), box.left);
+  const top = Math.max(Math.min(...rects.map(rect => rect.top)), box.top);
+  const right = Math.min(Math.max(...rects.map(rect => rect.right)), box.right);
+  const bottom = Math.min(Math.max(...rects.map(rect => rect.bottom)), box.bottom);
+  const width = right - left;
+  const height = bottom - top;
+  if (width <= 0 || height <= 0) return null;
+  return { x: left, y: top, width, height, left, right, top, bottom };
+}
+
+interface CharBox { left: number; right: number; top: number; bottom: number; width: number; height: number }
+
+/** Split a text node at browser line boxes using character-centre monotonic binary search. */
 export function textNodeLines(document: Document, node: Text, options: CaptureOptions): { lines: TextLine[]; complete: boolean } {
   const value = node.textContent || "";
   const range = document.createRange();
   const rectangles = (): DOMRect[] => Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
   const lines: TextLine[] = [];
+  const rectsFor = (from: number, to: number): DOMRect[] => {
+    try {
+      range.setStart(node, from);
+      range.setEnd(node, to);
+    } catch { /* minimal test Range mock */ }
+    return Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
+  };
+  const charRects = new Map<number, CharBox>();
+  const charBox = (index: number): CharBox | null => {
+    if (index < 0 || index >= value.length) return null;
+    const cached = charRects.get(index);
+    if (cached) return cached;
+    let box: CharBox | null = null;
+    try {
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      if (typeof range.getBoundingClientRect === "function") {
+        const b = range.getBoundingClientRect();
+        if (b && b.width > 0 && b.height > 0) {
+          box = { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+        }
+      }
+    } catch { /* fall back to client rects */ }
+    if (!box) {
+      const list = rectsFor(index, index + 1);
+      if (list.length) {
+        const b = list[0];
+        box = { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+      }
+    }
+    if (box) charRects.set(index, box);
+    return box;
+  };
+  const charCenter = (index: number, anchor: number): number => {
+    const box = charBox(index);
+    return box ? centerY(box) : anchor;
+  };
+  let cssFontSize = 16;
+  let directionRtl = false;
+  try {
+    const style = document.defaultView?.getComputedStyle(node.parentElement!);
+    const parsed = Number.parseFloat(style?.fontSize || "");
+    if (Number.isFinite(parsed) && parsed > 0) cssFontSize = parsed;
+    directionRtl = style?.direction === "rtl";
+  } catch { /* keep estimated defaults */ }
+
+  let lastEmittedNonSpace = -1;
+  let overflowHiddenText = false;
+  const lastNonSpaceIn = (lo: number, hi: number): number => {
+    for (let i = hi - 1; i >= lo; i--) if (!/\s/.test(value[i])) return i;
+    return -1;
+  };
+  const lineIndexSpans: Array<[number, number]> = [];
+  const spanWidth = (lo: number, hi: number): number => {
+    let width = 0;
+    for (let i = lo; i < hi; i++) {
+      const b = charBox(i);
+      width += b && b.width > 0 && b.width <= Math.max(24, cssFontSize * 2.5) ? b.width : cssFontSize * 0.5;
+    }
+    return width;
+  };
+  // CSS line-clamp and ancestor overflow truncate DOM text without emitting a text-node ellipsis.
+  // Append a real U+2026 glyph (advance = 1em in bundled OTF) inside the visible box using real
+  // per-character widths so neither readers nor copy-paste mistake a cut sentence for full text.
+  const appendEllipsisIfClamped = (): void => {
+    if (!lines.length || !node.parentElement || !lineIndexSpans.length) return;
+    let globalLast = value.length - 1;
+    while (globalLast >= 0 && /\s/.test(value[globalLast])) globalLast--;
+    if (lastEmittedNonSpace < 0 || lastEmittedNonSpace >= globalLast || !overflowHiddenText) return;
+    const last = lines[lines.length - 1];
+    if (/…$|\.\.\.$/.test(last.text)) return;
+    const clipBox = ancestorOverflowClipBox(document, node.parentElement);
+    const maxW = clipBox.right - last.rect.left;
+    if (!Number.isFinite(maxW) || maxW < cssFontSize * 1.4) return;
+    const [spanStart, spanEnd] = lineIndexSpans[lineIndexSpans.length - 1];
+    let endIdx = Math.max(spanStart, spanEnd);
+    let body = normalizedText(value.slice(spanStart, endIdx));
+    let drops = 0;
+    // Native draws with an extra +2pt horizontal clip slack, so reserve exactly the 1em glyph
+    // advance here without an extra safety buffer that would drop a fitting character.
+    while (spanWidth(spanStart, endIdx) + cssFontSize > maxW && body.length > 1 && drops < 4) {
+      endIdx--;
+      while (endIdx > spanStart && /\s/.test(value[endIdx - 1])) endIdx--;
+      body = normalizedText(value.slice(spanStart, endIdx));
+      drops++;
+    }
+    if (!body || spanWidth(spanStart, endIdx) + cssFontSize > maxW) return;
+    last.text = `${body}…`;
+    const needed = spanWidth(spanStart, endIdx) + cssFontSize;
+    const newWidth = Math.min(maxW, Math.max(last.rect.width, needed));
+    last.rect.width = newWidth;
+    last.rect.right = last.rect.left + newWidth;
+    last.rect.x = last.rect.left;
+  };
+
+  const pushLine = (from: number, to: number, rects: DOMRect[], refCenter: number, lineStep: number, fallbackChar?: CharBox | null): void => {
+    const baseText = normalizedText(value.slice(from, to));
+    if (!baseText || !node.parentElement) return;
+    const tolerance = Math.max(2, lineStep * 0.65);
+    const kept = rects.filter(rect => Math.abs(centerY(rect) - refCenter) <= tolerance);
+    const usable = kept.length ? kept : (fallbackChar ? [fallbackChar] : rects.slice(0, 1));
+    if (!usable.length) return;
+    const rect = unionClippedLineRect(document, node.parentElement, usable);
+    if (!rect) { overflowHiddenText = true; return; }
+
+    // Em-boxes whose centre is outside an overflow-clipped container belong to rows hidden by
+    // line-clamp/overflow and must not paint partial ghost lines into the PDF.
+    const minTop = Math.min(...usable.map(r => r.top));
+    const maxBottom = Math.max(...usable.map(r => r.bottom));
+    const verticalClipped = rect.top > minTop + 0.5 || rect.bottom < maxBottom - 0.5;
+    if (verticalClipped && (refCenter < rect.top - 0.5 || refCenter > rect.bottom + 0.5)) {
+      overflowHiddenText = true;
+      return;
+    }
+
+    const rawLeft = Math.min(...usable.map(r => r.left));
+    const rawRight = Math.max(...usable.map(r => r.right));
+    const hClipped = !directionRtl && (rect.left > rawLeft + 0.5 || rect.right < rawRight - 0.5);
+    let plausibleBoxes = 0;
+    if (hClipped) {
+      for (let i = from; i < to && plausibleBoxes < 3; i++) {
+        if (/\s/.test(value[i])) continue;
+        const b = charBox(i);
+        if (b && b.width > 0 && b.width <= Math.max(24, cssFontSize * 2.5)) plausibleBoxes++;
+      }
+    }
+
+    if (hClipped && plausibleBoxes > 0) {
+      const maxOverhang = Math.max(1.5, cssFontSize * 0.2);
+      const charVisible = (i: number): boolean => {
+        if (/\s/.test(value[i])) return true;
+        const b = charBox(i);
+        if (!b || b.width > Math.max(24, cssFontSize * 2.5)) return true; // non-discriminating mock box
+        const cx = (b.left + b.right) / 2;
+        return b.left >= rect.left - 1 && b.right <= rect.right + maxOverhang &&
+          cx >= rect.left - 0.5 && cx <= rect.right + 0.5;
+      };
+      let firstKept = -1;
+      let lastKept = -1;
+      for (let i = from; i < to; i++) {
+        if (/\s/.test(value[i])) continue;
+        if (!charVisible(i)) {
+          if (firstKept === -1) continue; // leading characters outside left overflow bound
+          break; // first clipped trailing character: keep only the contiguous visible run
+        }
+        if (firstKept === -1) firstKept = i;
+        lastKept = i;
+      }
+      if (firstKept < 0 || lastKept < firstKept) { overflowHiddenText = true; return; }
+      const textOut = normalizedText(value.slice(firstKept, lastKept + 1));
+      if (!textOut) { overflowHiddenText = true; return; }
+      lastEmittedNonSpace = Math.max(lastEmittedNonSpace, lastKept);
+      const firstOrig = (() => { for (let i = from; i < to; i++) if (!/\s/.test(value[i])) return i; return from; })();
+      const lastOrig = lastNonSpaceIn(from, to);
+      const droppedSome = firstKept > firstOrig || lastKept < lastOrig;
+      if (droppedSome) {
+        const firstBox = charBox(firstKept);
+        const lastBox = charBox(lastKept);
+        const lineLeft = firstBox ? Math.max(rect.left, firstBox.left) : rect.left;
+        const lineRight = lastBox ? Math.max(lineLeft + 1, lastBox.right) : rect.right;
+        lines.push({
+          text: textOut,
+          rect: {
+            x: lineLeft, y: rect.top, width: lineRight - lineLeft, height: rect.height,
+            left: lineLeft, right: lineRight, top: rect.top, bottom: rect.bottom,
+          },
+        });
+        lineIndexSpans.push([firstKept, lastKept + 1]);
+        overflowHiddenText = true;
+        return;
+      }
+    }
+
+    const lastNs = lastNonSpaceIn(from, to);
+    if (lastNs >= 0) lastEmittedNonSpace = Math.max(lastEmittedNonSpace, lastNs);
+    lines.push({ text: baseText, rect });
+    lineIndexSpans.push([from, to]);
+  };
+
   if (!value.trim()) return { lines, complete: true };
   range.selectNodeContents(node);
   const initial = rectangles();
   if (!initial.length) return { lines, complete: true };
   if (initial.length === 1) {
-    const text = normalizedText(value);
-    if (text) lines.push({ text, rect: initial[0] });
+    pushLine(0, value.length, initial, centerY(initial[0]), Math.max(2, (initial[0].bottom - initial[0].top) * 0.5));
+    appendEllipsisIfClamped();
     return { lines, complete: true };
   }
 
@@ -88,39 +403,69 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
     checkpoint(options);
     while (start < value.length && /\s/.test(value[start])) start++;
     if (start >= value.length) break;
-    if (++iterations > initial.length + 8) { complete = false; break; }
-    range.setStart(node, start);
-    range.setEnd(node, value.length);
-    const remaining = rectangles();
+    if (++iterations > value.length + 8) { complete = false; break; }
+    const remaining = rectsFor(start, value.length);
     if (!remaining.length) {
-      if (normalizedText(value.slice(start))) complete = false;
+      // Characters without layout boxes are CSS line-clamp/overflow elided (not a budget cut).
+      if (normalizedText(value.slice(start))) overflowHiddenText = true;
       break;
     }
     if (remaining.length === 1) {
-      const text = normalizedText(value.slice(start));
-      if (text) lines.push({ text, rect: remaining[0] });
+      const refBox = charBox(start);
+      const refCenter = refBox ? centerY(refBox) : centerY(remaining[0]);
+      pushLine(start, value.length, remaining, refCenter, Math.max(2, remaining[0].height * 0.5), refBox);
       break;
     }
 
-    // Find the first exclusive end offset whose range reaches the next line.
+    // Adjacent line em-boxes can overlap (line-height:1, drop caps). Character centre Y is
+    // non-decreasing along document character order, unlike rect.top relative to one band bottom.
+    let fontSize = initial[0].height || 16;
+    try {
+      const parsed = Number.parseFloat(document.defaultView?.getComputedStyle(node.parentElement!).fontSize || "");
+      if (Number.isFinite(parsed) && parsed > 0) fontSize = parsed;
+    } catch { /* keep estimated font size */ }
+    const firstBox = charBox(start);
+    const anchorCenter = firstBox ? centerY(firstBox) : centerY(remaining[0]);
+    let lineStep = Math.max(2, fontSize * 0.5);
+    for (let i = start + 1; i < Math.min(value.length, start + 120); i++) {
+      if (/\s/.test(value[i])) continue;
+      const delta = charCenter(i, anchorCenter) - anchorCenter;
+      if (delta > Math.max(2, fontSize * 0.2)) { lineStep = delta; break; }
+    }
+    const threshold = anchorCenter + lineStep * 0.5;
     let low = start + 1;
     let high = value.length;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      range.setEnd(node, middle);
-      if (rectangles().length > 1) high = middle;
+      if (charCenter(middle - 1, anchorCenter) > threshold) high = middle;
       else low = middle + 1;
     }
-    const split = low;
-    const lineEnd = Math.max(start + 1, split - 1);
-    range.setEnd(node, lineEnd);
-    const lineRect = rectangles()[0];
-    const text = normalizedText(value.slice(start, lineEnd));
-    if (text && lineRect) lines.push({ text, rect: lineRect });
-    const next = split - 1;
-    start = next > start ? next : start + 1;
+    const reachedNextLine = low < value.length || charCenter(value.length - 1, anchorCenter) > threshold;
+    let lineEnd = reachedNextLine ? Math.max(start + 1, low - 1) : value.length;
+    while (lineEnd > start + 1 && charCenter(lineEnd - 1, anchorCenter) > threshold) lineEnd--;
+    if (lineEnd > start && lineEnd < value.length && /[\uD800-\uDBFF]/.test(value[lineEnd - 1]) && /[\uDC00-\uDFFF]/.test(value[lineEnd])) {
+      if (charCenter(lineEnd + 1, anchorCenter) <= threshold || lineEnd + 1 >= value.length) lineEnd++;
+      else lineEnd--;
+    }
+    while (lineEnd > start && /\s/.test(value[lineEnd - 1])) lineEnd--;
+    if (lineEnd <= start) lineEnd = Math.min(value.length, start + 1);
+    const lineRects = rectsFor(start, lineEnd);
+    pushLine(start, lineEnd, lineRects, anchorCenter, lineStep, firstBox);
+    start = lineEnd;
   }
+  appendEllipsisIfClamped();
   return { lines, complete };
+}
+
+function hasFixedOffset(element: Element, view: Window): boolean {
+  let current: Element | null = element;
+  while (current) {
+    const position = view.getComputedStyle(current).position;
+    if (position === "fixed" || position === "sticky") return true;
+    if (current === element.ownerDocument.body) break;
+    current = current.parentElement;
+  }
+  return false;
 }
 
 function collectVisualText(document: Document, options: CaptureOptions): VisualTextCollection {
@@ -128,6 +473,7 @@ function collectVisualText(document: Document, options: CaptureOptions): VisualT
   if (!view || !document.body) return { runs: [], truncated: false, hasVisibleText: false };
   const runs: VisualTextRun[] = [];
   const walker = document.createTreeWalker(document.body, 4 /* NodeFilter.SHOW_TEXT */);
+  const fixedCache = new WeakMap<Element, boolean>();
   let truncated = false;
   let nodes = 0;
   let characters = 0;
@@ -146,20 +492,26 @@ function collectVisualText(document: Document, options: CaptureOptions): VisualT
     }
     if (raw.length > MAX_VISUAL_TEXT_NODE_CHARS) { truncated = true; current = walker.nextNode() as Text | null; continue; }
     const fontSize = Number.parseFloat(style.fontSize);
+    if (!Number.isFinite(fontSize) || fontSize < 1) { current = walker.nextNode() as Text | null; continue; }
     const weight = Number.parseInt(style.fontWeight, 10);
     const bold = /bold/i.test(style.fontWeight) || (Number.isFinite(weight) && weight >= 600);
+    let fixedOffset = fixedCache.get(parent);
+    if (fixedOffset === undefined) { fixedOffset = hasFixedOffset(parent, view); fixedCache.set(parent, fixedOffset); }
+    const offsetX = fixedOffset ? 0 : view.scrollX;
+    const offsetY = fixedOffset ? 0 : view.scrollY;
     const laidOut = textNodeLines(document, current, options);
     if (!laidOut.complete) truncated = true;
     for (const line of laidOut.lines) {
       if (runs.length >= MAX_VISUAL_TEXT_RUNS || characters >= MAX_VISUAL_TEXT_CHARS) { truncated = true; break; }
-      let text = line.text.slice(0, MAX_VISUAL_TEXT_RUN_CHARS);
+      const text = truncateUtf16(line.text, MAX_VISUAL_TEXT_RUN_CHARS);
       if (text.length !== line.text.length) truncated = true;
+      if (!text.trim()) continue;
       if (characters + text.length > MAX_VISUAL_TEXT_CHARS) { truncated = true; break; }
       if (!Number.isFinite(fontSize) || fontSize < 1 || fontSize > 512) { truncated = true; continue; }
       runs.push({
         text,
-        x: line.rect.left + view.scrollX,
-        y: line.rect.top + view.scrollY,
+        x: line.rect.left + offsetX,
+        y: line.rect.top + offsetY,
         width: line.rect.width,
         height: line.rect.height,
         fontSize,
@@ -207,11 +559,12 @@ export function layoutVisualTextRuns(runs: VisualTextRun[], slices: VisualSlice[
     if (right - left <= 0 || bottom - top <= 0) { truncated = true; continue; }
     if (output[index].length >= MAX_VISUAL_TEXT_RUNS_PER_SLICE || totalRuns >= MAX_VISUAL_TEXT_RUNS ||
       totalCharacters >= MAX_VISUAL_TEXT_CHARS) { truncated = true; break; }
-    const text = run.text.slice(0, MAX_VISUAL_TEXT_RUN_CHARS);
+    const text = truncateUtf16(run.text, MAX_VISUAL_TEXT_RUN_CHARS);
     if (text.length !== run.text.length || totalCharacters + text.length > MAX_VISUAL_TEXT_CHARS) {
       truncated = true;
-      if (totalCharacters + text.length > MAX_VISUAL_TEXT_CHARS) break;
+      if (totalCharacters + text.length > MAX_VISUAL_TEXT_CHARS || !text.trim()) break;
     }
+    if (!text.trim()) continue;
     const placed: VisualTextRun = {
       text,
       x: rounded(left),
@@ -267,17 +620,16 @@ export function planVisualSlices(width: number, height: number, boundaries: numb
   return { slices, truncated: top < height - 1 };
 }
 
-function checkpoint(options: CaptureOptions): void {
-  if (options.shouldCancel?.()) throw new Error("CANCELLED");
-}
-
-export function boundariesOf(document: Document, width: number, ratio = PDF_CONTENT_RATIO): number[] {
+export function boundariesOf(document: Document, width: number, ratio = PDF_CONTENT_RATIO, options?: CaptureOptions): number[] {
   const view = document.defaultView;
   if (!view || !document.body) return [];
   const scrollY = view.scrollY || 0;
   const result: number[] = [];
   const maximumElementHeight = width * ratio * 1.1;
-  for (const element of Array.from(document.body.querySelectorAll("*"))) {
+  const elements = Array.from(document.body.querySelectorAll("*"));
+  for (let i = 0; i < elements.length; i++) {
+    if (options && i % 100 === 0) checkpoint(options);
+    const element = elements[i];
     if (element.matches(OWN_UI) || element.closest(OWN_UI)) continue;
     // Image and text bottoms are not safe card boundaries: they split the card's
     // title from its thumbnail. Block cards, list items and containers are preferred.
@@ -291,13 +643,40 @@ export function boundariesOf(document: Document, width: number, ratio = PDF_CONT
   return result;
 }
 
+// Critical rendering properties only: serializing all ~350 longhands per node produced 8–20KB
+// inline style strings per element and ran url() regexes on values that cannot contain URLs.
+const STYLE_PROPERTIES = [
+  "display", "position", "top", "right", "bottom", "left", "float", "clear",
+  "width", "height", "min-width", "min-height", "max-width", "max-height", "box-sizing", "aspect-ratio",
+  "margin-top", "margin-right", "margin-bottom", "margin-left",
+  "padding-top", "padding-right", "padding-bottom", "padding-left",
+  "font-family", "font-size", "font-weight", "font-style", "font-stretch", "line-height",
+  "letter-spacing", "word-spacing", "text-align", "text-decoration", "text-decoration-color", "text-decoration-line",
+  "text-decoration-style", "text-transform", "text-indent", "text-shadow", "white-space", "word-break", "overflow-wrap",
+  "tab-size", "direction", "unicode-bidi", "color",
+  "background-color", "background-image", "background-position", "background-repeat", "background-size",
+  "background-origin", "background-clip", "background-attachment", "background-blend-mode",
+  "border-top-width", "border-top-style", "border-top-color", "border-right-width", "border-right-style", "border-right-color",
+  "border-bottom-width", "border-bottom-style", "border-bottom-color", "border-left-width", "border-left-style", "border-left-color",
+  "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
+  "border-collapse", "border-spacing", "box-shadow", "opacity", "visibility", "z-index",
+  "overflow-x", "overflow-y", "clip", "clip-path", "mask-image", "mask-size", "mask-repeat", "mask-position",
+  "filter", "backdrop-filter", "transform", "transform-origin", "transform-box", "transform-style", "perspective", "perspective-origin",
+  "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis", "align-items", "align-self", "align-content",
+  "justify-content", "justify-items", "justify-self", "order", "gap", "row-gap", "column-gap",
+  "grid-template-columns", "grid-template-rows", "grid-column", "grid-row", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
+  "object-fit", "object-position", "vertical-align", "writing-mode", "isolation", "mix-blend-mode",
+  "list-style-type", "list-style-position", "list-style-image", "table-layout", "caption-side", "empty-cells",
+  "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset",
+  "stop-color", "stop-opacity", "flood-color", "flood-opacity", "shape-rendering", "paint-order", "vector-effect",
+  "-webkit-line-clamp", "-webkit-box-orient",
+];
+
 function cssText(style: CSSStyleDeclaration): string {
   const declarations: string[] = [];
-  for (let index = 0; index < style.length; index++) {
-    const property = style.item(index);
-    if (!property || /^(animation|transition|scroll-behavior|caret-color)/.test(property)) continue;
+  for (const property of STYLE_PROPERTIES) {
     const value = style.getPropertyValue(property);
-    if (value) declarations.push(`${property}:${value}`);
+    if (value && value !== "normal") declarations.push(`${property}:${value}`);
   }
   declarations.push("animation:none", "transition:none", "content-visibility:visible", "caret-color:transparent", "overflow-anchor:none");
   return declarations.join(";");
@@ -310,33 +689,134 @@ function pseudoText(content: string): string | null {
   return null;
 }
 
-interface CloneResult { clone: Element; resources: Map<string, string>; xml?: string }
+interface CloneResult { clone: Element; resources: Map<string, string>; xml?: string; warnings: string[] }
+
+/** CSS applied to a locally cloned fallback root so it renders at the wrapper's origin. */
+export function normalizedFallbackRootCss(width: number, height: number): string {
+  return `display:block;position:static;left:auto;top:auto;margin:0;transform:none;box-sizing:border-box;` +
+    `width:${Math.ceil(width)}px;height:${Math.ceil(height)}px;max-width:none;max-height:none`;
+}
+
+function resolveSvgLength(raw: string | null, base: number, fallback: number): number {
+  if (!raw) return fallback;
+  const value = Number.parseFloat(raw);
+  if (!Number.isFinite(value)) return fallback;
+  return raw.includes("%") ? value * base / 100 : value;
+}
+
+function svgViewport(element: Element, fallbackW: number, fallbackH: number): { vw: number; vh: number } {
+  const svg = element.closest("svg");
+  if (!svg) return { vw: fallbackW, vh: fallbackH };
+  const vb = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+  if (vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0) return { vw: vb[2], vh: vb[3] };
+  const box = svg.getBoundingClientRect();
+  const vw = Number.parseFloat(svg.getAttribute("width") || "") || box.width || fallbackW;
+  const vh = Number.parseFloat(svg.getAttribute("height") || "") || box.height || fallbackH;
+  return { vw: vw || fallbackW, vh: vh || fallbackH };
+}
+
+const externalSvgCache = new Map<string, Promise<Map<string, Element> | null>>();
+
+function fetchExternalSvg(document: Document, url: string, options: CaptureOptions): Promise<Map<string, Element> | null> {
+  const cached = externalSvgCache.get(url);
+  if (cached) return cached;
+  const promise = (async () => {
+    try {
+      const response = await rawRequest({
+        method: "GET", url, timeout: 8_000, anonymous: true,
+        ...(options.signal ? { signal: options.signal } : {}),
+        headers: { Accept: "image/svg+xml,application/xml,text/xml,*/*;q=0.5" },
+      });
+      if (response.status < 200 || response.status >= 300) return null;
+      const text = response.responseText || (typeof response.response === "string" ? response.response : "");
+      if (!text || text.length > 5 * 1024 * 1024) return null;
+      const Parser = document.defaultView?.DOMParser || DOMParser;
+      const parsed = new Parser().parseFromString(text, "image/svg+xml");
+      if (parsed.querySelector("parsererror")) return null;
+      const byId = new Map<string, Element>();
+      for (const el of Array.from(parsed.getElementsByTagName("*"))) {
+        const id = el.getAttribute("id");
+        if (id && !byId.has(id)) byId.set(id, el);
+      }
+      return byId;
+    } catch { return null; }
+  })();
+  externalSvgCache.set(url, promise);
+  if (externalSvgCache.size > 32) {
+    const oldest = externalSvgCache.keys().next().value;
+    if (oldest && oldest !== url) externalSvgCache.delete(oldest);
+  }
+  return promise;
+}
+
+async function resolveExternalUses(document: Document, root: Element, options: CaptureOptions, warnings: string[]): Promise<Map<Element, Element>> {
+  const externalUses = new Map<Element, Element>();
+  const list: Element[] = [];
+  if (root.tagName.toLowerCase() === "use") list.push(root);
+  list.push(...Array.from(root.querySelectorAll("use")));
+  const byUrl = new Map<string, Promise<Map<string, Element> | null>>();
+  let failures = 0;
+  for (const use of list) {
+    checkpoint(options);
+    const raw = use.getAttribute("href") || use.getAttribute("xlink:href") || "";
+    if (!raw || raw.startsWith("#")) continue;
+    try {
+      const parsed = new URL(raw, document.baseURI);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") { failures++; continue; }
+      let id = "";
+      try { id = decodeURIComponent(parsed.hash.slice(1)); } catch { failures++; continue; }
+      parsed.hash = "";
+      if (!byUrl.has(parsed.href)) byUrl.set(parsed.href, fetchExternalSvg(document, parsed.href, options));
+      const byId = await byUrl.get(parsed.href)!;
+      const target = byId?.get(id) || null;
+      if (target) externalUses.set(use, target);
+      else failures++;
+    } catch { failures++; }
+  }
+  if (failures) warnings.push("部分外部 SVG 图标因跨域/来源不可达未内联");
+  return externalUses;
+}
 
 /** Clone the browser's resolved layout; no JavaScript from the page is copied. */
-function cloneVisual(document: Document, width: number, height: number, options: CaptureOptions, root: Element = document.body): CloneResult {
+function cloneVisual(
+  document: Document,
+  width: number,
+  height: number,
+  options: CaptureOptions,
+  root: Element = document.body,
+  externalUses: Map<Element, Element> = new Map(),
+  warnings: string[] = [],
+): CloneResult {
   const view = document.defaultView;
   if (!view || !root) throw new Error("EMPTY_PAGE");
   const resources = new Map<string, string>();
   const tokensByUrl = new Map<string, string>();
   let resourceCount = 0;
+  let useNodeBudget = MAX_USE_EXPANDED_NODES;
+  let useBudgetWarned = false;
+  let localUseWarned = false;
+  const rootRect = root.getBoundingClientRect();
+  const isLocalRoot = root !== document.body;
   const tokenFor = (url: string): string => {
     const existing = tokensByUrl.get(url);
     if (existing) return existing;
     if (resourceCount >= MAX_INLINE_RESOURCES) throw new Error("TOO_LARGE");
-    // A non-network data token prevents detached clones from requesting relative placeholder URLs.
-    const token = `data:application/x-pdf-blitzkrieg,${resourceCount++}`;
+    // Terminated token prevents token 1 from being a prefix of token 10 during replacement.
+    const token = `data:application/x-pdf-blitzkrieg,${resourceCount++};end`;
     resources.set(token, url);
     tokensByUrl.set(url, token);
     return token;
   };
   const absoluteUrl = (raw: string): string => raw.startsWith("data:") ? raw : new URL(raw, document.baseURI).href;
-  const replaceUrls = (css: string): string => css.replace(/url\(\s*(["']?)(.*?)\1\s*\)/gi, (match, _quote, raw: string) => {
-    if (!raw || raw.startsWith("#")) return match;
-    try { return `url("${tokenFor(absoluteUrl(raw))}")`; }
-    catch { return "none"; }
-  });
-  const applyStyle = (source: Element, target: Element, pseudo?: string): void => {
-    const computed = view.getComputedStyle(source, pseudo || null);
+  const replaceUrls = (css: string): string => css.includes("url(")
+    ? css.replace(/url\(\s*(["']?)(.*?)\1\s*\)/gi, (match, _quote, raw: string) => {
+      if (!raw || raw.startsWith("#")) return match;
+      try { return `url("${tokenFor(absoluteUrl(raw))}")`; }
+      catch { return "none"; }
+    }) : css;
+  const applyStyle = (source: Element, target: Element, pseudo?: string, inUse = false): void => {
+    let computed: CSSStyleDeclaration;
+    try { computed = view.getComputedStyle(source, pseudo || null); } catch { return; }
     if (computed.display === "none") {
       target.setAttribute("style", "display:none");
       return;
@@ -344,18 +824,100 @@ function cloneVisual(document: Document, width: number, height: number, options:
     let css = replaceUrls(cssText(computed));
     if (computed.position === "fixed" || computed.position === "sticky") {
       const rect = source.getBoundingClientRect();
-      css += `;position:absolute;left:${rect.left + view.scrollX}px;top:${rect.top + view.scrollY}px;right:auto;bottom:auto`;
+      // Whole-page snapshots map fixed/sticky chrome to page 1's viewport position (not scrollY depth);
+      // local rasterizations map relative to the cloned root's own box.
+      const left = isLocalRoot ? rect.left - rootRect.left : rect.left;
+      const top = isLocalRoot ? rect.top - rootRect.top : rect.top;
+      css += `;position:absolute;left:${rounded(left)}px;top:${rounded(top)}px;right:auto;bottom:auto`;
     }
     target.setAttribute("style", css);
+    if (inUse && target.namespaceURI === SVG_NS) {
+      const hasExplicitFill = (source.hasAttribute("fill") && source.getAttribute("fill") !== "currentColor") ||
+        /(^|;)\s*fill\s*:/i.test(source.getAttribute("style") || "");
+      if (source.getAttribute("fill") === "currentColor" || !hasExplicitFill) {
+        (target as SVGElement).style.removeProperty("fill");
+        target.setAttribute("fill", "currentColor");
+      }
+      const hasExplicitColor = source.hasAttribute("color") || /(^|;)\s*color\s*:/i.test(source.getAttribute("style") || "");
+      if (!hasExplicitColor) (target as SVGElement).style.removeProperty("color");
+    }
   };
-  const cloneNode = (source: Node): Node | null => {
+
+  interface UseContext { usePath: ReadonlySet<Element>; inUse: boolean; useDepth: number }
+  const initialCtx: UseContext = { usePath: new Set(), inUse: false, useDepth: 0 };
+
+  const cloneNode = (source: Node, ctx: UseContext = initialCtx): Node | null => {
     checkpoint(options);
+    if (ctx.inUse && useNodeBudget-- <= 0) {
+      if (!useBudgetWarned) { warnings.push("SVG 图标引用展开超过节点预算，已停止继续展开"); useBudgetWarned = true; }
+      return null;
+    }
     if (source.nodeType === view.Node.TEXT_NODE) return document.createTextNode(source.textContent || "");
     if (source.nodeType !== view.Node.ELEMENT_NODE) return null;
     const element = source as Element;
     const tag = element.tagName.toLowerCase();
     if (["script", "style", "noscript", "link", "meta", "base", "iframe", "object", "embed", "source"].includes(tag)) return null;
-    if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true") return null;
+    // aria-hidden only hides from assistive tech (icons rely on it); never drop visible graphics.
+    if (element !== root && (element.matches(OWN_UI) || element.hasAttribute("hidden"))) return null;
+
+    if (tag === "use") {
+      const wrapper = document.createElementNS(SVG_NS, "g") as SVGElement;
+      applyStyle(element, wrapper, undefined, ctx.inUse);
+      const wrapperStyle = wrapper.style;
+      let cssTransform = "";
+      if (wrapperStyle && typeof wrapperStyle.getPropertyValue === "function") {
+        cssTransform = wrapperStyle.getPropertyValue("transform");
+        if (cssTransform && cssTransform !== "none") wrapperStyle.removeProperty("transform");
+        else cssTransform = "";
+      }
+      const useComputed = (() => { try { return view.getComputedStyle(element); } catch { return null; } })();
+      if (useComputed && wrapperStyle) wrapperStyle.setProperty("color", useComputed.color);
+      const existingTransform = wrapper.getAttribute("transform") || "";
+      if (existingTransform || cssTransform) wrapper.setAttribute("transform", `${existingTransform} ${cssTransform}`.trim());
+
+      const raw = element.getAttribute("href") || element.getAttribute("xlink:href") || "";
+      let reference: Element | null = null;
+      if (raw.startsWith("#")) reference = document.getElementById(raw.slice(1));
+      else reference = externalUses.get(element) || null;
+      const cycle = Boolean(reference && (reference === element || reference.contains(element) || ctx.usePath.has(reference)));
+      if (!reference || cycle || ctx.useDepth >= MAX_USE_DEPTH || useNodeBudget <= 0) {
+        if (ctx.useDepth >= MAX_USE_DEPTH || useNodeBudget <= 0) {
+          if (!useBudgetWarned) { warnings.push("SVG 图标引用嵌套过深或过大，已停止继续展开"); useBudgetWarned = true; }
+        } else if (raw.startsWith("#") && !localUseWarned) {
+          warnings.push(cycle ? "部分循环引用 SVG 图标已跳过展开" : "部分本地 SVG 图标目标不存在，已跳过空白引用");
+          localUseWarned = true;
+        }
+        return wrapper;
+      }
+
+      const inner = document.createElementNS(SVG_NS, "g");
+      wrapper.append(inner);
+      const { vw, vh } = svgViewport(element, width, height);
+      const x = resolveSvgLength(element.getAttribute("x"), vw, 0);
+      const y = resolveSvgLength(element.getAttribute("y"), vh, 0);
+      const nextCtx: UseContext = { usePath: new Set(ctx.usePath).add(reference), inUse: true, useDepth: ctx.useDepth + 1 };
+      if (reference.tagName.toLowerCase() === "symbol") {
+        const viewBox = (reference.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number.parseFloat);
+        const hasViewBox = viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0;
+        const w = resolveSvgLength(element.getAttribute("width"), vw, vw);
+        const h = resolveSvgLength(element.getAttribute("height"), vh, vh);
+        const scaleX = hasViewBox && w > 0 ? w / viewBox[2] : 1;
+        const scaleY = hasViewBox && h > 0 ? h / viewBox[3] : 1;
+        const tx = x - (hasViewBox ? scaleX * viewBox[0] : 0);
+        const ty = y - (hasViewBox ? scaleY * viewBox[1] : 0);
+        inner.setAttribute("transform", `translate(${rounded(tx)} ${rounded(ty)})` +
+          (scaleX !== 1 || scaleY !== 1 ? ` scale(${rounded(scaleX)} ${rounded(scaleY)})` : ""));
+        for (const child of Array.from(reference.childNodes)) {
+          const cloned = cloneNode(child, nextCtx);
+          if (cloned) inner.append(cloned);
+        }
+      } else {
+        if (x || y) inner.setAttribute("transform", `translate(${rounded(x)} ${rounded(y)})`);
+        const expanded = cloneNode(reference, nextCtx) as Element | null;
+        if (expanded) inner.append(expanded);
+      }
+      return wrapper;
+    }
 
     let target: Element;
     if (tag === "canvas") {
@@ -379,7 +941,7 @@ function cloneVisual(document: Document, width: number, height: number, options:
         target.setAttribute(attribute.name, attribute.value);
       }
     }
-    applyStyle(element, target);
+    applyStyle(element, target, undefined, ctx.inUse);
     if (tag === "img") {
       const image = element as HTMLImageElement;
       const sourceUrl = imageSource(image);
@@ -398,12 +960,6 @@ function cloneVisual(document: Document, width: number, height: number, options:
         catch { target.removeAttribute(name); }
       }
     }
-    if (tag === "use") {
-      for (const name of ["href", "xlink:href"]) {
-        const raw = target.getAttribute(name) || "";
-        if (raw && !raw.startsWith("#")) target.removeAttribute(name);
-      }
-    }
     if (tag === "input") {
       const input = element as HTMLInputElement;
       target.setAttribute("value", input.value);
@@ -416,33 +972,42 @@ function cloneVisual(document: Document, width: number, height: number, options:
       else target.removeAttribute("selected");
     }
 
-    const before = (() => {
-      const style = view.getComputedStyle(element, "::before");
-      const text = pseudoText(style.content);
-      if (text === null || style.display === "none") return null;
-      const span = document.createElementNS(XHTML_NS, "span");
-      span.textContent = text;
-      applyStyle(element, span, "::before");
-      return span;
-    })();
-    if (before) target.append(before);
+    if (element.namespaceURI !== SVG_NS) {
+      try {
+        const beforeStyle = view.getComputedStyle(element, "::before");
+        const text = pseudoText(beforeStyle.content);
+        if (text !== null && beforeStyle.display !== "none") {
+          const span = document.createElementNS(XHTML_NS, "span");
+          span.textContent = text;
+          applyStyle(element, span, "::before", ctx.inUse);
+          target.append(span);
+        }
+      } catch { /* detached external SVG nodes */ }
+    }
     for (const child of Array.from(element.childNodes)) {
-      const cloned = cloneNode(child);
+      const cloned = cloneNode(child, ctx);
       if (cloned) target.append(cloned);
     }
-    const afterStyle = view.getComputedStyle(element, "::after");
-    const afterText = pseudoText(afterStyle.content);
-    if (afterText !== null && afterStyle.display !== "none") {
-      const after = document.createElementNS(XHTML_NS, "span");
-      after.textContent = afterText;
-      applyStyle(element, after, "::after");
-      target.append(after);
+    if (element.namespaceURI !== SVG_NS) {
+      try {
+        const afterStyle = view.getComputedStyle(element, "::after");
+        const afterText = pseudoText(afterStyle.content);
+        if (afterText !== null && afterStyle.display !== "none") {
+          const after = document.createElementNS(XHTML_NS, "span");
+          after.textContent = afterText;
+          applyStyle(element, after, "::after", ctx.inUse);
+          target.append(after);
+        }
+      } catch { /* ignore pseudo style failure */ }
     }
     return target;
   };
 
   const body = cloneNode(root) as HTMLElement | null;
   if (!body) throw new Error("EMPTY_PAGE");
+  if (isLocalRoot) {
+    body.setAttribute("style", `${body.getAttribute("style") || ""};${normalizedFallbackRootCss(rootRect.width, rootRect.height)}`);
+  }
   if (options.decorationOnly) while (body.firstChild) body.removeChild(body.firstChild);
   const wrapper = document.createElementNS(XHTML_NS, "div");
   const bodyBackground = view.getComputedStyle(document.body).backgroundColor;
@@ -450,25 +1015,24 @@ function cloneVisual(document: Document, width: number, height: number, options:
   const background = bodyBackground && bodyBackground !== "transparent" && bodyBackground !== "rgba(0, 0, 0, 0)" ? bodyBackground : htmlBackground;
   wrapper.setAttribute("style", `box-sizing:border-box;width:${width}px;min-height:${height}px;margin:0;padding:0;background-color:${options.transparentBackground ? "transparent" : (background || "#fff")}`);
   wrapper.append(body);
-  return { clone: wrapper, resources };
+  return { clone: wrapper, resources, warnings };
 }
 
 /** Normalize browser-only image formats before they enter either PDF contract. */
-export async function normalizeImageResource(document: Document, resource: { mime: string; data: string }): Promise<{ mime: string; data: string }> {
+export async function normalizeImageResource(document: Document, resource: { mime: string; data: string }, options: CaptureOptions = {}): Promise<{ mime: string; data: string }> {
   if (resource.mime !== "image/avif") return resource;
-  // Bilibili may negotiate AVIF. Decode in the browser and normalize to JPEG instead of
-  // rejecting an otherwise valid cover; the bridge still receives only PNG/JPEG/WebP.
-  const image = await loadImage(document, `data:${resource.mime};base64,${resource.data}`);
+  const image = await loadImage(document, `data:${resource.mime};base64,${resource.data}`, options);
   const sourceWidth = image.naturalWidth;
   const sourceHeight = image.naturalHeight;
   if (!(sourceWidth > 0 && sourceHeight > 0)) throw new Error("INVALID_IMAGE");
   const scale = Math.min(1, 4096 / sourceWidth, 4096 / sourceHeight,
-    Math.sqrt(16_000_000 / (sourceWidth * sourceHeight)));
+    Math.sqrt(MAX_LOCAL_RASTER_PIXELS / (sourceWidth * sourceHeight)));
   if (!Number.isFinite(scale) || scale <= 0) throw new Error("IMAGE_TOO_LARGE");
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.floor(sourceWidth * scale));
   canvas.height = Math.max(1, Math.floor(sourceHeight * scale));
   try {
+    checkpoint(options);
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) throw new Error("VISUAL_RENDER_FAILED");
     context.fillStyle = "#fff";
@@ -481,9 +1045,9 @@ export async function normalizeImageResource(document: Document, resource: { mim
   }
 }
 
-async function browserImageData(document: Document, url: string): Promise<string> {
-  const resource = await imageResource({ ref: "img://visual-source", url, widthHint: 800 }, { allowBrowserFormats: true });
-  const normalized = await normalizeImageResource(document, resource);
+async function browserImageData(document: Document, url: string, options: CaptureOptions): Promise<string> {
+  const resource = await imageResource({ ref: "img://visual-source", url, widthHint: 800 }, { allowBrowserFormats: true, signal: options.signal });
+  const normalized = await normalizeImageResource(document, resource, options);
   return `data:${normalized.mime};base64,${normalized.data}`;
 }
 
@@ -494,12 +1058,14 @@ async function inlineResources(clone: CloneResult, options: CaptureOptions, warn
   let completed = 0;
   let failures = 0;
   let totalCharacters = 0;
+  let fatal = false;
   const fetchOne = (url: string): Promise<string> => {
     const cached = cache.get(url);
     if (cached) return cached;
-    const promise = browserImageData(clone.clone.ownerDocument, url)
+    const promise = browserImageData(clone.clone.ownerDocument, url, options)
       .catch((error: unknown) => {
         if (error instanceof Error && error.message === "CANCELLED") throw error;
+        checkpoint(options);
         failures++;
         return TRANSPARENT_PIXEL;
       });
@@ -508,66 +1074,136 @@ async function inlineResources(clone: CloneResult, options: CaptureOptions, warn
   };
   const replacements = new Map<string, string>();
   const worker = async (): Promise<void> => {
-    while (cursor < entries.length) {
-      checkpoint(options);
-      const index = cursor++;
-      const [token, url] = entries[index];
-      const data = await fetchOne(url);
-      checkpoint(options);
-      replacements.set(token, data);
-      totalCharacters += data.length;
-      if (totalCharacters > MAX_INLINE_RESOURCE_CHARS) throw new Error("TOO_LARGE");
-      completed++;
-      options.onProgress?.(completed, entries.length, "resources");
+    while (!fatal && cursor < entries.length) {
+      try {
+        checkpoint(options);
+        const index = cursor++;
+        const [token, url] = entries[index];
+        const data = await fetchOne(url);
+        checkpoint(options);
+        replacements.set(token, data);
+        totalCharacters += data.length;
+        if (totalCharacters > MAX_INLINE_RESOURCE_CHARS) throw new Error("TOO_LARGE");
+        completed++;
+        options.onProgress?.(completed, entries.length, "resources");
+      } catch (error) {
+        fatal = true;
+        throw error;
+      }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, entries.length) }, worker));
+  try {
+    await Promise.all(Array.from({ length: Math.min(4, entries.length) }, worker));
+  } catch (error) {
+    for (const promise of cache.values()) void promise.catch(() => undefined);
+    throw error;
+  }
   if (failures) warnings.push(`${failures} 个视觉资源地址不可用，已保留其布局位置`);
-  let xml = new XMLSerializer().serializeToString(clone.clone);
-  for (const [token, data] of replacements) xml = xml.split(token).join(data);
+  // Single-pass O(XML length) replacement using the terminated token suffix.
+  const xml = new XMLSerializer().serializeToString(clone.clone)
+    .replace(/data:application\/x-pdf-blitzkrieg,\d+;end/g, token => replacements.get(token) ?? TRANSPARENT_PIXEL);
   clone.resources.clear();
   clone.xml = xml;
 }
 
-function loadImage(document: Document, url: string): Promise<HTMLImageElement> {
+function loadImage(document: Document, url: string, options?: CaptureOptions): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const ImageConstructor = document.defaultView?.Image;
     if (!ImageConstructor) { reject(new Error("VISUAL_RENDER_FAILED")); return; }
+    const signal = options?.signal;
+    if (signal?.aborted || options?.shouldCancel?.()) { reject(new Error("CANCELLED")); return; }
     const image = new ImageConstructor();
     let settled = false;
     const timer = setTimeout(() => finish(new Error("VISUAL_RENDER_FAILED")), 20_000);
+    const onAbort = () => finish(new Error("CANCELLED"));
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       image.onload = null;
       image.onerror = null;
       if (error) reject(error);
       else resolve(image);
     };
+    signal?.addEventListener("abort", onAbort, { once: true });
     image.onload = () => finish();
     image.onerror = () => finish(new Error("VISUAL_RENDER_FAILED"));
     image.src = url;
   });
 }
 
-async function renderSlice(document: Document, xml: string, width: number, totalHeight: number, slice: VisualSlice, scale: number, transparent = false): Promise<HTMLCanvasElement> {
+function sliceSvgDataUrl(xml: string, width: number, totalHeight: number, top: number, height: number, outW: number, outH: number): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 ${top} ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${totalHeight}">${xml}</foreignObject></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function makeOutputCanvas(document: Document, width: number, height: number, scale: number, transparent: boolean): HTMLCanvasElement {
   const output = document.createElement("canvas");
   output.width = Math.max(1, Math.floor(width * scale));
-  output.height = Math.max(1, Math.floor(slice.height * scale));
+  output.height = Math.max(1, Math.floor(height * scale));
   const context = output.getContext("2d", { alpha: transparent });
   if (!context) throw new Error("VISUAL_RENDER_FAILED");
   if (!transparent) {
     context.fillStyle = "#fff";
     context.fillRect(0, 0, output.width, output.height);
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${output.width}" height="${output.height}" viewBox="0 ${slice.top} ${width} ${slice.height}"><foreignObject x="0" y="0" width="${width}" height="${totalHeight}">${xml}</foreignObject></svg>`;
-  // Chromium taints foreignObject canvases loaded through blob: URLs, while an
-  // equivalent data: URL remains origin-clean. All subresources are already data URLs.
-  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return output;
+}
+
+async function renderSlice(document: Document, xml: string, width: number, totalHeight: number, slice: VisualSlice, scale: number, transparent = false): Promise<HTMLCanvasElement> {
+  const output = makeOutputCanvas(document, width, slice.height, scale, transparent);
+  const context = output.getContext("2d", { alpha: transparent })!;
+  const url = sliceSvgDataUrl(xml, width, totalHeight, slice.top, slice.height, output.width, output.height);
   const image = await loadImage(document, url);
   context.drawImage(image, 0, 0, output.width, output.height);
   return output;
+}
+
+/** Render whole-page visual slices in tall chunks, decoding each SVG image once for many slices. */
+async function renderVisualSlicesChunked(
+  document: Document,
+  xml: string,
+  width: number,
+  totalHeight: number,
+  slices: VisualSlice[],
+  scale: number,
+): Promise<HTMLCanvasElement[]> {
+  const result: HTMLCanvasElement[] = [];
+  let index = 0;
+  while (index < slices.length) {
+    const chunkStart = index;
+    const chunkTop = slices[index].top;
+    let chunkEnd = slices[index].top + slices[index].height;
+    index++;
+    while (index < slices.length) {
+      const nextEnd = slices[index].top + slices[index].height;
+      if (nextEnd - chunkTop > MAX_RENDER_CHUNK_HEIGHT ||
+        (nextEnd - chunkTop) * width * scale * scale > MAX_LOCAL_RASTER_PIXELS) break;
+      chunkEnd = nextEnd;
+      index++;
+    }
+    const chunkHeight = chunkEnd - chunkTop;
+    const chunkW = Math.max(1, Math.round(width * scale));
+    const chunkH = Math.max(1, Math.round(chunkHeight * scale));
+    const url = sliceSvgDataUrl(xml, width, totalHeight, chunkTop, chunkHeight, chunkW, chunkH);
+    const image = await loadImage(document, url);
+    try {
+      for (let s = chunkStart; s < index; s++) {
+        const slice = slices[s];
+        const canvas = makeOutputCanvas(document, width, slice.height, scale, false);
+        const context = canvas.getContext("2d", { alpha: false })!;
+        const scaleY = image.naturalHeight / chunkHeight;
+        const sy = Math.max(0, (slice.top - chunkTop) * scaleY);
+        const sh = Math.min(image.naturalHeight - sy, slice.height * scaleY);
+        context.drawImage(image, 0, sy, image.naturalWidth, Math.max(1e-6, sh), 0, 0, canvas.width, canvas.height);
+        result.push(canvas);
+      }
+    } finally {
+      image.src = "";
+    }
+  }
+  return result;
 }
 
 function encodedJpeg(canvas: HTMLCanvasElement): { mime: "image/jpeg"; data: string } {
@@ -579,10 +1215,32 @@ function encodedJpeg(canvas: HTMLCanvasElement): { mime: "image/jpeg"; data: str
   throw new Error("TOO_LARGE");
 }
 
-function encodedPng(canvas: HTMLCanvasElement): { mime: "image/png"; data: string } {
+function pngWithinLimit(canvas: HTMLCanvasElement): { mime: "image/png"; data: string } | null {
   const data = canvas.toDataURL("image/png").split(",", 2)[1] || "";
-  if (!data || data.length * 3 / 4 > 5 * 1024 * 1024) throw new Error("TOO_LARGE");
-  return { mime: "image/png", data };
+  if (data && data.length * 3 / 4 <= 5 * 1024 * 1024) return { mime: "image/png", data };
+  return null;
+}
+
+function encodedPng(document: Document, canvas: HTMLCanvasElement): { mime: "image/png"; data: string } {
+  const direct = pngWithinLimit(canvas);
+  if (direct) return direct;
+  // Per-element oversize PNG: retry modest downscales before skipping only this fallback.
+  for (const factor of [0.75, 0.5]) {
+    const scaled = document.createElement("canvas");
+    scaled.width = Math.max(1, Math.round(canvas.width * factor));
+    scaled.height = Math.max(1, Math.round(canvas.height * factor));
+    try {
+      const context = scaled.getContext("2d");
+      if (!context) break;
+      context.drawImage(canvas, 0, 0, scaled.width, scaled.height);
+      const result = pngWithinLimit(scaled);
+      if (result) return result;
+    } finally {
+      scaled.width = 1;
+      scaled.height = 1;
+    }
+  }
+  throw new Error("ELEMENT_TOO_LARGE");
 }
 
 /** Rasterize only one replaced element or one decoration layer, never the document. */
@@ -590,43 +1248,56 @@ export async function rasterizeIndependentElement(
   document: Document,
   element: Element,
   options: CaptureOptions = {},
-): Promise<{ mime: string; data: string }> {
+): Promise<{ mime: string; data: string; warnings?: string[] }> {
   const view = document.defaultView;
   if (!view) throw new Error("EMPTY_PAGE");
+  checkpoint(options);
   const rect = element.getBoundingClientRect();
   const width = Math.ceil(rect.width);
   const height = Math.ceil(rect.height);
   if (width < 1 || height < 1) throw new Error("EMPTY_IMAGE");
-  const scaleLimit = Math.min(2, 4096 / width, 8192 / height, Math.sqrt(16_000_000 / (width * height)));
+  const scaleLimit = Math.min(2, 4096 / width, 8192 / height, Math.sqrt(MAX_LOCAL_RASTER_PIXELS / (width * height)));
   const scale = Math.min(Math.max(0.75, Math.min(view.devicePixelRatio || 1, 2)), scaleLimit);
-  if (!Number.isFinite(scale) || scale < 0.75) throw new Error("TOO_LARGE");
-  const localOptions = { ...options, transparentBackground: true };
-  const cloned = cloneVisual(document, width, height, localOptions, element);
+  if (!Number.isFinite(scale) || scale < 0.75) throw new Error("ELEMENT_TOO_LARGE");
   const warnings: string[] = [];
+  const localOptions = { ...options, transparentBackground: true };
+  const externalUses = await resolveExternalUses(document, element, localOptions, warnings);
+  const cloned = cloneVisual(document, width, height, localOptions, element, externalUses, warnings);
   await inlineResources(cloned, localOptions, warnings);
   if (!cloned.xml) throw new Error("VISUAL_RENDER_FAILED");
   const canvas = await renderSlice(document, cloned.xml, width, height, { top: 0, height }, scale, true);
-  try { return encodedPng(canvas); }
-  finally { canvas.width = 1; canvas.height = 1; }
+  try {
+    checkpoint(localOptions);
+    if (mostlyBlank(document, canvas, true)) throw new Error("EMPTY_IMAGE");
+    const resource = encodedPng(document, canvas);
+    return warnings.length ? { ...resource, warnings } : resource;
+  } finally { canvas.width = 1; canvas.height = 1; }
 }
 
-function mostlyBlank(document: Document, canvas: HTMLCanvasElement): boolean {
+function mostlyBlank(document: Document, canvas: HTMLCanvasElement, transparent = false): boolean {
   const sample = document.createElement("canvas");
   sample.width = 96;
   sample.height = 96;
-  const context = sample.getContext("2d", { alpha: false, willReadFrequently: true });
+  const context = sample.getContext("2d", { alpha: transparent, willReadFrequently: true });
   if (!context) return true;
-  context.fillStyle = "#fff";
-  context.fillRect(0, 0, sample.width, sample.height);
+  if (!transparent) {
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, sample.width, sample.height);
+  } else {
+    context.clearRect(0, 0, sample.width, sample.height);
+  }
   context.drawImage(canvas, 0, 0, sample.width, sample.height);
   const pixels = context.getImageData(0, 0, sample.width, sample.height).data;
   let nonWhite = 0;
+  let opaque = 0;
   let samples = 0;
   for (let index = 0; index < pixels.length; index += 4) {
     samples++;
     if (pixels[index] < 245 || pixels[index + 1] < 245 || pixels[index + 2] < 245) nonWhite++;
+    if (pixels[index + 3] > 16) opaque++;
   }
-  const blank = samples > 0 && nonWhite / samples < 0.001;
+  // Transparent local icons (including white icons on transparent button backgrounds) use alpha.
+  const blank = transparent ? opaque < 4 : (samples > 0 && nonWhite / samples < 0.001);
   sample.width = 1;
   sample.height = 1;
   return blank;
@@ -636,14 +1307,13 @@ export async function captureVisualDocument(document: Document, options: Capture
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
   const width = Math.ceil(Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, view.innerWidth));
-  // documentElement.scrollHeight is at least the viewport height in Chromium. Using it for a
-  // short page creates a trailing blank region and a false max-pages truncation warning.
   const bodyRect = document.body.getBoundingClientRect();
-  const height = Math.ceil(Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY));
+  const bodyHeight = Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY);
+  const height = Math.ceil(bodyHeight >= 1 ? bodyHeight : document.documentElement.scrollHeight);
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");
   checkpoint(options);
-  const plan = planVisualSlices(width, height, boundariesOf(document, width), options.maxPages, options.contentRatio);
+  const plan = planVisualSlices(width, height, boundariesOf(document, width, options.contentRatio, options), options.maxPages, options.contentRatio);
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
   const warnings: string[] = [];
   if (plan.truncated) warnings.push("页面过长，视觉快照已达到页数上限");
@@ -655,7 +1325,8 @@ export async function captureVisualDocument(document: Document, options: Capture
   if (collectedText.hasVisibleText && collectedText.runs.length === 0) {
     warnings.push("未能读取可见文字坐标，当前 PDF 可能没有可选择文本");
   }
-  const cloned = cloneVisual(document, width, height, options);
+  const externalUses = await resolveExternalUses(document, document.body, options, warnings);
+  const cloned = cloneVisual(document, width, height, options, document.body, externalUses, warnings);
   await inlineResources(cloned, options, warnings);
   if (!cloned.xml) throw new Error("VISUAL_RENDER_FAILED");
   const maxSliceHeight = Math.max(...plan.slices.map((slice) => slice.height));
@@ -664,15 +1335,16 @@ export async function captureVisualDocument(document: Document, options: Capture
   const desiredScale = Math.max(0.75, Math.min(view.devicePixelRatio || 1, 2));
   const scale = Math.min(desiredScale, scaleLimit);
   if (!Number.isFinite(scale) || scale < 0.75) throw new Error("TOO_LARGE");
+  const canvases = await renderVisualSlicesChunked(document, cloned.xml, width, height, plan.slices, scale);
   const pages: { blocks: Record<string, unknown>[] }[] = [];
   const resources: ExtractionResult["contract"]["resources"] = {};
   let totalCharacters = 0;
   let nonBlank = 0;
-  for (let index = 0; index < plan.slices.length; index++) {
-    checkpoint(options);
-    const canvas = await renderSlice(document, cloned.xml, width, height, plan.slices[index], scale);
-    try {
+  const widthHint = Math.min(8192, Math.max(16, Math.round(options.contentWidth ?? 499)));
+  try {
+    for (let index = 0; index < canvases.length; index++) {
       checkpoint(options);
+      const canvas = canvases[index];
       if (!mostlyBlank(document, canvas)) nonBlank++;
       const resource = encodedJpeg(canvas);
       totalCharacters += resource.data.length;
@@ -682,16 +1354,15 @@ export async function captureVisualDocument(document: Document, options: Capture
       pages.push({ blocks: [{
         type: "image",
         ref,
-        widthHint: 499,
+        widthHint,
         sourceWidth: width,
         sourceHeight: plan.slices[index].height,
         textRuns: visualText.slices[index],
       }] });
       options.onProgress?.(index + 1, plan.slices.length, "pages");
-    } finally {
-      canvas.width = 1;
-      canvas.height = 1;
     }
+  } finally {
+    for (const canvas of canvases) { canvas.width = 1; canvas.height = 1; }
   }
   if (!nonBlank && (document.body.textContent || "").trim()) throw new Error("VISUAL_RENDER_FAILED");
   return {
@@ -706,3 +1377,4 @@ export async function captureVisualDocument(document: Document, options: Capture
     warnings,
   };
 }
+

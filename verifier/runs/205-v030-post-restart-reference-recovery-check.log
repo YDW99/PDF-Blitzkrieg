@@ -1,0 +1,39 @@
+UTC start: 2026-12-24T18:09:47Z
+COMMAND: inspect persistent .tools and prior logs for official Platform 35 provenance
+PREVIOUS_CHECKS=one 60s combined check timed out (not run-logged at the time); second bounded check established /tmp reference missing and 204 incomplete
+--- .tools ---
+total 472025
+drwxr-xr-x 1 root root         0 Dec 14 04:04 .
+drwxr-xr-x 1 root root         0 Dec  3 00:54 ..
+drwxr-xr-x 1 root root         0 Dec 14 04:04 android-sdk
+drwxr-xr-x 1 root root         0 Dec 14 04:06 cmdline-tools-unpack
+-rw-r--r-- 1 root root 153607504 Dec 14 04:06 commandlinetools.zip
+drwxr-xr-x 1 root root         0 Dec 14 14:15 fuse-copy-probe-200
+drwxr-xr-x 1 root root         0 Dec 14 04:06 gradle-8.9
+-rw-r--r-- 1 root root 136114148 Dec 14 04:06 gradle-8.9-bin.zip
+drwx------ 1 root root         0 Dec 14 06:13 jdk-17
+-rw-r--r-- 1 root root         0 Dec 14 06:16 jdk-17.ready
+-rw-r--r-- 1 root root        16 Dec 14 06:16 jdk17-copy.log
+-rw-r--r-- 1 root root 193630735 Dec 14 06:01 jdk17.tar.gz
+--- likely archives/packages ---
+153607504 /mnt/agents/.tools/commandlinetools.zip
+124629 /mnt/agents/.tools/gradle-8.9/lib/native-platform-0.22-milestone-26.jar
+18681 /mnt/agents/.tools/gradle-8.9/lib/native-platform-freebsd-amd64-libcpp-0.22-milestone-26.jar
+11771 /mnt/agents/.tools/gradle-8.9/lib/native-platform-linux-aarch64-0.22-milestone-26.jar
+8396 /mnt/agents/.tools/gradle-8.9/lib/native-platform-linux-aarch64-ncurses5-0.22-milestone-26.jar
+9070 /mnt/agents/.tools/gradle-8.9/lib/native-platform-linux-aarch64-ncurses6-0.22-milestone-26.jar
+11254 /mnt/agents/.tools/gradle-8.9/lib/native-platform-linux-amd64-0.22-milestone-26.jar
+8231 /mnt/agents/.tools/gradle-8.9/lib/native-platform-linux-amd64-ncurses5-0.22-milestone-26.jar
+7953 /mnt/agents/.tools/gradle-8.9/lib/native-platform-linux-amd64-ncurses6-0.22-milestone-26.jar
+14109 /mnt/agents/.tools/gradle-8.9/lib/native-platform-osx-aarch64-0.22-milestone-26.jar
+13009 /mnt/agents/.tools/gradle-8.9/lib/native-platform-osx-amd64-0.22-milestone-26.jar
+71162 /mnt/agents/.tools/gradle-8.9/lib/native-platform-windows-amd64-0.22-milestone-26.jar
+70277 /mnt/agents/.tools/gradle-8.9/lib/native-platform-windows-amd64-min-0.22-milestone-26.jar
+62994 /mnt/agents/.tools/gradle-8.9/lib/native-platform-windows-i386-0.22-milestone-26.jar
+62080 /mnt/agents/.tools/gradle-8.9/lib/native-platform-windows-i386-min-0.22-milestone-26.jar
+136114148 /mnt/agents/.tools/gradle-8.9-bin.zip
+51534446 /mnt/agents/.tools/jdk-17/lib/src.zip
+--- reference provenance in logs ---
+GREP_INSPECTION_EXIT=0
+UTC end: 2026-12-24T18:10:12Z
+EXIT_CODE=0

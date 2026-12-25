@@ -1,0 +1,101 @@
+{
+  "release": "v0.3.5",
+  "allChecksPassed": true,
+  "deviceInstrumentation": "NOT_RUN",
+  "deviceDetail": {
+    "reason": "no Android device/emulator attached",
+    "requireDeviceFlag": false
+  },
+  "remoteSync": "NOT_RUN_GITHUB_PLUGIN_UNAVAILABLE",
+  "result": "PASS_LOCAL_ONLY_DEVICE_NOT_RUN",
+  "checks": [
+    {
+      "name": "build_result_and_clean_provenance",
+      "pass": true,
+      "errors": [],
+      "detail": {
+        "inputFiles": 87,
+        "ws": "/tmp/pdfb-v035-clean-ws"
+      }
+    },
+    {
+      "name": "apk_archive_and_hash",
+      "pass": true,
+      "errors": [],
+      "detail": {
+        "entryCount": 230,
+        "sha256": "c64019139fea140fe2a342a77f8cf92869bb69ec1fbcf426581845417a3a3241",
+        "bytes": 22567205
+      }
+    },
+    {
+      "name": "script_header_and_six_way_bytes",
+      "pass": true,
+      "errors": [],
+      "detail": {
+        "delivered": "29bab1da1d2d0deb6c26cf3602ba815d173a2920f6c0520ee5c5dc3e5f683e97",
+        "repoDist": "29bab1da1d2d0deb6c26cf3602ba815d173a2920f6c0520ee5c5dc3e5f683e97",
+        "repoRaw": "29bab1da1d2d0deb6c26cf3602ba815d173a2920f6c0520ee5c5dc3e5f683e97",
+        "wsDistFreshBuild": "29bab1da1d2d0deb6c26cf3602ba815d173a2920f6c0520ee5c5dc3e5f683e97",
+        "wsRaw": "29bab1da1d2d0deb6c26cf3602ba815d173a2920f6c0520ee5c5dc3e5f683e97",
+        "apkRawEntry": "29bab1da1d2d0deb6c26cf3602ba815d173a2920f6c0520ee5c5dc3e5f683e97"
+      }
+    },
+    {
+      "name": "junit_xml_exact_and_skips",
+      "pass": true,
+      "errors": [],
+      "detail": {
+        "core": 11,
+        "bridge": 3,
+        "app": 1
+      }
+    },
+    {
+      "name": "script_node_tap_tests",
+      "pass": true,
+      "errors": [],
+      "detail": {
+        "tests": 139,
+        "pass": 139,
+        "fail": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "name": "apk_signature_badging_manifest",
+      "pass": true,
+      "errors": [],
+      "detail": {
+        "checkedTools": "/tmp/toolchain/sdk/build-tools/35.0.0"
+      }
+    },
+    {
+      "name": "font_and_shared_constants",
+      "pass": true,
+      "errors": [],
+      "detail": {
+        "fontSha256": "10e864310a8b552777c3e8fca84487899a4545a130af64a69520db937183d23a"
+      }
+    },
+    {
+      "name": "protected_117_and_historical_files_untouched",
+      "pass": true,
+      "errors": [],
+      "detail": {
+        "baselineFilesVerified": 655,
+        "baselineChanged": 0,
+        "baselineMissing": 0
+      }
+    },
+    {
+      "name": "verifier_tool_self_tests",
+      "pass": true,
+      "errors": [],
+      "detail": {
+        "exitCode": 0,
+        "ran": 18
+      }
+    }
+  ]
+}

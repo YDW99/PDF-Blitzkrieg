@@ -1,0 +1,38 @@
+UTC=2026-12-25T15:46:43Z
+COMMAND: python3 verifier/v4/verify_v031.py --ws /tmp/pdfb-v031-final-ws2 --apk-out /mnt/agents/output/PDF-Blitzkrieg-v0.3.1-调试版.apk --script-out /mnt/agents/output/Blitzkrieg-Extractor.user.js
+PASS: isolated build inputs identical to delivered source files=54 mismatches=[]
+PASS: bridge bypasses parseBody and decodes raw bytes strictly as UTF-8 
+PASS: userscript declares application/json; charset=utf-8 
+PASS: Core JVM XML tests all pass {"suites": 8, "tests": 56, "skipped": 1, "failures": 0, "errors": 0}
+PASS: Bridge JVM XML tests all pass {"suites": 2, "tests": 18, "skipped": 0, "failures": 0, "errors": 0}
+PASS: G1 socket regression cases executed and passed 
+PASS: G4 geometry and textScaleX regression cases executed and passed 
+PASS: native structured transform uses one constant scale and textScaleX=1f 
+PASS: userscript npm run typecheck rc=0 
+PASS: userscript unit tests >=91 pass and 0 fail {"pass": 91, "fail": 0, "rc": 0}
+PASS: G3 Chromium fixture all checks pass (>=10 checks, 0 FAIL) pass_lines=11 rc=0
+   PASS: sr-only headings excluded 
+   PASS: no U+FFFD in contract 
+   PASS: aria-hidden SVG icons captured icons=2
+   PASS: icon PNGs are non-blank blank=0/2
+   PASS: all layouts share one sourceWidth widths={390}
+   PASS: multiple slice heights exercised sourceHeights=[542, 572, 381]
+   PASS: mixed CJK/Latin wraps into multiple browser lines browserLines=['中文abc.defghi中文混合', 'font-run第二行text第三行', 'Englishwords结尾']
+   PASS: mixed CJK/Latin line text preserved lines=3 joined='中文abc.def ghi中文 混合font-run第二行text 第三行English words结尾'
+   PASS: textNodeLines splits exact browser line groups actual=['中文abc.defghi中文混合', 'font-run第二行text第三行', 'Englishwords结尾']
+   PASS: no emitted text line is cut by slice bottom over=[]
+   PASS: CSS ellipsis label rect clipped to overflow box ellipses=[{'type': 'text', 'text': 'chore: sync very long commit message that would overprint the sha column', 'x': 16, 'y': 310.953, 'width': 110, 'height': 17, 'fontSize': 16, 'bold': False, 'italic': False, 'color': '#000000'}] clipRight=126 rawRight=549.578125
+PASS: four-path workflow report passed with v0.3.1 and zero errors 
+PASS: all three script copies share one SHA-256 ad5cfbf33b1a12a86a574050130eb0a534f35682ad87a194abb61bf5aeb561d5
+PASS: delivered APK equals clean-build APK byte-for-byte 3a01f309166efbde747048e1b9e840a47b4986d554c141968ca622f9cd8172c6
+PASS: APK zip CRC integrity 
+PASS: APK embedded script matches dist SHA-256 ad5cfbf33b1a12a86a574050130eb0a534f35682ad87a194abb61bf5aeb561d5
+PASS: APK contains bundled non-variable font and license/notices 
+PASS: zipalign -c -v 4 passes 
+PASS: apksigner verify passes Signer #1 certificate MD5 digest: af9b777509dbb41e1dd9fca030f842bb
+PASS: APK versionCode=10 versionName=0.3.1 
+PASS: Core and App AndroidTest APKs compiled and CRC-valid ['core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk', 'app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk']
+PASS: evidence 117 local original bytes untouched 
+PASS: no root APK and local.properties excluded from remote sync map 
+METRICS_JSON={"jvm": {"core": {"suites": 8, "tests": 56, "skipped": 1, "failures": 0, "errors": 0}, "bridge": {"suites": 2, "tests": 18, "skipped": 0, "failures": 0, "errors": 0}, "app": {"suites": 0, "tests": 0, "skipped": 0, "failures": 0, "errors": 0}}, "userscript": {"pass": 91, "fail": 0, "rc": 0}, "apk": {"sha256": "3a01f309166efbde747048e1b9e840a47b4986d554c141968ca622f9cd8172c6", "size": 22511293, "scriptSha256": "ad5cfbf33b1a12a86a574050130eb0a534f35682ad87a194abb61bf5aeb561d5"}, "result": "PASS_LOCAL_G1_TO_G5_AND_G6_LOCAL_INVARIANTS_ONLY", "not_run": ["real Android device PdfDocument", "real PDF reader link click/selection", "real X browser / Tampermonkey host", "Edge/system PrintManager benchmark", "GitHub remote sync (G6 remote gate, plugin MCP unavailable)"]}
+RC=0

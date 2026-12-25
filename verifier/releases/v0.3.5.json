@@ -1,0 +1,174 @@
+{
+  "release": "v0.3.5",
+  "appVersion": "0.3.5",
+  "versionCode": 14,
+  "packageName": "dev.pdfblitzkrieg",
+  "minSdk": "26",
+  "targetSdk": "35",
+  "gradleBin": "/tmp/toolchain/gradle-8.9/bin/gradle",
+  "deviceInstrumentationRequired": false,
+  "script": {
+    "version": "0.3.5",
+    "sha256": "29bab1da1d2d0deb6c26cf3602ba815d173a2920f6c0520ee5c5dc3e5f683e97",
+    "bytes": 192197,
+    "gitBlob": "fc8864472fc3615264b3d79731789b001495b0b3",
+    "requiredGrants": [
+      "GM_xmlhttpRequest",
+      "GM.xmlHttpRequest",
+      "GM_getValue",
+      "GM_setValue",
+      "GM_registerMenuCommand"
+    ],
+    "forbiddenGrants": [
+      "GM_notification"
+    ],
+    "requiredConnects": [
+      "*",
+      "127.0.0.1"
+    ],
+    "requireNoFrames": true
+  },
+  "apk": {
+    "sha256": "c64019139fea140fe2a342a77f8cf92869bb69ec1fbcf426581845417a3a3241",
+    "bytes": 22567205,
+    "certSha256": "e1758d37cef7a95d888580b0f522524c2481bb764e1dbd5d4093d3344a91f436",
+    "packageName": "dev.pdfblitzkrieg",
+    "versionCode": "14",
+    "appVersion": "0.3.5",
+    "minSdk": "26",
+    "targetSdk": "35"
+  },
+  "paths": {
+    "buildResult": "/tmp/pdfb-v035-build-result.json",
+    "apk": "/mnt/agents/output/PDF-Blitzkrieg-v0.3.5-调试版.apk",
+    "script": "/mnt/agents/output/Blitzkrieg-Extractor-v0.3.5.user.js"
+  },
+  "tools": {
+    "buildToolsDir": "/tmp/toolchain/sdk/build-tools/35.0.0",
+    "sdkDir": "/tmp/toolchain/sdk",
+    "javaHome": "/tmp/toolchain/jdk17"
+  },
+  "cleanBuild": {
+    "requiredTasks": [
+      ":app:assembleDebug",
+      ":core:testDebugUnitTest",
+      ":bridge:testDebugUnitTest",
+      ":app:testDebugUnitTest",
+      ":core:assembleDebugAndroidTest",
+      ":app:assembleDebugAndroidTest",
+      ":benchmark:runner:assembleDebug"
+    ]
+  },
+  "unitTests": {
+    "modules": {
+      "core": {
+        "tests": 87,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 1,
+        "suites": 11
+      },
+      "bridge": {
+        "tests": 25,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "suites": 3
+      },
+      "app": {
+        "tests": 4,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "suites": 1
+      }
+    },
+    "allowedSkipped": [
+      "dev.pdfblitzkrieg.core.RobolectricPdfSpikeTest#pdfDocumentBytesRoundTripThroughIndependentPdfBox"
+    ],
+    "requiredTestCases": [
+      "dev.pdfblitzkrieg.PairingAndShareTest#differentDeepLinkTokenNeverAutoAdoptsBeforeConfirmation",
+      "dev.pdfblitzkrieg.PairingAndShareTest#largeSharedPayloadIsChunkedIntoBoundedPagesAndBlocks",
+      "dev.pdfblitzkrieg.PairingAndShareTest#singleHugeParagraphAndSurrogateBoundaryAreSafe",
+      "dev.pdfblitzkrieg.PairingAndShareTest#tokenValidatorAcceptsOnlyAsciiBase64UrlAlphabet",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#charsetlessContentTypePreservesChineseAcrossSplitPackets",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#fetchPreflightSupportsTokenAndPrivateNetworkWithoutAuthenticationBypass",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#generationFailureSettlesAs500",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#generationReturnsTerminalSnapshotWithStableFieldNames",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#healthIdentifiesAppWithoutLeakingToken",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#malformedContractIs400NotInternalError",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#malformedUtf8IsRejectedWithoutQueueingJob",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#rejectsOversizedDeclaredBody",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#rejectsWrongTokenBeforeBodyProcessing",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#structuredV2ContractIsAccepted",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#unknownCancellationIs404",
+      "dev.pdfblitzkrieg.bridge.BridgeContractTest#unknownVersionReturns415AndSupportList",
+      "dev.pdfblitzkrieg.bridge.BridgeRobustnessTest#bridgeServerCanRestartAfterStopAndGenerateAgain",
+      "dev.pdfblitzkrieg.bridge.BridgeRobustnessTest#concurrentCloseDuringSubmitNeverLeavesActiveStuck",
+      "dev.pdfblitzkrieg.bridge.BridgeRobustnessTest#earlyRejectionClosesKeepAliveConnectionWhileConsumedBodyReusesIt",
+      "dev.pdfblitzkrieg.bridge.BridgeRobustnessTest#malformedJsonStructuresOverRealSocketNeverReturn500",
+      "dev.pdfblitzkrieg.bridge.BridgeRobustnessTest#oversizedImageOverRealSocketReturns413",
+      "dev.pdfblitzkrieg.bridge.BridgeRobustnessTest#slowHeaderConnectionsAreBoundedByThreadPool",
+      "dev.pdfblitzkrieg.bridge.BridgeRobustnessTest#supportedVersionsComeFromCoreConstant",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#aSecondSubmissionIsRejectedInsteadOfQueuedForever",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#cancellationAbortsUncommittedOutput",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#completedOutputCannotBeDeletedByLateCancellation",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#failedGenerationRollsBackAndReleasesContract",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#rendererFailureIsNotMisclassifiedAsExternalCancellation",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#timeoutUsesTheSameCancellationAndRollbackPath",
+      "dev.pdfblitzkrieg.core.ContractParityTest#realBrowserExportedContractsAllParseWithMatchingLinksAndPositivePages",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#base64PrecheckAcceptsCrlfWithinLimitAndRejectsOneByteOverBeforeDecode",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#budgetAccumulatorRejectsOversizedGlobalLinksAndFragmentsEarly",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#directValidateContractEnforcesVersionBudgetsGeometryTablesAndResources",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#generationOptionsValidateBeforeDividingAndClampInLongDomain",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#jsonTypeErrorsBecomeContractExceptionInsteadOfLeakingJsonException",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#sharedSupportedVersionsConstantMatchesFrozenContract",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#slidingWindowAdmissionCountsQueuedChunksAndTerminatesUnderSlowWriter",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#strictLevelAndWidthHintRejectStringsAndFractionalValues",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#strictVersionRejectsStringsFloatsBooleansAndMissingAs400Not415",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#tableCellLengthIsNeverSilentlyTruncated",
+      "dev.pdfblitzkrieg.core.CoreContractHardeningTest#uriUserInfoAndLinkDescriptionControlCharactersAreRejected",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#crossPageDestinationMappingIsValidated",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#directKotlinCallerEnforcesDestinationBudgets",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#directKotlinCallerEnforcesLinkBudgets",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#directKotlinCallerEnforcesUriAndDescriptionLength",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#directKotlinCallerRejectsControlCharactersInUri",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#directKotlinCallerRejectsDangerousUriSchemes",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#directKotlinCallerRejectsDuplicateDestinationIds",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#directKotlinCallerRejectsLinksInV1AndV2",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#directKotlinCallerRejectsMissingDestination",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#directKotlinCallerRejectsRelativeUris",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#multiLineLinkProducesPerLineRectangles",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#preparedPageWithLinksHasNoDrawOpsForLinks",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#v1LayoutIsRejectedEvenWithoutLinks",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#v2LayoutWithoutLinksPassesValidation",
+      "dev.pdfblitzkrieg.core.DirectLinkValidationTest#v3WithEmptyLinksAndDestinationsPasses",
+      "dev.pdfblitzkrieg.core.PagePreparerEdgeTest#crlfWrappedBase64DecodesAndOversizedDirectBase64RejectedBeforeDecode",
+      "dev.pdfblitzkrieg.core.PagePreparerEdgeTest#destinationOnlySlicesAreNotCollapsedOrDropped",
+      "dev.pdfblitzkrieg.core.PagePreparerEdgeTest#estimatedChunkBytesReflectsDecodedBitmapFootprint",
+      "dev.pdfblitzkrieg.core.PagePreparerEdgeTest#linkFragmentsAndDestinationsAreClippedToVisibleContentTransform",
+      "dev.pdfblitzkrieg.core.PagePreparerEdgeTest#structuredCjkWithoutBundledFontFailsWhileEnglishStillDraws",
+      "dev.pdfblitzkrieg.core.PagePreparerEdgeTest#tallTableRowWithRepeatedHeaderNeverOverflowsContentBottom"
+    ]
+  },
+  "scriptTests": {
+    "tests": 139,
+    "pass": 139,
+    "fail": 0,
+    "skipped": 0
+  },
+  "font": {
+    "sha256": "10e864310a8b552777c3e8fca84487899a4545a130af64a69520db937183d23a",
+    "bytes": 13253688,
+    "cmapCodepoints": 28614
+  },
+  "toolSelfTests": {
+    "minTests": 18
+  },
+  "protectedEvidence": {
+    "in117Path": "verifier/runs/117-v016-portal-contract.json",
+    "in117Sha256": "0c8c0239b388bafe9f17bb7766dc7a1a7308ee935fe16c86671835a73898923e",
+    "in117Bytes": 158687,
+    "baselineManifestPath": "verifier/releases/evidence-baseline.json"
+  }
+}

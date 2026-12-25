@@ -1,0 +1,66 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:verifyVisualTextFont
+> Task :core:preBuild
+> Task :core:preDebugBuild
+> Task :core:generateDebugResValues UP-TO-DATE
+> Task :core:generateDebugResources UP-TO-DATE
+> Task :core:packageDebugResources UP-TO-DATE
+> Task :core:parseDebugLocalResources UP-TO-DATE
+> Task :core:generateDebugRFile UP-TO-DATE
+> Task :core:javaPreCompileDebug UP-TO-DATE
+> Task :core:preDebugUnitTestBuild
+> Task :core:writeDebugAarMetadata UP-TO-DATE
+> Task :core:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :core:compileDebugLibraryResources UP-TO-DATE
+> Task :core:generateDebugUnitTestResValues UP-TO-DATE
+> Task :core:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :core:generateDebugUnitTestResources UP-TO-DATE
+> Task :core:mergeDebugUnitTestResources UP-TO-DATE
+> Task :core:extractDeepLinksDebug UP-TO-DATE
+> Task :core:processDebugManifest UP-TO-DATE
+> Task :core:processDebugUnitTestManifest UP-TO-DATE
+> Task :core:processDebugUnitTestResources UP-TO-DATE
+
+> Task :core:compileDebugKotlin FAILED
+e: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PagePreparer.kt:118:31 None of the following functions can be called with the arguments supplied: 
+public fun <T : Comparable<TypeVariable(T)>> minOf(a: TypeVariable(T), b: TypeVariable(T), c: TypeVariable(T)): TypeVariable(T) defined in kotlin.comparisons
+public fun <T> minOf(a: TypeVariable(T), b: TypeVariable(T), comparator: kotlin.Comparator<in TypeVariable(T)> /* = java.util.Comparator<in TypeVariable(T)> */): TypeVariable(T) defined in kotlin.comparisons
+public fun <T : Comparable<TypeVariable(T)>> minOf(a: TypeVariable(T), vararg other: TypeVariable(T)): TypeVariable(T) defined in kotlin.comparisons
+public inline fun minOf(a: Byte, b: Byte, c: Byte): Byte defined in kotlin.comparisons
+public fun minOf(a: Byte, vararg other: Byte): Byte defined in kotlin.comparisons
+public inline fun minOf(a: Double, b: Double, c: Double): Double defined in kotlin.comparisons
+public fun minOf(a: Double, vararg other: Double): Double defined in kotlin.comparisons
+public inline fun minOf(a: Float, b: Float, c: Float): Float defined in kotlin.comparisons
+public fun minOf(a: Float, vararg other: Float): Float defined in kotlin.comparisons
+public inline fun minOf(a: Int, b: Int, c: Int): Int defined in kotlin.comparisons
+public fun minOf(a: Int, vararg other: Int): Int defined in kotlin.comparisons
+public inline fun minOf(a: Long, b: Long, c: Long): Long defined in kotlin.comparisons
+public fun minOf(a: Long, vararg other: Long): Long defined in kotlin.comparisons
+public inline fun minOf(a: Short, b: Short, c: Short): Short defined in kotlin.comparisons
+public fun minOf(a: Short, vararg other: Short): Short defined in kotlin.comparisons
+public inline fun minOf(a: UByte, b: UByte, c: UByte): UByte defined in kotlin.comparisons
+public fun minOf(a: UByte, vararg other: UByte): UByte defined in kotlin.comparisons
+public inline fun minOf(a: UInt, b: UInt, c: UInt): UInt defined in kotlin.comparisons
+public fun minOf(a: UInt, vararg other: UInt): UInt defined in kotlin.comparisons
+public inline fun minOf(a: ULong, b: ULong, c: ULong): ULong defined in kotlin.comparisons
+public fun minOf(a: ULong, vararg other: ULong): ULong defined in kotlin.comparisons
+public inline fun minOf(a: UShort, b: UShort, c: UShort): UShort defined in kotlin.comparisons
+public fun minOf(a: UShort, vararg other: UShort): UShort defined in kotlin.comparisons
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':core:compileDebugKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 34s
+20 actionable tasks: 3 executed, 17 up-to-date

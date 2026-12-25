@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
-import extractor from "../dist/extractor.cjs";
+import extractor from "./.build/extractor.cjs";
 const { extractDocument, selectArticle, imageResource, imageSource } = extractor;
-const PNG_BYTES = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+const PNG_BYTES = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==", "base64"));
 
 async function load(name) {
   const html = await readFile(new URL(`./fixtures/${name}`, import.meta.url), "utf8");

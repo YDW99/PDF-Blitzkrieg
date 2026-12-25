@@ -9,6 +9,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
+
+internal fun hasSlidingWindowCapacity(pendingCount: Int, queueSize: Int, maxInFlight: Int): Boolean =
+    pendingCount + queueSize < maxInFlight
 
 object PdfForge {
     /**
@@ -24,18 +28,34 @@ object PdfForge {
         progress: (Int, Int) -> Unit = { _, _ -> },
         task: RenderTask = RenderTask(),
     ): GenerationStats {
-        validateContractLinks(contract)
+        // Validate synchronously before task registration, writer resources or temp files.
+        validateContract(contract)
+        return withRenderTaskRegistration(task) {
+            generateValidated(contract, outputStream, options, progress, task)
+        }
+    }
+
+    private fun generateValidated(
+        contract: PageContentContract,
+        outputStream: OutputStream,
+        options: GenerationOptions,
+        progress: (Int, Int) -> Unit,
+        task: RenderTask,
+    ): GenerationStats {
         val geometry = PageGeometry.from(contract.meta.print)
         val selection = PageSelection.parse(contract.meta.print.pageRange)
         val writeLinks = contract.pages.any { page ->
             page.blocks.filterIsInstance<Block.Layout>().any { it.links.isNotEmpty() }
         }
-        RenderTaskRegistry.start(task)
         val queue = BoundedPageQueue<PreparedChunk>(options.queueCapacity)
+        val queueResidentBytes = AtomicLong(0L)
+        val effectiveByteBudget = options.memoryBudgetBytes.coerceAtLeast(16L * 1024 * 1024)
         val writer = PdfWriter(
             outputStream, task.cancellation, progress, writeLinks,
             options.linkContext, options.temporaryDirectory, geometry, selection,
-        )
+        ) { releasedBytes ->
+            queueResidentBytes.updateAndGet { current -> maxOf(0L, current - releasedBytes) }
+        }
         var preparer: ExecutorService? = null
         val pending = ArrayDeque<Future<PreparedChunk>>()
         var writerFuture: Future<GenerationStats>? = null
@@ -45,15 +65,19 @@ object PdfForge {
             preparer = Executors.newFixedThreadPool(options.preparerThreads) { runnable ->
                 Thread(runnable, "PDF-Blitzkrieg-Preparer-${System.nanoTime()}").apply { isDaemon = true }
             }
-            val engine = PagePreparer(task.cancellation, options.visualTextAssets, geometry)
+            val engine = PagePreparer(task.cancellation, options.visualTextAssets, geometry, options.memoryBudgetBytes)
             var next = 0
 
             fun submitOne() {
                 val index = next++
                 val content = contract.pages[index]
-                pending.addLast(preparer.submit(Callable { engine.prepare(index, content, contract.resources) }))
+                pending.addLast(preparer!!.submit(Callable { engine.prepare(index, content, contract.resources) }))
             }
-            while (next < contract.pages.size && pending.size < options.maxInFlight) submitOne()
+
+            fun hasWindowCapacity(): Boolean =
+                hasSlidingWindowCapacity(pending.size, queue.size, options.maxInFlight)
+
+            while (next < contract.pages.size && hasWindowCapacity()) submitOne()
 
             while (pending.isNotEmpty()) {
                 task.cancellation.throwIfCancelled()
@@ -61,32 +85,51 @@ object PdfForge {
                 val chunk = await(first, task, writerFuture)
                 pending.removeFirst()
                 inTransit = chunk
+                // Resident byte budget backpressure: never block an empty queue (forward progress).
+                while (queue.size > 0 &&
+                    queueResidentBytes.get() > effectiveByteBudget &&
+                    writerFuture.isDone.not()) {
+                    task.cancellation.throwIfCancelled()
+                    Thread.sleep(20)
+                }
+                queueResidentBytes.addAndGet(chunk.estimatedBytes)
                 queue.put(chunk) {
                     if (writerFuture.isDone) awaitWriter(writerFuture, task)
                     task.cancellation.isCancelled
                 }
+                // Ownership transfers to the queue/writer only after put succeeds.
                 inTransit = null
-                while (next < contract.pages.size && pending.size < options.maxInFlight) submitOne()
+                while (next < contract.pages.size && hasWindowCapacity()) submitOne()
             }
             queue.finish()
             return awaitWriter(writerFuture, task)
         } catch (error: Throwable) {
             task.cancellation.cancel()
-            inTransit?.close()
             queue.fail(error)
             pending.forEach { future ->
-                if (future.isDone) {
+                // Atomic cancel test: false + !isCancelled means completed normally; close its result.
+                if (!future.cancel(true) && !future.isCancelled) {
                     try { future.get().close() } catch (_: Throwable) { }
-                } else future.cancel(true)
+                }
             }
-            queue.drain().forEach { it.close() }
             writerFuture?.cancel(true)
-            throw unwrap(error)
-        } finally {
-            queue.drain().forEach { it.close() }
             preparer?.shutdownNow()
             writer.shutdown()
-            RenderTaskRegistry.finish(task)
+            throw unwrap(error)
+        } finally {
+            // Single queue drain point (SIM-04); PreparedPage.close is also idempotent.
+            queue.drain().forEach { it.close() }
+            inTransit?.close()
+            preparer?.shutdownNow()
+            writer.shutdown()
+            // Bounded waits ensure writer/preparer threads have actually exited (or timeout
+            // elapses without masking the original error) before caller closes outputStream.
+            try { preparer?.awaitTermination(2_000, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            try { writer.awaitExit(2_000) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
     }
 

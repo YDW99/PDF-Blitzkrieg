@@ -1,0 +1,12 @@
+UTC start: 2026-12-14T00:06:28Z
+COMMAND: python3 compare relative Platform 35 paths; record prior libjvm archive comparison
+PRIOR_COMMAND: sha256sum current libjvm.so; tar -xOzf jdk17.tar.gz jdk-17.0.21.1+2/lib/server/libjvm.so | sha256sum
+PRIOR_EXIT_CODE=0
+PRIOR_LIBJVM_CURRENT=94e3812c6ae400244c2333d6a7e2d45c56dfde010a102d2316a53146df269e07
+PRIOR_LIBJVM_ARCHIVE=94e3812c6ae400244c2333d6a7e2d45c56dfde010a102d2316a53146df269e07
+  File "<stdin>", line 10
+    print(f"{name.upper()}_TOP_LEVEL={dict(Counter(v.split(/)[0] for v in values))}")
+                                          ^
+SyntaxError: f-string: expecting '=', or '!', or ':', or '}'
+2026-12-14T00:06:29Z
+EXIT_CODE=1

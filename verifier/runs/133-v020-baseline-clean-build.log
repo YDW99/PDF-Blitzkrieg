@@ -1,0 +1,65 @@
+started_utc=2026-12-07T06:34:41Z
+working_directory=/mnt/agents/output/app
+command=/tmp/pb-gradle/gradle-8.9/bin/gradle --no-build-cache clean :core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :core:assembleDebugAndroidTest :app:assembleDebugAndroidTest :app:assembleDebug
+runner_pid=16495
+java_home=/usr/lib/jvm/java-17-openjdk-amd64
+android_home=/tmp/android-sdk
+gradle_user_home=/mnt/agents/work/pb-tools/gradle-home
+--- tool versions ---
+openjdk version "17.0.20" 2026-07-21
+OpenJDK Runtime Environment (build 17.0.20+8-1-deb12u1-Debian)
+OpenJDK 64-Bit Server VM (build 17.0.20+8-1-deb12u1-Debian, mixed mode, sharing)
+
+------------------------------------------------------------
+Gradle 8.9
+------------------------------------------------------------
+
+Build time:    2024-07-11 14:37:41 UTC
+Revision:      d536ef36a19186ccc596d8817123e5445f30fef8
+
+Kotlin:        1.9.23
+Groovy:        3.0.21
+Ant:           Apache Ant(TM) version 1.10.13 compiled on January 4 2023
+Launcher JVM:  17.0.20 (Debian 17.0.20+8-1-deb12u1-Debian)
+Daemon JVM:    /usr/lib/jvm/java-17-openjdk-amd64 (no JDK specified, using current Java home)
+OS:            Linux 6.18.62 amd64
+
+--- gradle output ---
+Starting a Gradle Daemon (subsequent builds will be faster)
+
+FAILURE: Build completed with 2 failures.
+
+1: Task failed with an exception.
+-----------
+* What went wrong:
+A problem occurred configuring project ':app'.
+> java.util.concurrent.TimeoutException
+> compileSdkVersion is not specified. Please add it to build.gradle
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+2: Task failed with an exception.
+-----------
+* What went wrong:
+Failed to query the value of property 'buildFlowServiceProperty'.
+> Could not isolate value org.jetbrains.kotlin.gradle.plugin.statistics.BuildFlowService$Parameters_Decorated@da2fda7 of type BuildFlowService.Parameters
+   > A problem occurred configuring project ':app'.
+      > java.util.concurrent.TimeoutException
+      > compileSdkVersion is not specified. Please add it to build.gradle
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+BUILD FAILED in 6m 24s
+--- result ---
+exit_code=1
+finished_utc=2026-12-07T06:41:08Z

@@ -54,6 +54,7 @@ class JobStore(
     private val active = AtomicReference<String?>(null)
     private val submitLock = Any()
     @Volatile private var closed = false
+    val isClosed: Boolean get() = closed
     internal var generator: (PageContentContract, OutputStream, (Int, Int) -> Unit, RenderTask) -> dev.pdfblitzkrieg.core.GenerationStats =
         { contract, stream, progress, task ->
             PdfForge.generate(
@@ -81,14 +82,16 @@ class JobStore(
             job.totalPages = contract.pages.size
             jobs[job.id] = job
             active.set(job.id)
-            job.timeout = scheduler.schedule({ cancel(job.id, "Generation exceeded ${jobTimeoutMs} ms") }, jobTimeoutMs, TimeUnit.MILLISECONDS)
-            try { executor.execute { run(job) } }
-            catch (error: Throwable) {
+            try {
+                job.timeout = scheduler.schedule({ cancel(job.id, "Generation exceeded ${jobTimeoutMs} ms") }, jobTimeoutMs, TimeUnit.MILLISECONDS)
+                executor.execute { run(job) }
+            } catch (error: Throwable) {
                 active.compareAndSet(job.id, null)
                 job.timeout?.cancel(false)
                 job.contract.set(null)
-                job.state = State.FAILED
-                job.reason = error.message
+                job.renderTask.cancel()
+                job.state = if (closed || error is java.util.concurrent.RejectedExecutionException) State.CANCELLED else State.FAILED
+                job.reason = error.message ?: "Job scheduling failed"
                 job.settled.countDown()
                 throw error
             }
@@ -200,19 +203,27 @@ class JobStore(
 
     private fun prune() {
         if (jobs.size < 32) return
+        val cutoff = System.currentTimeMillis() - PRUNE_RETENTION_MS
         jobs.entries.sortedBy { it.value.createdAt }.take(jobs.size - 31).forEach { (id, job) ->
-            if (job.terminal) jobs.remove(id, job)
+            if (job.terminal && job.createdAt < cutoff) jobs.remove(id, job)
         }
     }
 
     fun close() {
-        if (closed) return
-        closed = true
-        val running = active.get()?.let { id -> cancel(id, "Local bridge stopped") }
+        val running: Job?
+        synchronized(submitLock) {
+            if (closed) return
+            closed = true
+            running = active.get()?.let { id -> cancel(id, "Local bridge stopped") }
+        }
         scheduler.shutdownNow()
         executor.shutdownNow()
         // PdfForge checks cancellation at 100 ms boundaries. A short bounded wait prevents an
         // old writer from overlapping a replacement service while still avoiding an ANR.
         if (running != null && !running.terminal) running.settled.await(1_500, TimeUnit.MILLISECONDS)
+    }
+
+    private companion object {
+        const val PRUNE_RETENTION_MS = 10 * 60_000L
     }
 }

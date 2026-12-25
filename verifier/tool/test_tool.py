@@ -1,0 +1,298 @@
+"""Unit self-tests for the active verifier/tool modules. Only touches temporary directories."""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import time
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from clean_build import collect_xml_manifest
+from fingerprint import collect_build_inputs, diff_manifests
+from fs_utils import (
+    assert_not_symlink_root, atomic_replace_directory, atomic_write_text,
+    compare_trees, io_with_deadline,
+)
+from logged_run import run_logged
+from process_utils import run_command
+from verify_release import check_junit_results, check_script_meta, parse_tap_summary
+from verify_remote_sync import check_remote_sync
+
+
+class LoggedRunTests(unittest.TestCase):
+    def test_success_protocol_and_exit_receipt(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = run_logged("100-test-ok", [sys.executable, "-c", "print('hello')"], Path(d), timeout_s=20)
+            self.assertEqual(r["exitCode"], 0)
+            self.assertEqual((Path(d) / "100-test-ok.exit").read_text().strip(), "0")
+            log = (Path(d) / "100-test-ok.log").read_text()
+            self.assertIn("UTC start:", log)
+            self.assertIn("COMMAND:", log)
+            self.assertIn("hello", log)
+            self.assertIn("EXIT_CODE=0", log)
+
+    def test_refuses_overwrite_historical_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "100-history.log"
+            ex = Path(d) / "100-history.exit"
+            log.write_text("ORIGINAL HISTORY")
+            ex.write_text("0\n")
+            with self.assertRaises(FileExistsError):
+                run_logged("100-history", [sys.executable, "-c", "print('new')"], Path(d))
+            self.assertEqual(log.read_text(), "ORIGINAL HISTORY")
+
+    def test_launch_failure_invalidates_old_zero_exit(self):
+        with tempfile.TemporaryDirectory() as d:
+            ex = Path(d) / "101-fail.exit"
+            ex.write_text("0\n")  # stale zero from a previous run
+            r = run_logged("101-fail", ["/nonexistent/binary-xyz"], Path(d), timeout_s=10, allow_overwrite=True)
+            self.assertNotEqual(r["exitCode"], 0)
+            self.assertEqual(r["exitCode"], 127)
+            self.assertEqual(ex.read_text().strip(), "127")
+            self.assertIn("LAUNCH FAILURE", (Path(d) / "101-fail.log").read_text())
+
+    def test_run_id_traversal_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            for bad in ("../evil", "a/b", "..", "-startdash"):
+                with self.assertRaises(ValueError):
+                    run_logged(bad, ["true"], Path(d))
+
+    def test_timeout_kills_process_group_and_returns_124(self):
+        with tempfile.TemporaryDirectory() as d:
+            pidfile = Path(d) / "child.pid"
+            code = (
+                "import subprocess,time,sys;"
+                f"p=subprocess.Popen(['sleep','30']);open('{pidfile}','w').write(str(p.pid));time.sleep(30)"
+            )
+            r = run_logged("102-timeout", [sys.executable, "-c", code], Path(d), timeout_s=1.0)
+            self.assertEqual(r["exitCode"], 124)
+            self.assertTrue(r["timedOut"])
+            self.assertEqual((Path(d) / "102-timeout.exit").read_text().strip(), "124")
+            grandchild = int(pidfile.read_text())
+            time.sleep(0.2)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(grandchild, 0)
+
+
+class FsUtilsTests(unittest.TestCase):
+    def test_compare_trees_distinguishes_file_from_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = Path(d) / "a", Path(d) / "b"
+            a.mkdir(); b.mkdir()
+            (a / "foo").write_text("x")
+            (b / "foo").mkdir()
+            res = compare_trees(a, b)
+            self.assertFalse(res["equal"])
+            self.assertIn("foo", res["typeMismatch"])
+
+    def test_symlink_root_rejected_before_resolve(self):
+        with tempfile.TemporaryDirectory() as d:
+            real = Path(d) / "real"
+            real.mkdir()
+            link = Path(d) / "link"
+            link.symlink_to(real, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                assert_not_symlink_root(link)
+
+    def test_io_with_deadline_kills_stuck_worker(self):
+        t0 = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            io_with_deadline(time.sleep, args=(20,), timeout_s=0.5, attempts=1)
+        self.assertLess(time.monotonic() - t0, 8.0)
+
+    def test_atomic_replace_directory_swaps_cleanly(self):
+        with tempfile.TemporaryDirectory() as d:
+            parent = Path(d)
+            target = parent / "target"
+            staging = parent / "staging"
+            target.mkdir(); staging.mkdir()
+            (target / "old.txt").write_text("old")
+            (staging / "new.txt").write_text("new")
+            info = atomic_replace_directory(staging, target)
+            self.assertTrue((target / "new.txt").is_file())
+            self.assertFalse((target / "old.txt").exists())
+            self.assertIn(info["method"], ("renameat2-exchange", "rename-with-verified-backup"))
+
+
+class FingerprintTests(unittest.TestCase):
+    def test_extra_kotlin_file_detected_bidirectionally(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "repo"
+            ws = Path(d) / "ws"
+            (repo / "app/src").mkdir(parents=True)
+            (repo / "userscript/src").mkdir(parents=True)
+            (repo / "app/src/A.kt").write_text("class A")
+            (repo / "userscript/src/meta.js").write_text("// meta")
+            (repo / "local.properties").write_text("sdk.dir=/tmp/sdk\n")
+            manifest = collect_build_inputs(repo)
+            self.assertIn("userscript/src/meta.js", manifest)
+            self.assertNotIn("local.properties", manifest)
+            import shutil
+            shutil.copytree(repo, ws)
+            (ws / "app/src/Injected.kt").write_text("class Injected")
+            diff = diff_manifests(manifest, collect_build_inputs(ws))
+            self.assertFalse(diff["equal"])
+            self.assertIn("app/src/Injected.kt", diff["onlyInActual"])
+
+    def test_symlink_inside_source_root_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            (repo / "app/src").mkdir(parents=True)
+            (repo / "outside.kt").write_text("class Outside")
+            (repo / "app/src/Link.kt").symlink_to(repo / "outside.kt")
+            with self.assertRaises(ValueError):
+                collect_build_inputs(repo)
+
+
+class MetaAndXmlTests(unittest.TestCase):
+    def test_script_grant_check_is_strict_membership(self):
+        base = (
+            "// ==UserScript==\n// @version      0.3.4\n"
+            "// @grant        GM.xmlHttpRequest\n// @connect      *\n// @noframes\n// ==/UserScript==\n"
+        )
+        profile = {
+            "version": "0.3.4", "requiredGrants": ["GM_xmlhttpRequest"],
+            "forbiddenGrants": ["GM_notification"], "requiredConnects": ["*"], "requireNoFrames": True,
+        }
+        errs = check_script_meta(base, profile)
+        self.assertTrue(any("GM_xmlhttpRequest" in e for e in errs))
+
+        good = base.replace("// @grant        GM.xmlHttpRequest", "// @grant        GM.xmlHttpRequest\n// @grant        GM_xmlhttpRequest")
+        self.assertEqual(check_script_meta(good, profile), [])
+
+        with_notif = good.replace("// ==/UserScript==", "// @grant GM_notification\n// ==/UserScript==")
+        self.assertTrue(check_script_meta(with_notif, profile))
+
+        bad_header = good.replace("// ==UserScript==\n", "")
+        self.assertTrue(check_script_meta(bad_header, profile))
+
+        no_noframes = good.replace("// @noframes\n", "")
+        self.assertTrue(check_script_meta(no_noframes, profile))
+
+    def _write_suite(self, path: Path, cases_xml: str, tests: int, skipped: int = 0, failures: int = 0):
+        path.write_text(
+            f'<testsuite name="s" tests="{tests}" failures="{failures}" errors="0" skipped="{skipped}">{cases_xml}</testsuite>'
+        )
+
+    def test_junit_skip_allowlist_and_required_cases_and_manifest_hashes(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            p1 = ws / "TEST-a.xml"
+            self._write_suite(
+                p1,
+                '<testcase classname="Spike" name="testIgnored"/>'.replace("/>", '><skipped/></testcase>') +
+                '<testcase classname="Normal" name="ok"/>',
+                tests=2, skipped=1,
+            )
+            sha = hashlib.sha256(p1.read_bytes()).hexdigest()
+            manifest = {p1.relative_to(ws).as_posix(): sha}
+            common = dict(
+                module_xmls={"core": [p1], "bridge": [], "app": []},
+                expected_modules={"core": {"tests": 2, "failures": 0, "errors": 0, "skipped": 1}},
+                required_cases=["Normal#ok"],
+                expected_xml_hashes=manifest, ws_root=ws,
+            )
+            # Filter module list to only modules with entries present in expected_modules
+            self.assertEqual(check_junit_results({"core": [p1]}, common["expected_modules"],
+                                                 {"Spike#testIgnored"}, ["Normal#ok"], manifest, ws), [])
+            # Non-allowlisted skip fails
+            self.assertTrue(check_junit_results({"core": [p1]}, common["expected_modules"],
+                                                set(), ["Normal#ok"], manifest, ws))
+            # Required test skipped fails
+            self.assertTrue(check_junit_results({"core": [p1]}, common["expected_modules"],
+                                                {"Spike#testIgnored"}, ["Spike#testIgnored"], manifest, ws))
+            # Missing required test fails
+            self.assertTrue(check_junit_results({"core": [p1]}, common["expected_modules"],
+                                                {"Spike#testIgnored"}, ["Absent#case"], manifest, ws))
+            # Extra XML file not in build manifest fails (stale test-results dir)
+            extra = ws / "TEST-stale.xml"
+            self._write_suite(extra, '<testcase classname="Old" name="pass"/>', tests=1)
+            self.assertTrue(check_junit_results({"core": [p1, extra]}, common["expected_modules"],
+                                                {"Spike#testIgnored"}, ["Normal#ok"], manifest, ws))
+            # Modified XML hash fails
+            atomic_write_text(p1, p1.read_text() + "\n")
+            self.assertTrue(check_junit_results({"core": [p1]}, common["expected_modules"],
+                                                {"Spike#testIgnored"}, ["Normal#ok"], manifest, ws))
+
+    def test_parse_tap_summary(self):
+        text = "1..3\nok 1 - a\nok 2 - b\nok 3 - c\n# tests 3\n# suites 0\n# pass 3\n# fail 0\n# skipped 0\n"
+        self.assertEqual(parse_tap_summary(text), {"tests": 3, "pass": 3, "fail": 0, "skipped": 0})
+
+    def test_collect_xml_manifest_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            f = ws / "core/build/test-results/testDebugUnitTest/TEST-c.xml"
+            f.parent.mkdir(parents=True)
+            self._write_suite(f, '<testcase classname="A" name="x"/>', tests=1)
+            manifest, summary = collect_xml_manifest(ws)
+            self.assertEqual(len(manifest), 1)
+            self.assertEqual(summary["core"]["tests"], 1)
+            self.assertEqual(summary["core"]["failures"], 0)
+
+
+class RemoteSyncTests(unittest.TestCase):
+    def _fixtures(self):
+        expected = {
+            "privateRepo": {
+                "targetCommit": "c1",
+                "files": {"README.md": {"gitBlob": "b1", "size": 10}},
+                "invariants": {"verifier/runs/117-v016-portal-contract.json": {"gitBlob": "b117", "size": 158687}},
+                "forbiddenPaths": ["local.properties", "scratch/"],
+            },
+            "protectedRefs": {"dependabot": "dep123"},
+            "publicRepo": {
+                "scriptCommit": "pc1", "readmeCommit": "pr1", "scriptPath": "Blitzkrieg-Extractor.user.js",
+                "gitBlob": "gb1",
+            },
+        }
+        actual = {
+            "privateRepo": {
+                "branchHead": "c1",
+                "files": {
+                    "README.md": {"sha": "b1", "size": 10, "commit": "c1"},
+                    "verifier/runs/117-v016-portal-contract.json": {"sha": "b117", "size": 158687, "commit": "c1"},
+                },
+                "rootTreePaths": ["README.md", "verifier"],
+            },
+            "refs": {"dependabot": "dep123"},
+            "publicRepo": {
+                "branchHead": "pr1",
+                "files": {"Blitzkrieg-Extractor.user.js": {"commit": "pc1", "sha": "gb1"}},
+                "readmeText": "install @pc1 script",
+            },
+        }
+        return expected, actual
+
+    def test_full_sync_match_passes(self):
+        e, a = self._fixtures()
+        self.assertTrue(check_remote_sync(e, a)["ok"])
+
+    def test_mixed_commit_and_public_and_ref_and_forbidden_failures_detected(self):
+        e, a = self._fixtures()
+        a["privateRepo"]["files"]["README.md"]["commit"] = "c0"
+        self.assertFalse(check_remote_sync(e, a)["ok"])
+
+        e, a = self._fixtures()
+        a["publicRepo"]["readmeText"] = "old link @oldcommit"
+        self.assertFalse(check_remote_sync(e, a)["ok"])
+
+        e, a = self._fixtures()
+        a["refs"]["dependabot"] = "changed"
+        self.assertFalse(check_remote_sync(e, a)["ok"])
+
+        e, a = self._fixtures()
+        a["privateRepo"]["rootTreePaths"].append("evil.apk")
+        self.assertFalse(check_remote_sync(e, a)["ok"])
+
+    def test_117_invariant_change_rejected(self):
+        e, a = self._fixtures()
+        a["privateRepo"]["files"]["verifier/runs/117-v016-portal-contract.json"]["sha"] = "bad"
+        self.assertFalse(check_remote_sync(e, a)["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

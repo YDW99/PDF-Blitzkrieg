@@ -23,19 +23,20 @@ data class GenerationOptions(
     val memoryBudgetBytes: Long = 64L * 1024 * 1024,
     val estimatedChunkBytes: Long = 8L * 1024 * 1024,
     val preparerThreads: Int = defaultPreparerThreads(),
-    /** App assets containing the OFL visual-text font; required only for CJK visual text. */
+    /** App assets containing the OFL visual-text font; required for CJK visual and CJK v3 structured text. */
     val visualTextAssets: AssetManager? = null,
-    /** Application context and private work directory required only for Contract v3 link output. */
+    /** Application context and private work directory required only when selected output contains links. */
     val linkContext: Context? = null,
     val temporaryDirectory: File? = null,
 ) {
-    val queueCapacity: Int = (memoryBudgetBytes / estimatedChunkBytes)
-        .toInt().coerceIn(2, 16)
-    val maxInFlight: Int = preparerThreads + queueCapacity
+    val queueCapacity: Int
+    val maxInFlight: Int
 
     init {
         require(memoryBudgetBytes > 0 && estimatedChunkBytes > 0)
         require(preparerThreads in 1..4)
+        queueCapacity = (memoryBudgetBytes / estimatedChunkBytes).coerceIn(2L, 16L).toInt()
+        maxInFlight = preparerThreads + queueCapacity
     }
 
     companion object {

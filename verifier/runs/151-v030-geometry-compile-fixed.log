@@ -1,0 +1,35 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:verifyVisualTextFont
+> Task :core:preBuild
+> Task :core:preDebugBuild
+> Task :core:generateDebugResValues UP-TO-DATE
+> Task :core:generateDebugResources UP-TO-DATE
+> Task :core:packageDebugResources UP-TO-DATE
+> Task :core:parseDebugLocalResources UP-TO-DATE
+> Task :core:generateDebugRFile UP-TO-DATE
+> Task :core:javaPreCompileDebug UP-TO-DATE
+> Task :core:preDebugUnitTestBuild
+> Task :core:writeDebugAarMetadata UP-TO-DATE
+> Task :core:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :core:compileDebugLibraryResources UP-TO-DATE
+> Task :core:generateDebugUnitTestResValues UP-TO-DATE
+> Task :core:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :core:generateDebugUnitTestResources UP-TO-DATE
+> Task :core:mergeDebugUnitTestResources UP-TO-DATE
+> Task :core:extractDeepLinksDebug UP-TO-DATE
+> Task :core:processDebugManifest UP-TO-DATE
+> Task :core:processDebugUnitTestManifest UP-TO-DATE
+> Task :core:processDebugUnitTestResources UP-TO-DATE
+
+> Task :core:compileDebugKotlin
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfForge.kt:63:17 The value 'chunk' assigned to 'var inTransit: PreparedChunk? defined in dev.pdfblitzkrieg.core.PdfForge.generate' is never used
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfWriter.kt:155:26 Unnecessary non-null assertion (!!) on a non-null receiver of type File
+
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibCompileToJarDebug
+> Task :core:compileDebugUnitTestKotlin
+
+BUILD SUCCESSFUL in 30s
+22 actionable tasks: 5 executed, 17 up-to-date

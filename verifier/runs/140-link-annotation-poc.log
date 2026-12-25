@@ -1,0 +1,29 @@
+command=javac/java PdfLinkPoc using PDFBox 2.0.31 on native Android PdfDocument sample
+input=verifier/runs/app-ui-sample-3-pages.pdf
+output=verifier/runs/140-link-annotation-poc.pdf
+input_pages=3
+destination_top=742
+destination_same_cos_page=true
+output_pages=3
+link_annotations=3
+external_uri=https://example.test/path?q=PDF%20Blitzkrieg&lang=zh-CN
+external_fragments=2
+internal_destination_page=2
+visible_appearance=false
+border_width=0
+input_sha256=8a62ff4c625521bb7129cd84195793dbd27c7b41a33129049452dcf559b80341
+output_sha256=b2e02d18790fbf84d829e5b8364961b00318849fced6564a3039c38da1051dfc
+poc_result=PASS
+checking verifier/runs/140-link-annotation-poc.pdf
+PDF Version: 1.4
+File is not encrypted
+File is not linearized
+No syntax or stream encoding errors found; the file may still contain
+errors that qpdf cannot detect
+--- URL annotations reported by Poppler ---
+Page  Type          URL
+   1  Annotation    https://example.test/path?q=PDF%20Blitzkrieg&lang=zh-CN
+   1  Annotation    https://example.test/path?q=PDF%20Blitzkrieg&lang=zh-CN
+--- text-layer comparison ---
+text_layer_unchanged=true
+poc_validation=PASS

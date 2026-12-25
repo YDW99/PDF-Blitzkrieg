@@ -1,0 +1,9 @@
+UTC start: 2026-12-14T05:42:25Z
+COMMAND: copy the authoritative original bytes from userscript/.playwright-cli/117-v016-portal-contract.json to verifier/runs/117-v016-portal-contract.json, then verify size/SHA-256/Git blob/no final newline
+userscript/.playwright-cli/117-v016-portal-contract.json: size=158687 sha256=0c8c0239b388bafe9f17bb7766dc7a1a7308ee935fe16c86671835a73898923e blob=9176905431945f86e9d444d4e7d5d293671e90ec final_newline=False
+verifier/runs/117-v016-portal-contract.json: size=158687 sha256=0c8c0239b388bafe9f17bb7766dc7a1a7308ee935fe16c86671835a73898923e blob=9176905431945f86e9d444d4e7d5d293671e90ec final_newline=False
+LOCAL_FIX_FORWARD=ALREADY_IDENTICAL
+verifier/runs/117-v016-portal-contract.json: size=158687 sha256=0c8c0239b388bafe9f17bb7766dc7a1a7308ee935fe16c86671835a73898923e blob=9176905431945f86e9d444d4e7d5d293671e90ec final_newline=False
+LOCAL_117_RESULT=PASS
+UTC end: 2026-12-14T05:42:26Z
+EXIT_CODE=0

@@ -67,7 +67,7 @@ export function isValidMargin(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 144;
 }
 
-function validatePageRange(raw: string): string {
+export function validatePageRange(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.toLowerCase() === "all") return "all";
   const parts = trimmed.split(",").map(p => p.trim());
@@ -149,40 +149,6 @@ export function validatePrintOptions(input: Partial<PrintOptions>): PrintOptions
   return result;
 }
 
-export function parsePageRange(raw: string): Array<[number, number]> {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.toLowerCase() === "all") return [];
-  const parts = trimmed.split(",").map(p => p.trim());
-  if (parts.some(p => p === "")) return [];
-  const intervals: Array<[number, number]> = [];
-  for (const part of parts) {
-    if (/^\d+$/.test(part)) {
-      const page = Number(part);
-      if (page === 0 || page > 100000) return [];
-      intervals.push([page, page]);
-    } else if (/^\d+-\d+$/.test(part)) {
-      const [aStr, bStr] = part.split("-");
-      const a = Number(aStr);
-      const b = Number(bStr);
-      if (a === 0 || b === 0 || a > 100000 || b > 100000 || a > b) return [];
-      intervals.push([a, b]);
-    } else {
-      return [];
-    }
-  }
-  intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const merged: Array<[number, number]> = [];
-  for (const [start, end] of intervals) {
-    const last = merged[merged.length - 1];
-    if (last && start <= last[1] + 1) {
-      last[1] = Math.max(last[1], end);
-    } else {
-      merged.push([start, end]);
-    }
-  }
-  return merged;
-}
-
 export function printOptionsFromStorage(readValue: <T>(key: string, fallback: T) => T): PrintOptions {
   const rawPaper = readValue<string>("printPaper", "");
   const rawOrientation = readValue<string>("printOrientation", "");
@@ -198,7 +164,7 @@ export function printOptionsFromStorage(readValue: <T>(key: string, fallback: T)
     partial.margins = { top: 0, right: 0, bottom: 0, left: 0 };
   } else if (rawMargins === "default") {
     partial.margins = { ...DEFAULT_MARGINS };
-  } else if (rawMargins) {
+  } else if (typeof rawMargins === "string" && rawMargins) {
     const parts = rawMargins.split(",").map(p => p.trim());
     if (parts.length === 4 && parts.every(p => p !== "")) {
       const nums = parts.map(p => Number(p));

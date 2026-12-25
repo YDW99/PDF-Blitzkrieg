@@ -1,0 +1,27 @@
+started_utc=2026-12-07T06:25:21Z
+working_directory=/mnt/agents/output/app
+command=/tmp/pb-gradle/gradle-8.9/bin/gradle --no-build-cache clean :core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :core:assembleDebugAndroidTest :app:assembleDebugAndroidTest :app:assembleDebug
+java_home=/usr/lib/jvm/java-17-openjdk-amd64
+android_home=/tmp/android-sdk
+gradle_user_home=/mnt/agents/work/pb-tools/gradle-home
+--- tool versions ---
+openjdk version "17.0.20" 2026-07-21
+OpenJDK Runtime Environment (build 17.0.20+8-1-deb12u1-Debian)
+OpenJDK 64-Bit Server VM (build 17.0.20+8-1-deb12u1-Debian, mixed mode, sharing)
+
+------------------------------------------------------------
+Gradle 8.9
+------------------------------------------------------------
+
+Build time:    2024-07-11 14:37:41 UTC
+Revision:      d536ef36a19186ccc596d8817123e5445f30fef8
+
+Kotlin:        1.9.23
+Groovy:        3.0.21
+Ant:           Apache Ant(TM) version 1.10.13 compiled on January 4 2023
+Launcher JVM:  17.0.20 (Debian 17.0.20+8-1-deb12u1-Debian)
+Daemon JVM:    /usr/lib/jvm/java-17-openjdk-amd64 (no JDK specified, using current Java home)
+OS:            Linux 6.18.62 amd64
+
+--- gradle output ---
+Starting a Gradle Daemon (subsequent builds will be faster)

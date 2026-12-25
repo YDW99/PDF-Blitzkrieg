@@ -1,0 +1,4 @@
+UTC start: 2026-12-24T19:19:49Z
+COMMAND: bash -n verifier/v2/final_build.sh
+UTC end: 2026-12-24T19:19:49Z
+EXIT_CODE=0

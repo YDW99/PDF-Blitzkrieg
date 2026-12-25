@@ -1,0 +1,9 @@
+ENVIRONMENT=READY
+JDK=Temurin 17.0.21.1+2
+JAVA_HOME=/tmp/pdfb-jdk17
+JDK_TOOLS=javac,jlink,javap verified
+GRADLE=8.9
+ANDROID_PLATFORM=35 rev2
+ANDROID_BUILD_TOOLS=35.0.0
+NODE_DEPENDENCIES=npm ci completed
+SDK_LOG=verifier/runs/135-v030-sdk-install-clean.log

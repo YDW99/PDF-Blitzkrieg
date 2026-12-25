@@ -1,0 +1,8 @@
+UTC=2026-12-25T15:31:00Z
+COMMAND: gradle :app:assembleDebug (clean /tmp workspace, local SDK overlay)
+ARTIFACT: app-debug.apk sha256=7b8bd9a0f68a0f40eb1c6c75eab68e17cb042e566661e293ff7543979e293ee6 size=22510585
+zipalign -c -v 4: OK; apksigner verify: succesful (Android Debug)
+aapt badging: versionCode=10 versionName=0.3.1
+assets/blitzkrieg_text.otf sha256=226f23081eba18a9ed9ba1b2833216234dda0ee5e82fd4c821817b45cdc4805b (MATCH)
+res/raw/blitzkrieg_extractor_user.js sha256=babfc95e2ad588144e91a00430454faf550e80a9530f0b25a7b4eb6fcfac8337 (MATCH dist)
+RC=0

@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import structured from "../dist/structured.cjs";
+import structured from "./.build/structured.cjs";
 
-const { androidColor, captureStructuredDocument, layoutStructuredElements, collectStructuredLinks, layoutStructuredLinks } = structured;
+const { androidColor, captureStructuredDocument, layoutStructuredElements, collectStructuredLinks, layoutStructuredLinks, planStructuredSlices } = structured;
 const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
 
 function rect(left, top, width, height) {
-  return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() { return this; } };
+  return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top,  };
 }
 
 function mockLayout(document) {
@@ -250,7 +250,7 @@ test("collectStructuredLinks reports truncated when fragment budget exceeded", (
   const { document } = dom.window;
   const view = dom.window;
   for (const anchor of document.querySelectorAll("a")) {
-    anchor.getClientRects = () => Array.from({ length: 64 }, () => rect(10, 10, 50, 20));
+    anchor.getClientRects = () => Array.from({ length: 64 }, (_, j) => rect(10 + j * 3, 10, 2, 20));
   }
   const result = collectStructuredLinks(document, view, 390, 200);
   assert.ok(result.truncated);
@@ -303,4 +303,141 @@ test("structured capture preserves links as block metadata, not draw operations"
   assert.equal(block.links[0].action.type, "uri");
   assert.ok(!block.elements.some(el => el.type === "link"), "links must not appear as visible elements");
   dom.window.close();
+});
+
+test("visually clipped sr-only headings are excluded even when Range returns full text width", async () => {
+  const dom = new JSDOM(`<body>
+    <h2 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0px, 0px, 0px, 0px)">Repository navigation</h2>
+    <h2 style="position:absolute;width:1px;height:1px;overflow:hidden">Repository files navigation</h2>
+    <p style="font-size:16px;color:#111111">可见正文</p>
+  </body>`, { url: "https://github.example.test/repo", pretendToBeVisual: true });
+  const { document } = dom.window;
+  Object.defineProperty(document.documentElement, "scrollWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(document.body, "scrollWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(document.body, "scrollHeight", { configurable: true, get: () => 400 });
+  Object.defineProperty(document.defaultView, "innerWidth", { configurable: true, get: () => 390 });
+  document.body.getBoundingClientRect = () => rect(0, 0, 390, 400);
+  for (const el of document.querySelectorAll("h2")) el.getBoundingClientRect = () => rect(0, 0, 1, 1);
+  document.querySelector("p").getBoundingClientRect = () => rect(0, 40, 390, 30);
+  document.createRange = () => ({
+    selectNodeContents() {}, setStart() {}, setEnd() {},
+    getClientRects() { return [rect(0, 4, 260, 28)]; },
+  });
+  const result = await captureStructuredDocument(document);
+  const texts = result.contract.pages.flatMap(p => p.blocks).flatMap(b => b.elements || []).filter(e => e.type === "text").map(e => e.text);
+  assert.ok(!texts.includes("Repository navigation"), `sr-only heading leaked: ${texts}`);
+  assert.ok(!texts.includes("Repository files navigation"), `clip heading leaked: ${texts}`);
+  assert.ok(texts.some(t => t.includes("可见正文")));
+  dom.window.close();
+});
+
+test("decorative aria-hidden SVG icons are visually rendered and local roots reset offsets", () => {
+  const { visibleTextParent, normalizedFallbackRootCss } = structured;
+  const dom = new JSDOM(`<body><button><svg aria-hidden="true" width="16" height="16" style="position:absolute;left:120px;top:340px;transform:translateX(4px)" viewBox="0 0 16 16"><path d="M2 2h12v12H2z" fill="#ffffff"></path></svg><span>Code</span></button></body>`, { url: "https://github.example.test/repo", pretendToBeVisual: true });
+  const svg = dom.window.document.querySelector("svg");
+  assert.equal(visibleTextParent(svg, dom.window), true, "aria-hidden decorative SVG must be treated as visually present");
+  const span = dom.window.document.createElement("span");
+  span.setAttribute("aria-hidden", "true");
+  span.textContent = "无障碍隐藏文字绝不可选择";
+  dom.window.document.body.append(span);
+  assert.equal(visibleTextParent(span, dom.window), false, "HTML aria-hidden text labels stay excluded");
+  const css = normalizedFallbackRootCss(16, 16);
+  assert.match(css, /display:block/);
+  assert.match(css, /position:static/);
+  assert.match(css, /left:auto/);
+  assert.match(css, /top:auto/);
+  assert.match(css, /transform:none/);
+  assert.match(css, /width:16px/);
+  dom.window.close();
+});
+
+test("collectStructuredLinks drops contained duplicate line fragments for one anchor", () => {
+  const dom = new JSDOM(`<body><a href="https://example.test/">link</a></body>`, { url: "https://example.test/page", pretendToBeVisual: true });
+  const { document } = dom.window;
+  const view = dom.window;
+  const anchor = document.querySelector("a");
+  anchor.getBoundingClientRect = () => rect(10, 10, 100, 20);
+  anchor.getClientRects = () => [rect(10, 10, 100, 20), rect(12, 10, 96, 20)];
+  const result = collectStructuredLinks(document, view, 390, 200);
+  assert.equal(result.links.length, 1);
+  assert.equal(result.links[0].fragments.length, 1);
+  dom.window.close();
+});
+
+test("planStructuredSlices never cuts through protected text lines even when card boundaries do", () => {
+  // Line A spans 285..310; a coarse card bottom at 290 lies inside line A and inside the
+  // 0.72..1.0 window [216, 300]. Earlier line bottoms inside the window are 180 and 262.
+  const protectedSpans = [
+    { top: 154, bottom: 180 },
+    { top: 236, bottom: 262 },
+    { top: 285, bottom: 310 },
+    { top: 520, bottom: 546 },
+    { top: 740, bottom: 766 },
+  ];
+  const plan = planStructuredSlices(900, 300, [290, 600], 10, protectedSpans);
+  assert.ok(plan.slices.length >= 3, JSON.stringify(plan.slices));
+  for (const slice of plan.slices) {
+    assert.ok(slice.height <= 300, `slice exceeds ideal height: ${JSON.stringify(slice)}`);
+    for (const span of protectedSpans) {
+      const cut = span.top < slice.top + slice.height - 0.01 && span.bottom > slice.top + slice.height + 0.01;
+      assert.equal(cut, false, `slice boundary ${slice.top + slice.height} cuts text line ${JSON.stringify(span)}`);
+    }
+  }
+  for (let index = 1; index < plan.slices.length; index++) {
+    assert.equal(plan.slices[index].top, plan.slices[index - 1].top + plan.slices[index - 1].height);
+  }
+});
+
+test("font-size:0 on icon links or UL containers never hides visible links or children", () => {
+  const dom = new JSDOM(`<body>
+    <ul id="tabs" style="font-size:0px"><a id="tab" href="https://m.bilibili.com/channel/c/anime/" style="font-size:33.6px"><span id="tabtext" style="font-size:14px">番剧</span></a></ul>
+    <a id="logo" href="https://m.bilibili.com" style="font-size:0px;width:144px;height:65px"><img id="logoimg" src="${pixel}" width="120" height="54"></a>
+  </body>`, { url: "https://m.bilibili.com/", pretendToBeVisual: true });
+  const { document } = dom.window;
+  const { visibleTextParent } = structured;
+  assert.equal(visibleTextParent(document.getElementById("tab"), dom.window), true);
+  assert.equal(visibleTextParent(document.getElementById("tabtext"), dom.window), true);
+  assert.equal(visibleTextParent(document.getElementById("logo"), dom.window), true);
+  assert.equal(visibleTextParent(document.getElementById("logoimg"), dom.window), true);
+  dom.window.close();
+});
+
+test("collectStructuredLinks clips hotspots to overflow ancestors and drops off-container links", () => {
+  const dom = new JSDOM(`<body><div id="c" style="overflow:hidden;width:100px;height:100px">
+    <a id="part" href="https://example.test/a">partial</a>
+    <a id="outside" href="https://example.test/b">off container</a>
+    <a id="full" href="https://example.test/c">full</a>
+  </div></body>`, { url: "https://example.test/", pretendToBeVisual: true });
+  const { document } = dom.window;
+  const view = dom.window;
+  document.getElementById("c").getBoundingClientRect = () => rect(0, 0, 100, 100);
+  document.getElementById("part").getClientRects = () => [rect(10, 10, 200, 30)];
+  document.getElementById("outside").getClientRects = () => [rect(200, 10, 60, 20)];
+  document.getElementById("full").getClientRects = () => [rect(10, 50, 80, 20)];
+  const result = collectStructuredLinks(document, view, 390, 200);
+  assert.equal(result.links.length, 2, JSON.stringify(result.links));
+  const a = result.links.find(l => l.action.uri === "https://example.test/a");
+  assert.ok(a);
+  assert.equal(a.fragments.length, 1);
+  assert.ok(Math.abs(a.fragments[0].x - 10) < 0.01 && Math.abs(a.fragments[0].width - 90) < 0.01, JSON.stringify(a.fragments));
+  dom.window.close();
+});
+
+test("layoutStructuredLinks merges overlapping fragments and drops tiny cross-page slivers", () => {
+  const linkA = { action: { type: "uri", uri: "https://example.test/a" }, description: "a", fragments: [
+    { x: 10, y: 10, width: 100, height: 20 },
+    { x: 12, y: 10, width: 96, height: 18 },
+  ] };
+  const linkB = { action: { type: "uri", uri: "https://example.test/b" }, description: "b", fragments: [
+    { x: 200, y: 99.8, width: 60, height: 20 },
+  ] };
+  const out = layoutStructuredLinks([linkA, linkB], [], [{ top: 0, height: 100 }, { top: 100, height: 200 }], 390);
+  const a0 = out.links[0].find(l => l.action.uri === "https://example.test/a");
+  assert.ok(a0);
+  assert.equal(a0.fragments.length, 1, JSON.stringify(a0.fragments));
+  assert.equal(out.links[0].some(l => l.action.uri === "https://example.test/b"), false, "0.2px boundary sliver must be dropped");
+  const b1 = out.links[1].find(l => l.action.uri === "https://example.test/b");
+  assert.ok(b1, "main body of cross-page link must remain on page 2");
+  assert.equal(b1.fragments.length, 1);
+  assert.ok(b1.fragments[0].height > 19);
 });

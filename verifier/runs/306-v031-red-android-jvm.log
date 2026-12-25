@@ -1,0 +1,6 @@
+UTC=2026-12-25T15:20:00Z
+COMMAND: gradle :bridge:testDebugUnitTest :core:testDebugUnitTest --tests BridgeContractTest --tests StructuredPagePreparerTest (pre-fix workspace)
+RESULT: 18 tests completed, 2 failed (expected red)
+FAILED 1: charsetlessContentTypePreservesChineseAcrossSplitPackets -> expected:<[中文标题：仓库文件与闪电战 🚀]> but was:<[����...(U+FFFD corruption)>
+FAILED 2: malformedUtf8IsRejectedWithoutQueueingJob -> old code queued job instead of 400
+RC=1

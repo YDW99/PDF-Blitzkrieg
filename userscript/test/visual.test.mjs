@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import visual from "../dist/visual.cjs";
-import extractor from "../dist/extractor.cjs";
+import visual from "./.build/visual.cjs";
+import extractor from "./.build/extractor.cjs";
 
 const { captureVisualDocument, planVisualSlices, layoutVisualTextRuns } = visual;
 const { extractDocument } = extractor;
@@ -117,3 +117,37 @@ test("article extraction explicitly identifies its non-visual layout", () => {
   dom.window.close();
 });
 
+
+test("textNodeLines splits by vertical line position rather than non-monotonic client rect count", () => {
+  const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top,  });
+  const dom = new JSDOM("<p>仓库abc.def ghij</p>", { pretendToBeVisual: true });
+  const text = dom.window.document.querySelector("p").firstChild;
+  // Simulate a visual line producing multiple client rects (mixed CJK/Latin fonts), two lines total.
+  const segments = [
+    { start: 0, end: 4, rects: [rect(10, 20, 30, 18), rect(40, 20, 25, 18)] },
+    { start: 4, end: 11, rects: [rect(10, 44, 40, 18), rect(50, 44, 35, 18)] },
+  ];
+  let start = 0, end = text.textContent.length;
+  dom.window.document.createRange = () => ({
+    selectNodeContents() { start = 0; end = text.textContent.length; },
+    setStart(_n, s) { start = s; },
+    setEnd(_n, e) { end = e; },
+    getClientRects() {
+      const out = [];
+      for (const seg of segments) {
+        const a = Math.max(start, seg.start), b = Math.min(end, seg.end);
+        if (b <= a) continue;
+        // Return both font-run rects for a line once any non-trivial part is inside.
+        out.push(...seg.rects);
+      }
+      return out;
+    },
+  });
+  const { textNodeLines } = visual;
+  const result = textNodeLines(dom.window.document, text, {});
+  assert.equal(result.lines.length, 2, JSON.stringify(result.lines.map(l => l.text)));
+  assert.ok(result.lines[0].rect.width >= 55, `line width must union all font runs, got ${result.lines[0].rect.width}`);
+  assert.equal(result.lines.map(l => l.text).join("").replace(/\s+/g, ""), "仓库abc.defghij");
+  assert.ok(result.lines[0].rect.top < result.lines[1].rect.top);
+  dom.window.close();
+});

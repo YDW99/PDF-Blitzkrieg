@@ -1,0 +1,33 @@
+UTC start: 2026-12-25T20:07:41.617Z
+COMMAND: python3 test/e2e/run_fixture.py
+PASS: sr-only headings excluded 
+PASS: no U+FFFD in contract 
+PASS: aria-hidden SVG icons captured icons=3
+PASS: icon PNGs are non-blank blank=0/3
+PASS: all layouts share one sourceWidth widths={390}
+PASS: multiple slice heights exercised sourceHeights=[542, 572, 381]
+PASS: mixed CJK/Latin wraps into multiple browser lines browserLines=['中文abc.defghi中文混合', 'font-run第二行text第三行', 'Englishwords结尾']
+PASS: mixed CJK/Latin line text preserved lines=3 joined='中文abc.def ghi中文 混合font-run第二行text 第三行English words结尾'
+PASS: textNodeLines splits exact browser line groups actual=['中文abc.defghi中文混合', 'font-run第二行text第三行', 'Englishwords结尾']
+PASS: no emitted text line is cut by slice bottom over=[]
+PASS: font-size:0 icon link emits URI link and SVG icon captured icon_uri=True icons=3
+PASS: CSS ellipsis label rect clipped to overflow box ellipses=[{'type': 'text', 'text': 'chore: sync…', 'x': 16, 'y': 310.953, 'width': 108.484, 'height': 17, 'fontSize': 16, 'bold': False, 'italic': False, 'color': '#000000'}] clipRight=126 rawRight=549.578125
+PASS: BUG-01 >=12 distinct inline tokens map to exact colors errors=[]
+PASS: BUG-27 aria-hidden SVG/div remain visible in JPEG red=(254, 0, 0) blue=(0, 0, 254)
+PASS: BUG-27 aria-hidden text stays out of selectable layer 
+PASS: BUG-31 white stroke icon on transparent bg is not dropped 
+PASS: BUG-31 white icon PNG contains opaque white pixels count=92
+PASS: SVG use case vbSvg rasterizes without error None
+PASS: SVG use case pctSvg rasterizes without error None
+PASS: SVG use case ccSvg rasterizes without error None
+PASS: SVG use case cycSvg rasterizes without error None
+PASS: BUG-28 non-zero viewBox minX/minY + x/y transform maps to 32x32 at origin bbox=(0, 0, 32, 32) scale=1.0
+PASS: BUG-28 <use width=50%> resolves to half viewport (20px) not 50px bboxW=20 scale=1.0
+PASS: BUG-29 <use> currentColor inherits use color instead of sprite color red=1600 black=0
+PASS: FEA-07 fixed header scrolled mid-page maps to page 1 top in image pixel=(0, 255, 1)
+PASS: FEA-07 fixed header text layer also maps to page 1 top [{'text': 'FIXED_BAR_LABEL', 'x': 0, 'y': 0, 'width': 147.625, 'height': 17, 'fontSize': 16, 'bold': False}]
+PASS: PERF-02 chunked rendering crosses 16384px boundary with aligned pixels pages=39 crossIdx=28 checked=97 mismatches=0
+{"pages": 3, "icons": 3, "sourceHeights": [542, 572, 381], "warnings": []}
+
+UTC end: 2026-12-25T20:07:46.480Z
+EXIT_CODE=0

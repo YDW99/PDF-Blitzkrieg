@@ -1,0 +1,20 @@
+UTC start: 2026-12-14T00:08:38Z
+COMMAND: REFERENCE_SDK=/tmp/android-sdk-reference python3 verifier/v2/preflight.py
+PROJECT_ROOT=/mnt/agents/output/app
+SOURCE_SDK=/tmp/android-sdk-reference
+PERSISTENT_SDK=/mnt/agents/.tools/android-sdk
+JDK=/mnt/agents/.tools/jdk-17
+ACTIVE_GRADLE_PROCESSES=0
+Traceback (most recent call last):
+  File "/mnt/agents/output/app/verifier/v2/preflight.py", line 71, in <module>
+    print(f"JDK_TOOL {executable}: exists={path.is_file()} executable={os.access(path, os.X_OK)}")
+                                           ^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/pathlib.py", line 892, in is_file
+    return S_ISREG(self.stat().st_mode)
+                   ^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/pathlib.py", line 840, in stat
+    return os.stat(self, follow_symlinks=follow_symlinks)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+BlockingIOError: [Errno 11] Resource temporarily unavailable: '/mnt/agents/.tools/jdk-17/bin/java'
+2026-12-14T00:08:40Z
+EXIT_CODE=1

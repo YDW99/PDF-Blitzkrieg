@@ -1,0 +1,10 @@
+UTC start: 2026-12-24T18:20:26Z
+COMMAND: report boolean presence of standard GitHub token environment variable names only; git config credential helper names only
+GITHUB_TOKEN_PRESENT=False
+GH_TOKEN_PRESENT=False
+GITHUB_OAUTH_TOKEN_PRESENT=False
+GH_ENTERPRISE_TOKEN_PRESENT=False
+CREDENTIAL_HELPER_CONFIG_EXIT 1
+CREDENTIAL_HELPER_NAMES []
+UTC end: 2026-12-24T18:20:27Z
+EXIT_CODE=0

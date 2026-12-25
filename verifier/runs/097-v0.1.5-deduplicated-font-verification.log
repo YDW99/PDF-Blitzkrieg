@@ -1,0 +1,6 @@
+2026-12-06T05:35:27+08:00
+/storage/emulated/0/Android/data/dev.pdfblitzkrieg.core.test/files/acceptance/font-probe-deduplicated-cjk.pdf: 1 file pulled, 0 skipped. 0.0 MB/s (3552 bytes in 0.138s)
+可选中文文本
+[('可', '0x53ef'), ('选', '0x9009'), ('中', '0x4e2d'), ('文', '0x6587'), ('文', '0x6587'), ('本', '0x672c')]
+DEDUPLICATED_CJK_UNICODE_CHECK=PASS
+2026-12-06T05:35:27+08:00

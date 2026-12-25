@@ -11,11 +11,15 @@ import hashlib
 import json
 from pathlib import Path
 
+import fontTools
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
 # Debian fonts-noto-cjk 1:20220127+repack1-1 and the matching upstream Noto TTC.
 EXPECTED_SOURCE_SHA256 = "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+LOCKED_FONT_NUMBER = 2
+LOCKED_FONTTOOLS_VERSION = "4.58.0"
+SOURCE_LOGICAL_NAME = "NotoSansCJK-Regular.ttc"
 
 RANGES = (
     (0x0020, 0x007E),  # Basic Latin
@@ -39,7 +43,46 @@ RANGES = (
 
 
 def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+# Explicitly preferred canonical code points for upstream shared-glyph groups.
+PREFERRED_CODEPOINTS = (0x2022, 0x2013, 0x2026, 0x002D, 0x0020)
+
+
+def canonical_codepoint_rank(codepoint: int) -> tuple[int, int]:
+    if codepoint in PREFERRED_CODEPOINTS:
+        priority = 1000 - PREFERRED_CODEPOINTS.index(codepoint)
+    elif 0x4E00 <= codepoint <= 0x9FFF:
+        priority = 500
+    else:
+        priority = 0
+    return (-priority, codepoint)
+
+
+def deduplicate_cmap(font: TTFont) -> list[int]:
+    """Keep exactly one canonical Unicode code point per glyph in every Unicode cmap."""
+    best = font.getBestCmap() or {}
+    by_glyph: dict[str, list[int]] = {}
+    for codepoint, glyph_name in best.items():
+        by_glyph.setdefault(glyph_name, []).append(codepoint)
+    keep = {
+        sorted(codepoints, key=canonical_codepoint_rank)[0]
+        for codepoints in by_glyph.values()
+    }
+    removed = sorted(set(best) - keep)
+    for table in font["cmap"].tables:
+        if table.isUnicode():
+            table.cmap = {
+                codepoint: glyph_name
+                for codepoint, glyph_name in table.cmap.items()
+                if codepoint in keep
+            }
+    return removed
 
 
 def main() -> None:
@@ -47,8 +90,11 @@ def main() -> None:
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--metadata", type=Path)
-    parser.add_argument("--font-number", type=int, default=2)
+    parser.add_argument("--font-number", type=int, default=LOCKED_FONT_NUMBER)
     args = parser.parse_args()
+
+    if args.font_number != LOCKED_FONT_NUMBER:
+        raise RuntimeError(f"Locked font face index is {LOCKED_FONT_NUMBER}, got {args.font_number}")
 
     source_sha256 = sha256(args.input)
     if source_sha256 != EXPECTED_SOURCE_SHA256:
@@ -58,6 +104,9 @@ def main() -> None:
         )
     font = TTFont(args.input, fontNumber=args.font_number, recalcTimestamp=False)
     source_family = font["name"].getDebugName(1)
+    source_ps_name = font["name"].getDebugName(6) or ""
+    if source_family != "Noto Sans CJK SC" and "SC" not in source_ps_name:
+        raise RuntimeError(f"Expected Simplified Chinese font face, got {source_family!r}")
     unicodes = {
         codepoint
         for start, end in RANGES
@@ -84,20 +133,47 @@ def main() -> None:
         if replacement is not None:
             record.string = replacement.encode(record.getEncoding(), errors="strict")
 
+    removed_aliases = deduplicate_cmap(font)
     cmap = font.getBestCmap()
     if cmap.get(0x6587) is None or 0x2F42 in cmap:
         raise RuntimeError("CJK glyph alias removal failed")
+    # Hard gate: every retained code point must reverse back to itself (no shared glyphs).
+    reverse: dict[str, int] = {}
+    for codepoint, glyph_name in cmap.items():
+        if glyph_name in reverse:
+            raise RuntimeError(
+                f"Ambiguous cmap glyph {glyph_name}: U+{reverse[glyph_name]:04X} and U+{codepoint:04X}"
+            )
+        reverse[glyph_name] = codepoint
+    for codepoint, glyph_name in cmap.items():
+        if reverse[cmap[codepoint]] != codepoint:
+            raise RuntimeError(f"Reverse cmap mismatch for U+{codepoint:04X}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     font.save(args.output)
+
+    reloaded = TTFont(args.output)
+    saved_cmap = reloaded.getBestCmap()
+    assert saved_cmap == cmap
+    for table in reloaded["cmap"].tables:
+        if table.isUnicode():
+            reverse_table: dict[str, int] = {}
+            for codepoint, glyph_name in table.cmap.items():
+                if glyph_name in reverse_table:
+                    raise RuntimeError(f"Saved Unicode cmap still shares glyphs at U+{codepoint:04X}")
+                reverse_table[glyph_name] = codepoint
     metadata = {
-        "source": str(args.input),
+        "source": SOURCE_LOGICAL_NAME,
         "sourceSha256": source_sha256,
-        "sourceFaceIndex": args.font_number,
+        "sourceFaceIndex": LOCKED_FONT_NUMBER,
         "sourceFamily": source_family,
+        "fontToolsVersion": fontTools.__version__,
         "outputFamily": "Blitzkrieg Text",
         "license": "SIL Open Font License 1.1",
         "unicodeRanges": [[start, end] for start, end in RANGES],
-        "excludedAliases": "Kangxi radicals and CJK compatibility ideographs are outside the subset",
+        "excludedAliases": (
+            "Kangxi radicals and CJK compatibility ideographs are outside the subset; "
+            f"{len(removed_aliases)} non-canonical shared-glyph cmap aliases removed for 1:1 glyph reverse lookup"
+        ),
         "outputBytes": args.output.stat().st_size,
         "outputSha256": sha256(args.output),
     }

@@ -1,0 +1,9 @@
+{
+  "allPassed": true,
+  "summary": {
+    "visual": "passed",
+    "structured": "passed",
+    "covers": "passed",
+    "workflow": "passed"
+  }
+}

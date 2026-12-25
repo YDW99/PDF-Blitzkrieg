@@ -1,0 +1,139 @@
+UTC start: 2026-12-13T22:58:21Z
+SDK: sdk.dir=/tmp/android-sdk
+JAVA_HOME=
+$ sh: 8: printf: %q: invalid directive
+
+Starting a Gradle Daemon (subsequent builds will be faster)
+> Task :app:clean UP-TO-DATE
+> Task :bridge:clean UP-TO-DATE
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :bridge:generateDebugResValues
+> Task :bridge:generateDebugResources
+> Task :bridge:packageDebugResources
+> Task :core:clean
+> Task :bridge:parseDebugLocalResources
+> Task :bridge:generateDebugRFile
+> Task :bridge:javaPreCompileDebug
+> Task :bridge:preDebugUnitTestBuild UP-TO-DATE
+> Task :bridge:javaPreCompileDebugUnitTest
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :bridge:writeDebugAarMetadata
+> Task :app:generateDebugResValues
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:parseDebugLocalResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :bridge:extractDeepLinksDebug
+> Task :bridge:processDebugManifest
+> Task :bridge:compileDebugLibraryResources
+> Task :app:javaPreCompileDebug
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :bridge:mergeDebugShaders
+> Task :bridge:compileDebugShaders NO-SOURCE
+> Task :bridge:generateDebugAssets UP-TO-DATE
+> Task :bridge:packageDebugAssets
+> Task :core:verifyVisualTextFont
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+> Task :core:preBuild
+> Task :core:preDebugBuild
+> Task :core:generateDebugResValues
+> Task :core:generateDebugResources
+> Task :core:packageDebugResources
+> Task :core:parseDebugLocalResources
+> Task :core:generateDebugRFile
+> Task :app:desugarDebugFileDependencies
+> Task :core:javaPreCompileDebug
+> Task :core:preDebugUnitTestBuild
+> Task :core:writeDebugAarMetadata
+> Task :core:checkDebugUnitTestAarMetadata
+> Task :core:compileDebugLibraryResources
+> Task :core:generateDebugUnitTestResValues
+> Task :core:mapDebugUnitTestSourceSetPaths
+> Task :core:generateDebugUnitTestResources
+> Task :core:mergeDebugUnitTestResources
+> Task :core:extractDeepLinksDebug
+> Task :core:processDebugManifest
+> Task :core:processDebugUnitTestManifest
+> Task :core:processDebugUnitTestResources
+> Task :core:javaPreCompileDebugUnitTest
+> Task :core:mergeDebugShaders
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets
+> Task :core:mergeDebugUnitTestAssets
+> Task :core:packageDebugUnitTestForUnitTest
+> Task :core:generateDebugUnitTestConfig
+> Task :bridge:generateDebugUnitTestStubRFile
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:mergeDebugResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :app:processDebugResources
+> Task :app:mergeDebugAssets
+> Task :app:compressDebugAssets
+
+> Task :core:compileDebugKotlin
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfForge.kt:63:17 The value 'chunk' assigned to 'var inTransit: PreparedChunk? defined in dev.pdfblitzkrieg.core.PdfForge.generate' is never used
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfWriter.kt:89:63 Unnecessary non-null assertion (!!) on a non-null receiver of type File
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfWriter.kt:90:35 Unnecessary non-null assertion (!!) on a non-null receiver of type File
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfWriter.kt:90:64 Unnecessary non-null assertion (!!) on a non-null receiver of type File
+w: file:///mnt/agents/output/app/core/src/main/java/dev/pdfblitzkrieg/core/PdfWriter.kt:156:26 Unnecessary non-null assertion (!!) on a non-null receiver of type File
+
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :app:checkDebugDuplicateClasses
+> Task :core:bundleLibCompileToJarDebug
+> Task :core:bundleLibRuntimeToJarDebug
+> Task :bridge:compileDebugKotlin
+> Task :core:processDebugJavaRes
+> Task :bridge:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:bundleLibRuntimeToJarDebug
+> Task :bridge:bundleLibCompileToJarDebug
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugUnitTestJavaRes
+> Task :bridge:compileDebugUnitTestKotlin
+> Task :bridge:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :bridge:processDebugJavaRes
+> Task :bridge:processDebugUnitTestJavaRes
+> Task :bridge:testDebugUnitTest
+
+> Task :app:compileDebugKotlin
+w: file:///mnt/agents/output/app/app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt:65:16 'setter for statusBarColor: Int' is deprecated. Deprecated in Java
+w: file:///mnt/agents/output/app/app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt:66:16 'setter for navigationBarColor: Int' is deprecated. Deprecated in Java
+
+> Task :app:compileDebugJavaWithJavac FAILED
+> Task :core:testDebugUnitTest
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileDebugJavaWithJavac'.
+> Could not resolve all files for configuration ':app:androidJdkImage'.
+   > Failed to transform core-for-system-modules.jar to match attributes {artifactType=_internal_android_jdk_image, org.gradle.libraryelements=jar, org.gradle.usage=java-runtime}.
+      > Execution failed for JdkImageTransform: /tmp/android-sdk/platforms/android-35/core-for-system-modules.jar.
+         > jlink executable /usr/lib/jvm/java-17-openjdk-amd64/bin/jlink does not exist.
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 1m 9s
+82 actionable tasks: 80 executed, 2 up-to-date
+2026-12-13T22:59:32Z

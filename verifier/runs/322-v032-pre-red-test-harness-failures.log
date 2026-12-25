@@ -1,0 +1,75 @@
+UTC=2026-12-25T16:19:44Z
+ARCHIVE_OF_PRE_RED_HARNESS_ATTEMPTS: attempts before 323 that failed on test harness only (not product runs):
+Attempt A: COSName private constructor / IdentityHashMap type inference compile failure (bili-red.log final compile errors; earlier log overwritten by subsequent attempts).
+Attempt B: fixture wrong assumption first.getObject() is COSObject at line 235 and desktop org.apache.pdfbox vs android com.tom_roush ClassCastException.
+Attempt C (bili-red2.log): self-check NPE and InvocationTargetException.
+bili-red tail:
+e:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :core:generateDebugUnitTestConfig UP-TO-DATE
+> Task :core:processDebugJavaRes UP-TO-DATE
+
+> Task :core:compileDebugUnitTestKotlin
+w: file:///tmp/pdfb-bili-ws/core/src/test/java/dev/pdfblitzkrieg/core/PdfLinkPostProcessorTest.kt:272:65 This cast can never succeed
+
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugUnitTestJavaRes
+
+> Task :core:testDebugUnitTest
+
+PdfLinkPostProcessorTest > multiHopIndirectReferencesAndArrayItemsDoNotFailSemanticEquivalence FAILED
+    java.lang.AssertionError at PdfLinkPostProcessorTest.kt:235
+
+PdfLinkPostProcessorTest > semanticEquivalenceUnwrapsChainsAndStillRejectsRealChanges FAILED
+    java.lang.ClassCastException at PdfLinkPostProcessorTest.kt:272
+
+5 tests completed, 2 failed
+
+> Task :core:testDebugUnitTest FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':core:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///tmp/pdfb-bili-ws/core/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 21s
+33 actionable tasks: 5 executed, 28 up-to-date
+
+bili-red2 tail:
+Assets UP-TO-DATE
+> Task :core:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :core:generateDebugUnitTestConfig UP-TO-DATE
+> Task :core:processDebugJavaRes UP-TO-DATE
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugUnitTestJavaRes UP-TO-DATE
+
+> Task :core:testDebugUnitTest
+
+PdfLinkPostProcessorTest > multiHopIndirectReferencesAndArrayItemsDoNotFailSemanticEquivalence FAILED
+    java.lang.NullPointerException at PdfLinkPostProcessorTest.kt:238
+
+PdfLinkPostProcessorTest > semanticEquivalenceUnwrapsChainsAndStillRejectsRealChanges FAILED
+    java.lang.reflect.InvocationTargetException at PdfLinkPostProcessorTest.kt:267
+        Caused by: java.io.IOException at PdfLinkPostProcessorTest.kt:267
+
+5 tests completed, 2 failed
+
+> Task :core:testDebugUnitTest FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':core:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///tmp/pdfb-bili-ws/core/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 19s
+33 actionable tasks: 4 executed, 29 up-to-date
+
+FINAL_VALID_RED_RECORD=323 RC=0 archive exit=1 for pre-red harness attempts

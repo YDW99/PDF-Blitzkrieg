@@ -1,0 +1,225 @@
+started_utc=2026-12-07T07:18:52Z
+working_directory=/mnt/agents/output/app/userscript
+command=npm run typecheck && npm test && npm run build
+node_version=v20.20.2
+npm_version=11.19.0
+--- output ---
+
+> blitzkrieg-extractor@0.2.0 typecheck
+> tsc --noEmit
+
+
+> blitzkrieg-extractor@0.2.0 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: fetch fallback discovers the bridge without any GM API
+ok 1 - fetch fallback discovers the bridge without any GM API
+  ---
+  duration_ms: 17.482756
+  ...
+# Subtest: fallback storage is memory-only rather than page localStorage
+ok 2 - fallback storage is memory-only rather than page localStorage
+  ---
+  duration_ms: 0.14838
+  ...
+# Subtest: legacy GM lexical binding works without a globalThis property
+ok 3 - legacy GM lexical binding works without a globalThis property
+  ---
+  duration_ms: 5.772235
+  ...
+# Subtest: fetch fallback returns binary image bodies and response headers
+ok 4 - fetch fallback returns binary image bodies and response headers
+  ---
+  duration_ms: 1.340672
+  ...
+# Subtest: legacy GM API accepts a healthy cached port
+ok 5 - legacy GM API accepts a healthy cached port
+  ---
+  duration_ms: 0.366701
+  ...
+# Subtest: a legacy v1-only App is not mistaken for the structured bridge
+ok 6 - a legacy v1-only App is not mistaken for the structured bridge
+  ---
+  duration_ms: 0.56482
+  ...
+# Subtest: modern GM API probes all candidates together and persists the lowest healthy port
+ok 7 - modern GM API probes all candidates together and persists the lowest healthy port
+  ---
+  duration_ms: 0.70685
+  ...
+# Subtest: all unavailable ports return null after exactly eleven probes
+ok 8 - all unavailable ports return null after exactly eleven probes
+  ---
+  duration_ms: 2.916853
+  ...
+# Subtest: a request host that ignores timeout is aborted by the local watchdog
+ok 9 - a request host that ignores timeout is aborted by the local watchdog
+  ---
+  duration_ms: 15.973924
+  ...
+# Subtest: fixture 1: article, heading and bold run
+ok 10 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 110.062296
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 11 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 62.023655
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 12 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 55.547899
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 13 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 51.519145
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 14 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 45.668361
+  ...
+# Subtest: a successfully decoded currentSrc wins over a stale lazy URL
+ok 15 - a successfully decoded currentSrc wins over a stale lazy URL
+  ---
+  duration_ms: 6.062915
+  ...
+# Subtest: a data-URL placeholder does not hide a real lazy cover
+ok 16 - a data-URL placeholder does not hide a real lazy cover
+  ---
+  duration_ms: 4.375504
+  ...
+# Subtest: image resources retry one transient failure and return binary data
+ok 17 - image resources retry one transient failure and return binary data
+  ---
+  duration_ms: 251.816541
+  ...
+# Subtest: permanent client errors and unsupported contract formats are not retried
+ok 18 - permanent client errors and unsupported contract formats are not retried
+  ---
+  duration_ms: 0.719351
+  ...
+# Subtest: AVIF is available only to the browser visual pipeline and remains size-limited
+ok 19 - AVIF is available only to the browser visual pipeline and remains size-limited
+  ---
+  duration_ms: 0.49257
+  ...
+# Subtest: bounded page preparation activates lazy content and restores scroll
+ok 20 - bounded page preparation activates lazy content and restores scroll
+  ---
+  duration_ms: 48.091802
+  ...
+# Subtest: extractor reads common lazy URLs and excludes hidden placeholders
+ok 21 - extractor reads common lazy URLs and excludes hidden placeholders
+  ---
+  duration_ms: 40.303116
+  ...
+# Subtest: preparation remains bounded when a page grows forever
+ok 22 - preparation remains bounded when a page grows forever
+  ---
+  duration_ms: 18.817946
+  ...
+# Subtest: page preparation honors cancellation and still restores scroll
+ok 23 - page preparation honors cancellation and still restores scroll
+  ---
+  duration_ms: 6.605205
+  ...
+# Subtest: a completed broken image can still be promoted from data-src
+ok 24 - a completed broken image can still be promoted from data-src
+  ---
+  duration_ms: 4.263554
+  ...
+# Subtest: CSS colors retain alpha in Android color order
+ok 25 - CSS colors retain alpha in Android color order
+  ---
+  duration_ms: 1.206141
+  ...
+# Subtest: structured pagination keeps DOM order and assigns each text line once
+ok 26 - structured pagination keeps DOM order and assigns each text line once
+  ---
+  duration_ms: 0.469181
+  ...
+# Subtest: structured capture emits independent text, image and decoration rather than a page image
+ok 27 - structured capture emits independent text, image and decoration rather than a page image
+  ---
+  duration_ms: 68.88456
+  ...
+# Subtest: structured capture propagates cancellation before DOM traversal
+ok 28 - structured capture propagates cancellation before DOM traversal
+  ---
+  duration_ms: 5.674785
+  ...
+# Subtest: visual slices prefer element bottoms and remain continuous
+ok 29 - visual slices prefer element bottoms and remain continuous
+  ---
+  duration_ms: 1.309031
+  ...
+# Subtest: visual slices use the A4 content ratio without boundaries
+ok 30 - visual slices use the A4 content ratio without boundaries
+  ---
+  duration_ms: 0.12989
+  ...
+# Subtest: visual slices do not emit a tiny trailing page
+ok 31 - visual slices do not emit a tiny trailing page
+  ---
+  duration_ms: 0.07356
+  ...
+# Subtest: visual slices enforce the page cap and report truncation
+ok 32 - visual slices enforce the page cap and report truncation
+  ---
+  duration_ms: 0.075361
+  ...
+# Subtest: visual slice planning rejects empty dimensions and normalizes an invalid cap
+ok 33 - visual slice planning rejects empty dimensions and normalizes an invalid cap
+  ---
+  duration_ms: 0.33768
+  ...
+# Subtest: visual text lines are assigned once and clipped into their owning slice
+ok 34 - visual text lines are assigned once and clipped into their owning slice
+  ---
+  duration_ms: 0.37422
+  ...
+# Subtest: visual text layout enforces per-slice and per-run budgets with a warning signal
+ok 35 - visual text layout enforces per-slice and per-run budgets with a warning signal
+  ---
+  duration_ms: 3.743943
+  ...
+# Subtest: visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+ok 36 - visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+  ---
+  duration_ms: 0.1986
+  ...
+# Subtest: visual capture propagates cancellation before cloning or rasterization
+ok 37 - visual capture propagates cancellation before cloning or rasterization
+  ---
+  duration_ms: 31.833588
+  ...
+# Subtest: article extraction explicitly identifies its non-visual layout
+ok 38 - article extraction explicitly identifies its non-visual layout
+  ---
+  duration_ms: 37.473373
+  ...
+1..38
+# tests 38
+# suites 0
+# pass 38
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2850.294656
+
+> blitzkrieg-extractor@0.2.0 build
+> node scripts/build.mjs
+
+--- result ---
+exit_code=0
+finished_utc=2026-12-07T07:18:59Z
+--- generated script hashes ---
+b10d6cf9aaad1154699bf5049f5a6544b6cda853b4cce869c803357796cc8ec0  dist/Blitzkrieg-Extractor.user.js
+b10d6cf9aaad1154699bf5049f5a6544b6cda853b4cce869c803357796cc8ec0  ../app/src/main/res/raw/blitzkrieg_extractor_user.js
+b10d6cf9aaad1154699bf5049f5a6544b6cda853b4cce869c803357796cc8ec0  /mnt/agents/output/Blitzkrieg-Extractor.user.js

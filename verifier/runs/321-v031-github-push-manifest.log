@@ -1,0 +1,6 @@
+UTC=2026-12-25T15:48:33Z
+COMMAND: regenerate 321 push manifest and self-test verifier/v4/check_github_readback.py (positive must exit 0, tampered must exit 1)
+{"checked": 68, "mismatches": 0, "details": []}
+{"checked": 68, "mismatches": 1, "details": [{"path": "app/build.gradle.kts", "got": {"sha": "0000000000000000000000000000000000000000", "size": 1054}, "want_sha": "a23ac441dbfd41ca817f85d825f1e7d85d612b15", "want_size": 1054}]}
+POSITIVE_RC=0 TAMPERED_RC=1 MANIFEST_SHA256=0554d67e470cceb94e1babdd41733c2d47dc6af781d4344eb029f4da72e26dcf
+RC=0

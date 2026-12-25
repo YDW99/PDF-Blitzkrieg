@@ -1,0 +1,11 @@
+UTC start: 2026-12-24T18:17:22Z
+COMMAND: run verify_artifact 189 freshness and byte-binding checks against real existing 189 evidence
+USERSCRIPT_REBUILD_FRESHNESS=PASS LOG_MTIME=1797226822.000000 INPUT_MTIME=1797201986.000000
+Traceback (most recent call last):
+  File "<stdin>", line 16, in <module>
+  File "/usr/local/lib/python3.12/pathlib.py", line 840, in stat
+    return os.stat(self, follow_symlinks=follow_symlinks)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/mnt/agents/output/app/userscript/dist/Blitzkrieg-Extractor.user.js'
+UTC end: 2026-12-24T18:17:23Z
+EXIT_CODE=1

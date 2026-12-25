@@ -1,0 +1,21 @@
+UTC start: 2026-12-24T19:47:31Z
+COMMAND: python3 verifier/verify_artifact.py
+NO_ACTIVE_BUILD_OR_SDK_REPAIR=PASS
+Artifact root: /mnt/agents/output/app
+Build Tools: /mnt/agents/.tools/android-sdk/build-tools/35.0.0
+APK: /mnt/agents/output/PDF-Blitzkrieg-v0.3.0-调试版.apk | 22508533 bytes | SHA-256 38dc4354c16e4c82a4b77ac2ae2795c78e8db8ec340c71d21b3a818d7f9ded7c
+Userscript: /mnt/agents/output/Blitzkrieg-Extractor.user.js | 111373 bytes | SHA-256 5f97420adb895831e53b0a135cc4f8001be9a1330343f37a517988bc133ac21b
+
+== Accepted environment and clean-build result ==
+Traceback (most recent call last):
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 478, in <module>
+    main()
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 106, in main
+    require_single_line(preflight_log, marker, "Environment preflight")
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 57, in require_single_line
+    require(log.splitlines().count(marker) == 1, f"{label}: expected exactly one line: {marker}")
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 53, in require
+    raise AssertionError(message)
+AssertionError: Environment preflight: expected exactly one line: LOCAL_PROPERTIES_EXPECTED=/mnt/agents/.tools/android-sdk
+UTC end: 2026-12-24T19:47:32Z
+EXIT_CODE=1

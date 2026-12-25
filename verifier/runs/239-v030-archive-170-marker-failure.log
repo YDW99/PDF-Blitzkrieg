@@ -1,0 +1,5 @@
+UTC start: 2026-12-24T19:47:45Z
+COMMAND: archive first 170 run failed by expected-string typo
+ARCHIVE_EXITS=0,0
+UTC end: 2026-12-24T19:47:46Z
+EXIT_CODE=0

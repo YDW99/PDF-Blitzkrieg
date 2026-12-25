@@ -15,13 +15,25 @@ internal class PagePreparer(
     private val cancellation: CancellationToken,
     private val visualTextAssets: AssetManager?,
     private val geometry: PageGeometry = PageGeometry.DEFAULT,
+    private val memoryBudgetBytes: Long = 64L * 1024 * 1024,
 ) {
 
     fun prepare(index: Int, content: PageContent, resources: Map<String, ImageResource>): PreparedChunk {
         cancellation.throwIfCancelled()
+        content.blocks.forEach { block ->
+            val version = if (block is Block.Layout && (block.links.isNotEmpty() || block.destinations.isNotEmpty())) 3 else 2
+            validateBlock(block, resources, version)
+        }
         val builder = LayoutBuilder(content, resources)
         return try {
-            PreparedChunk(index, builder.build())
+            val builtPages = builder.build()
+            try {
+                cancellation.throwIfCancelled()
+            } catch (error: Throwable) {
+                builtPages.forEach { it.close() }
+                throw error
+            }
+            PreparedChunk(index, builtPages)
         } catch (error: Throwable) {
             builder.close()
             throw error
@@ -39,7 +51,7 @@ internal class PagePreparer(
         private var y = geometry.contentTop
         private var estimatedBytes = 0L
         private val fullHeight = geometry.contentHeight
-        private val decodedBitmaps = mutableMapOf<String, Bitmap>()
+        private val decodedBitmaps = LinkedHashMap<String, Bitmap>()
 
         fun build(): List<PreparedPage> {
             if (content.blocks.isEmpty()) {
@@ -75,10 +87,6 @@ internal class PagePreparer(
                 var end = line + 1
                 while (end < layout.lineCount && y + layout.getLineBottom(end) - layout.getLineTop(line) <= geometry.contentBottom) end++
                 val height = layout.getLineBottom(end - 1) - layout.getLineTop(line)
-                if (end == line + 1 && height > fullHeight) {
-                    // Defensive guard for pathological font metrics; ordinary text always takes this branch only once.
-                    end = line + 1
-                }
                 ops += TextSliceOp(layout, line, end, geometry.contentLeft, y)
                 y += height
                 line = end
@@ -90,30 +98,71 @@ internal class PagePreparer(
         private fun decodeBitmap(ref: String, requestedWidth: Int): Bitmap {
             val targetWidth = requestedWidth.coerceIn(16, 2048)
             val key = "$ref@$targetWidth"
-            decodedBitmaps[key]?.let { return it }
+            decodedBitmaps[key]?.let { if (!it.isRecycled) return it }
             val resource = resources[ref] ?: throw ContractException("Missing image resource: $ref")
-            val bytes = Base64.decode(resource.data, Base64.DEFAULT)
-            if (bytes.size > Limits.IMAGE_BYTES) throw ImageLimitException(ref)
+            // Precheck exact decoded byte length before allocating the decoded byte array.
+            precheckBase64ImageSize(resource.data, ref)
+            val bytes = try {
+                Base64.decode(resource.data, Base64.DEFAULT)
+            } catch (error: IllegalArgumentException) {
+                throw ContractException("Invalid base64 image data: $ref")
+            }
+            if (bytes.size.toLong() > Limits.IMAGE_BYTES) throw ImageLimitException(ref)
+            cancellation.throwIfCancelled()
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ContractException("Cannot decode image: $ref")
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= targetWidth && bounds.outHeight / (sample * 2) >= 1 && sample < 32) sample *= 2
+
+            // Remove sample < 32 ceiling: keep sampling until width target is met (Long math).
+            var sampleLong = 1L
+            while (sampleLong < (Int.MAX_VALUE / 2) &&
+                bounds.outWidth.toLong() / (sampleLong * 2L) >= targetWidth.toLong() &&
+                bounds.outHeight.toLong() / (sampleLong * 2L) >= 1L) {
+                sampleLong *= 2L
+            }
+            val sample = sampleLong.toInt()
+            val sampledWidth = (bounds.outWidth.toLong() + sample - 1L) / sample
+            val sampledHeight = (bounds.outHeight.toLong() + sample - 1L) / sample
+            val singleBitmapLimit = memoryBudgetBytes.coerceIn(16L * 1024 * 1024, 256L * 1024 * 1024)
+            if (sampledWidth <= 0L || sampledHeight <= 0L ||
+                sampledWidth * sampledHeight > singleBitmapLimit / 4L) {
+                throw ImageLimitException(ref, "Decoded image pixel budget exceeded: $ref")
+            }
+            // Raw pixel ceiling blocks multi-gigabyte uncompressed IDAT bombs even if subsampled.
+            val rawPixelLimitBytes = (memoryBudgetBytes * 4L).coerceIn(256L * 1024 * 1024, 1024L * 1024 * 1024)
+            if (bounds.outWidth.toLong() * bounds.outHeight.toLong() > rawPixelLimitBytes / 4L) {
+                throw ImageLimitException(ref, "Source image pixel count exceeds safety budget: $ref")
+            }
+
+            cancellation.throwIfCancelled()
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }) ?: throw ContractException("Cannot decode image: $ref")
-            try { cancellation.throwIfCancelled() } catch (error: Throwable) {
+            try {
+                cancellation.throwIfCancelled()
+                val decodedBytes = bitmap.allocationByteCount.toLong()
+                if (decodedBytes > singleBitmapLimit) {
+                    throw ImageLimitException(ref, "Decoded bitmap exceeds memory budget: $ref")
+                }
+                // Keep cache footprint bounded; evicted cache entries stay alive only where ops reference them.
+                var cacheBytes = decodedBitmaps.values.sumOf { if (it.isRecycled) 0L else it.allocationByteCount.toLong() }
+                val iterator = decodedBitmaps.entries.iterator()
+                while (cacheBytes + decodedBytes > memoryBudgetBytes.coerceAtLeast(16L * 1024 * 1024) && iterator.hasNext()) {
+                    val entry = iterator.next()
+                    cacheBytes -= entry.value.allocationByteCount.toLong()
+                    iterator.remove()
+                }
+                decodedBitmaps[key] = bitmap
+                estimatedBytes += decodedBytes
+            } catch (error: Throwable) {
                 bitmap.recycle()
                 throw error
             }
-            decodedBitmaps[key] = bitmap
-            estimatedBytes += bitmap.allocationByteCount.toLong()
             return bitmap
         }
 
         private fun addImage(block: Block.Image) {
-            // Direct Kotlin callers bypass the JSON parser; enforce the same geometry contract.
             validateVisualText(block)
             val targetWidth = minOf(block.widthHint, (geometry.contentWidth * 2).toInt(), 2048)
             val bitmap = decodeBitmap(block.ref, targetWidth)
@@ -141,7 +190,10 @@ internal class PagePreparer(
 
         private fun addLayout(layout: Block.Layout) {
             validateLayout(layout)
-            if (ops.isNotEmpty() || y != geometry.contentTop) newPage()
+            if (ops.isNotEmpty() || y != geometry.contentTop ||
+                pageLinks.isNotEmpty() || pageDestinations.isNotEmpty()) {
+                newPage()
+            }
             layout.elements.forEach { element ->
                 cancellation.throwIfCancelled()
                 when (element) {
@@ -160,16 +212,13 @@ internal class PagePreparer(
             val metadata = prepareStructuredLinkMetadata(layout, geometry)
             pageLinks = metadata.first
             pageDestinations = metadata.second
-            finishPage()
-            ops = mutableListOf()
-            pageLinks = emptyList()
-            pageDestinations = emptyList()
-            y = geometry.contentTop
-            estimatedBytes = 0
+            // One source slice maps to one output page; never collapse destination-only slices.
+            finishPage(force = true)
         }
 
         private fun addTable(table: Block.Table) {
-            val columns = table.rows.first().size
+            val columns = table.rows.firstOrNull()?.size ?: 0
+            if (columns !in 1..24) throw ContractException("Invalid table column count")
             val cellWidth = geometry.contentWidth / columns
             var headerOp: TableRowOp? = null
             var headerHeight = 0f
@@ -178,7 +227,10 @@ internal class PagePreparer(
                 val isHeader = table.headerRow && rowIndex == 0
                 val layouts = row.map { textLayout(listOf(TextRun(it, isHeader, 12f, "#0f172a")), (cellWidth - 14).toInt().coerceAtLeast(12)) }
                 val naturalHeight = layouts.maxOf { it.height }.toFloat() + 16
-                val rowHeight = naturalHeight.coerceAtMost(fullHeight.toFloat())
+                val maxRowHeight = if (headerOp != null && !isHeader) {
+                    (fullHeight - headerHeight).coerceAtLeast(1f)
+                } else fullHeight
+                val rowHeight = naturalHeight.coerceAtMost(maxRowHeight)
                 if (y + rowHeight > geometry.contentBottom && y > geometry.contentTop) {
                     newPage()
                     if (headerOp != null && !isHeader) {
@@ -186,13 +238,14 @@ internal class PagePreparer(
                         y += headerHeight
                     }
                 }
-                val op = TableRowOp(layouts, geometry.contentLeft, y, geometry.contentWidth, rowHeight, isHeader)
+                val fittedHeight = rowHeight.coerceAtMost((geometry.contentBottom - y).coerceAtLeast(1f))
+                val op = TableRowOp(layouts, geometry.contentLeft, y, geometry.contentWidth, fittedHeight, isHeader, geometry.contentBottom)
                 if (isHeader) {
-                    headerOp = TableRowOp(layouts, geometry.contentLeft, geometry.contentTop, geometry.contentWidth, rowHeight, true)
-                    headerHeight = rowHeight
+                    headerOp = TableRowOp(layouts, geometry.contentLeft, geometry.contentTop, geometry.contentWidth, fittedHeight, true, geometry.contentBottom)
+                    headerHeight = fittedHeight
                 }
                 ops += op
-                y += rowHeight
+                y += fittedHeight
             }
             y += 12
         }
@@ -218,8 +271,33 @@ internal class PagePreparer(
                 .build()
         }
 
+        private fun pageEstimatedBytes(pageOps: List<DrawOp>): Long {
+            val bitmaps = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Bitmap, Boolean>())
+            pageOps.forEach { op ->
+                when (op) {
+                    is ImageOp -> bitmaps += op.bitmap
+                    is StructuredImageOp -> bitmaps += op.bitmap
+                    else -> Unit
+                }
+            }
+            return bitmaps.sumOf { it.allocationByteCount.toLong() } + 256_000L
+        }
+
         private fun newPage() {
             finishPage()
+            resetPageState()
+        }
+
+        private fun finishPage(force: Boolean = false) {
+            if (!force && ops.isEmpty() && pageLinks.isEmpty() && pageDestinations.isEmpty() && pages.isNotEmpty()) {
+                resetPageState()
+                return
+            }
+            pages += PreparedPage(ops, pageEstimatedBytes(ops), pageLinks, pageDestinations)
+            resetPageState()
+        }
+
+        private fun resetPageState() {
             ops = mutableListOf()
             pageLinks = emptyList()
             pageDestinations = emptyList()
@@ -227,15 +305,11 @@ internal class PagePreparer(
             estimatedBytes = 0
         }
 
-        private fun finishPage() {
-            if (ops.isEmpty() && pageLinks.isEmpty() && pages.isNotEmpty()) return
-            pages += PreparedPage(ops, estimatedBytes + 256_000, pageLinks, pageDestinations)
-            ops = mutableListOf()
-        }
-
         fun close() {
             PreparedPage(ops, estimatedBytes, pageLinks, pageDestinations).close()
             pages.forEach { it.close() }
+            decodedBitmaps.values.forEach { if (!it.isRecycled) it.recycle() }
+            decodedBitmaps.clear()
         }
     }
 }

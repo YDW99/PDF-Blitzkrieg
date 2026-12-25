@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import extractor from "../dist/extractor.cjs";
-import readiness from "../dist/readiness.cjs";
+import extractor from "./.build/extractor.cjs";
+import readiness from "./.build/readiness.cjs";
 
 const { extractDocument } = extractor;
 const { preparePage, promoteLazyImages } = readiness;

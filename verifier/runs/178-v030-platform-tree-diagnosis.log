@@ -1,0 +1,41 @@
+UTC start: 2026-12-14T00:06:56Z
+COMMAND: python3 verifier/v2/compare_trees.py /mnt/agents/.tools/android-sdk/.temp/PackageOperation01/unzip/android-35 /mnt/agents/.tools/android-sdk/platforms/android-35
+SOURCE_ENTRIES=4316
+SOURCE_TOP_LEVEL={'data': 4312, 'uiautomator.jar': 1, 'source.properties': 1, 'framework.aidl': 1, 'sdk.properties': 1}
+TARGET_ENTRIES=6109
+TARGET_TOP_LEVEL={'data': 6098, 'core-for-system-modules.jar': 1, 'framework.aidl': 1, 'android-stubs-src.jar': 1, 'android.jar': 1, '.installer': 2, 'build.prop': 1, 'uiautomator.jar': 1, 'sdk.properties': 1, 'package.xml': 1, 'source.properties': 1}
+ONLY_SOURCE=0
+ONLY_TARGET=1793
+ONLY_TARGET_TOP_LEVEL={'.installer': 2, 'android-stubs-src.jar': 1, 'android.jar': 1, 'build.prop': 1, 'core-for-system-modules.jar': 1, 'data': 1786, 'package.xml': 1}
+ONLY_TARGET_SAMPLE: .installer
+ONLY_TARGET_SAMPLE: .installer/.installData
+ONLY_TARGET_SAMPLE: android-stubs-src.jar
+ONLY_TARGET_SAMPLE: android.jar
+ONLY_TARGET_SAMPLE: build.prop
+ONLY_TARGET_SAMPLE: core-for-system-modules.jar
+ONLY_TARGET_SAMPLE: data/NOTICE.txt
+ONLY_TARGET_SAMPLE: data/activity_actions.txt
+ONLY_TARGET_SAMPLE: data/annotations.zip
+ONLY_TARGET_SAMPLE: data/api-versions.xml
+ONLY_TARGET_SAMPLE: data/broadcast_actions.txt
+ONLY_TARGET_SAMPLE: data/categories.txt
+ONLY_TARGET_SAMPLE: data/features.txt
+ONLY_TARGET_SAMPLE: data/res/anim
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/activity_close_enter.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/activity_close_exit.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/activity_open_enter.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/activity_open_exit.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/cross_profile_apps_thumbnail_enter.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_close_enter.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_close_exit.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_fragment_clear_top_close_enter.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_fragment_clear_top_close_exit.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_fragment_clear_top_open_enter.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_fragment_clear_top_open_exit.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_fragment_close_enter.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_fragment_close_exit.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_fragment_open_enter.xml
+ONLY_TARGET_SAMPLE: data/res/anim-ldrtl/task_fragment_open_exit.xml
+2026-12-14T00:07:07Z
+EXIT_CODE=1

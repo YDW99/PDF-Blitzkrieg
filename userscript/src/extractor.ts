@@ -1,4 +1,5 @@
 import { rawRequest } from "./bridge";
+import { bestSrcset } from "./image-utils";
 
 export interface PendingImage { ref: string; url: string; widthHint: number }
 export interface PrintMeta {
@@ -22,15 +23,31 @@ export interface ExtractionResult {
 
 const ignored = "script,style,noscript,nav,form,aside,svg,canvas,iframe,footer,[role='navigation'],[role='contentinfo']";
 const negativeMarker = /comment|sidebar|footer|nav|menu|related|recommend|cookie|consent|paywall|subscribe/i;
-const blockSelector = "h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,table,img,div,section";
+const BLOCK_BOUNDARY = /^(H[1-6]|P|LI|BLOCKQUOTE|PRE|TABLE|IMG|DIV|SECTION|ARTICLE|MAIN|UL|OL)$/;
 const nestedTextBlocks = "p,li,blockquote,pre,h1,h2,h3,h4,h5,h6";
 
+// Native Contract.kt Limits for v1 article blocks.
+const MAX_ARTICLE_PAGES = 500;
+const MAX_ARTICLE_BLOCKS_PER_PAGE = 2_000;
+const MAX_ARTICLE_TOTAL_BLOCKS = 20_000;
+const MAX_ARTICLE_PARAGRAPH_CHARS = 1_000_000;
+const MAX_ARTICLE_TABLE_ROWS = 2_000;
+const MAX_ARTICLE_TABLE_COLS = 24;
+const MAX_ARTICLE_CELL_CHARS = 100_000;
+
+let hiddenCache = new WeakMap<Element, boolean>();
 function hidden(element: Element): boolean {
-  if (element.closest("[hidden],[aria-hidden='true'],[inert]")) return true;
-  try {
-    const style = element.ownerDocument.defaultView?.getComputedStyle(element);
-    return style?.display === "none" || style?.visibility === "hidden" || style?.visibility === "collapse";
-  } catch { return false; }
+  const cached = hiddenCache.get(element);
+  if (cached !== undefined) return cached;
+  let result = Boolean(element.closest("[hidden],[aria-hidden='true'],[inert]"));
+  if (!result) {
+    try {
+      const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+      result = style?.display === "none" || style?.visibility === "hidden" || style?.visibility === "collapse";
+    } catch { result = false; }
+  }
+  hiddenCache.set(element, result);
+  return result;
 }
 
 function excluded(element: Element, root: Element): boolean {
@@ -44,65 +61,141 @@ function excluded(element: Element, root: Element): boolean {
 }
 
 export function selectArticle(document: Document): Element {
-  const candidates = Array.from(document.querySelectorAll("article,main,section,div,body"));
-  let best: Element = document.body;
+  hiddenCache = new WeakMap<Element, boolean>();
+  const body = document.body || document.documentElement;
+  interface Stats { textLen: number; paraLen: number; headings: number; landmarks: number }
+  const stats = new WeakMap<Element, Stats>();
+  const skipped = new WeakSet<Element>();
+  const postorder: Element[] = [];
+  // One iterative postorder pass precomputes subtree text/paragraph/heading metrics so
+  // candidate scoring is O(1) per candidate instead of rescanning nested subtrees.
+  const stack: Array<{ el: Element; parentSkip: boolean }> = [{ el: body, parentSkip: false }];
+  while (stack.length) {
+    const { el, parentSkip } = stack.pop()!;
+    if (parentSkip) continue;
+    const style = document.defaultView?.getComputedStyle(el);
+    const skipHere = el.hasAttribute("hidden") || el.hasAttribute("inert") || el.getAttribute("aria-hidden") === "true" ||
+      el.matches(ignored) || style?.display === "none" || style?.visibility === "hidden" || style?.visibility === "collapse";
+    if (skipHere) { skipped.add(el); hiddenCache.set(el, true); continue; }
+    hiddenCache.set(el, false);
+    postorder.push(el);
+    stats.set(el, { textLen: 0, paraLen: 0, headings: 0, landmarks: 0 });
+    for (const child of Array.from(el.children)) stack.push({ el: child, parentSkip: false });
+  }
+  for (let i = postorder.length - 1; i >= 0; i--) {
+    const el = postorder[i];
+    const own = stats.get(el)!;
+    let textLen = 0;
+    let paraLen = 0;
+    let headings = /^H[1-3]$/.test(el.tagName) ? 1 : 0;
+    let landmarks = /^(ARTICLE|MAIN)$/.test(el.tagName) ? 1 : 0;
+    for (const child of Array.from(el.children)) {
+      if (skipped.has(child)) continue;
+      const cs = stats.get(child);
+      if (!cs) continue;
+      textLen += cs.textLen;
+      paraLen += cs.paraLen;
+      headings += cs.headings;
+      landmarks += cs.landmarks;
+    }
+    if (el.tagName === "P") paraLen += textLen;
+    let ownDirectText = 0;
+    for (const child of Array.from(el.childNodes)) {
+      if (child.nodeType === 3) ownDirectText += (child.textContent || "").trim().length;
+    }
+    own.textLen = Math.min(50_000, textLen + ownDirectText);
+    own.paraLen = paraLen;
+    own.headings = headings;
+    own.landmarks = landmarks;
+  }
+
+  const prioritized = Array.from(document.querySelectorAll("article,main,[role='main']")).slice(0, 160);
+  const regular = Array.from(document.querySelectorAll("section,div,body")).slice(0, 139);
+  const pool = prioritized.concat(regular).filter((el, idx, arr) => arr.indexOf(el) === idx);
+  if (!pool.includes(body)) pool.push(body);
+  let best: Element = body;
   let bestScore = -Infinity;
-  for (const element of candidates) {
-    if (excluded(element, document.body)) continue;
-    const text = (element.textContent || "").trim();
-    if (text.length < 80 && element.tagName !== "BODY") continue;
-    const paragraphs = Array.from(element.querySelectorAll("p")).filter((p) => !p.closest(ignored) && !hidden(p));
-    const paragraphLength = paragraphs.reduce((sum, p) => sum + (p.textContent || "").trim().length, 0);
+  for (const element of pool) {
+    if (element !== body && excluded(element, body)) continue;
+    const s = stats.get(element);
+    if (!s) continue;
+    const textLength = s.textLen;
+    if (textLength < 80 && element.tagName !== "BODY") continue;
     const marker = `${element.id} ${String(element.className)}`;
-    let score = paragraphLength + Math.min(text.length, 20_000) * 0.15;
+    let score = s.paraLen + Math.min(textLength, 20_000) * 0.15;
     score += element.tagName === "ARTICLE" ? 500 : element.tagName === "MAIN" ? 250 : 0;
-    score += Math.min(element.querySelectorAll("h1,h2,h3").length, 12) * 12;
-    if (negativeMarker.test(marker)) score -= 1_000;
+    score += Math.min(s.headings, 12) * 12;
     if (/article|content|entry|post|story|main/i.test(marker)) score += 180;
-    // Prefer the specific article over an ancestor containing unrelated navigation and lists.
-    if (element.querySelectorAll("article,main").length > 0) score -= 120;
+    if (s.landmarks - (element.tagName === "ARTICLE" || element.tagName === "MAIN" ? 1 : 0) > 0) score -= 120;
     if (score > bestScore) { best = element; bestScore = score; }
   }
   return best;
 }
 
-function runsFor(element: Element, directOnly = false): Record<string, unknown>[] {
+function mergeRuns(runs: Record<string, unknown>[], collapseWhitespace: boolean): Record<string, unknown>[] {
+  const merged: Record<string, unknown>[] = [];
+  for (const run of runs) {
+    const raw = String(run.text || "");
+    const text = collapseWhitespace ? raw.replace(/\s+/g, " ") : raw;
+    if (!text) continue;
+    const last = merged[merged.length - 1];
+    if (last && last.bold === run.bold && last.size === run.size && last.color === run.color) {
+      last.text = String(last.text) + text;
+    } else {
+      merged.push({ ...run, text });
+    }
+  }
+  if (collapseWhitespace && merged.length) {
+    merged[0].text = String(merged[0].text).replace(/^\s+/, "");
+    if (!merged[0].text) merged.shift();
+  }
+  if (collapseWhitespace && merged.length) {
+    const last = merged[merged.length - 1];
+    last.text = String(last.text).replace(/\s+$/, "");
+    if (!last.text) merged.pop();
+  }
+  return merged.filter(run => String(run.text).length > 0);
+}
+
+function runsFor(element: Element): Record<string, unknown>[] {
   const document = element.ownerDocument;
   const walker = document.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */);
   const runs: Record<string, unknown>[] = [];
+  const isPre = element.tagName === "PRE";
   let current = walker.nextNode();
   while (current) {
     const text = current.textContent || "";
     const parent = current.parentElement;
     const nearestTextBlock = parent?.closest(nestedTextBlocks);
-    const nestedGeneric = parent?.closest("div,section");
-    const ownedByDirectContainer = nearestTextBlock === element || (nearestTextBlock === null && nestedGeneric === element);
-    if (text && parent && !parent.closest(ignored) && !hidden(parent) && (!directOnly || ownedByDirectContainer)) {
+    if (text && parent && nearestTextBlock === element && !parent.closest(ignored) && !hidden(parent)) {
       runs.push({ text, bold: Boolean(parent.closest("strong,b")), size: 16, color: "#111111" });
     }
     current = walker.nextNode();
   }
-  return runs;
+  return mergeRuns(runs, !isPre);
 }
 
-function paragraph(element: Element, directOnly = false): Record<string, unknown> | null {
-  const runs = runsFor(element, directOnly);
-  return runs.reduce((sum, run) => sum + String(run.text).trim().length, 0) > 0
-    ? { type: "paragraph", runs }
-    : null;
-}
-
-function bestSrcset(value: string | null): string {
-  if (!value) return "";
-  let best = "";
-  let bestDensity = -1;
-  for (const item of value.split(",")) {
-    const parts = item.trim().split(/\s+/);
-    if (!parts[0]) continue;
-    const density = Number.parseFloat(parts[1] || "1x") || 1;
-    if (density > bestDensity) { best = parts[0]; bestDensity = density; }
+function paragraphBlocksFromRuns(runs: Record<string, unknown>[]): Record<string, unknown>[] {
+  if (!runs.some(run => String(run.text).trim())) return [];
+  const blocks: Record<string, unknown>[] = [];
+  let current: Record<string, unknown>[] = [];
+  let chars = 0;
+  const flush = () => {
+    if (current.length) { blocks.push({ type: "paragraph", runs: current }); current = []; chars = 0; }
+  };
+  for (const run of runs) {
+    let remaining = String(run.text);
+    while (remaining.length) {
+      const room = MAX_ARTICLE_PARAGRAPH_CHARS - chars;
+      const piece = remaining.length > room ? remaining.slice(0, room).replace(/[\uD800-\uDBFF]$/, "") : remaining;
+      if (piece.length) current.push({ ...run, text: piece });
+      chars += piece.length;
+      remaining = remaining.slice(piece.length);
+      if (chars >= MAX_ARTICLE_PARAGRAPH_CHARS) flush();
+    }
   }
-  return best;
+  flush();
+  return blocks;
 }
 
 function placeholder(source: string): boolean {
@@ -145,7 +238,7 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function mimeOf(bytes: Uint8Array, declared: string): string {
+function mimeOf(bytes: Uint8Array, _declared: string): string {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
@@ -153,22 +246,28 @@ function mimeOf(bytes: Uint8Array, declared: string): string {
     const brand = String.fromCharCode(...bytes.subarray(8, 12));
     if (brand === "avif" || brand === "avis") return "image/avif";
   }
-  return declared.split(";", 1)[0].toLowerCase();
+  // Never fall back to a declared MIME: a 200 text/html rate-limit page must not be sent to BitmapFactory.
+  return "";
 }
 
-export interface ImageResourceOptions { allowBrowserFormats?: boolean }
+export interface ImageResourceOptions { allowBrowserFormats?: boolean; signal?: AbortSignal }
 
 function validateImage(bytes: Uint8Array, declared: string, allowBrowserFormats = false): { mime: string; data: string } {
   if (bytes.length === 0) throw new Error("EMPTY_IMAGE");
   if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
-  const mime = mimeOf(bytes, declared);
+  const mime = mimeOf(bytes, declared.trim().toLowerCase());
   const supported = ["image/png", "image/jpeg", "image/webp"];
   if (allowBrowserFormats) supported.push("image/avif");
-  if (!supported.includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
+  if (!mime || !supported.includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
   return { mime, data: base64(bytes) };
 }
 
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error("CANCELLED");
+}
+
 export async function imageResource(image: PendingImage, options: ImageResourceOptions = {}): Promise<{ mime: string; data: string }> {
+  throwIfAborted(options.signal);
   if (image.url.startsWith("data:")) {
     const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(image.url);
     if (!match) throw new Error("INVALID_IMAGE");
@@ -184,13 +283,17 @@ export async function imageResource(image: PendingImage, options: ImageResourceO
   // One bounded retry covers transient mobile-network and CDN failures without allowing a
   // permanent failure to stall the whole capture. Contract-invalid images are never retried.
   for (let attempt = 0; attempt < 2; attempt++) {
+    throwIfAborted(options.signal);
     try {
       const response = await rawRequest({
         method: "GET", url: image.url, responseType: "arraybuffer", timeout: 10_000 + attempt * 2_000,
+        anonymous: true,
+        ...(options.signal ? { signal: options.signal } : {}),
         headers: { Accept: options.allowBrowserFormats
           ? "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8"
           : "image/webp,image/png,image/jpeg,*/*;q=0.8" },
       });
+      throwIfAborted(options.signal);
       if (response.status < 200 || response.status >= 300) throw new Error(`IMAGE_HTTP_${response.status}`);
       const body = response.response;
       let bytes: Uint8Array;
@@ -207,6 +310,7 @@ export async function imageResource(image: PendingImage, options: ImageResourceO
       const declared = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() || "";
       return validateImage(bytes, declared, options.allowBrowserFormats === true);
     } catch (error) {
+      throwIfAborted(options.signal);
       lastError = error;
       const code = error instanceof Error ? error.message : "NETWORK";
       const retryable = code === "NETWORK" || code === "TIMEOUT" || code === "IMAGE_HTTP_429" || /^IMAGE_HTTP_5\d\d$/.test(code);
@@ -220,50 +324,142 @@ export async function imageResource(image: PendingImage, options: ImageResourceO
 interface RawResponseWithHeaders { responseHeaders?: string }
 
 export function extractDocument(document: Document, sourceUrl = document.location?.href || ""): ExtractionResult {
+  hiddenCache = new WeakMap<Element, boolean>();
   const root = selectArticle(document);
   const blocks: Record<string, unknown>[] = [];
   const images: PendingImage[] = [];
   const warnings: string[] = [];
   const refsByUrl = new Map<string, string>();
-  const nodes = [root, ...Array.from(root.querySelectorAll(blockSelector))];
-  for (const element of nodes) {
-    if (excluded(element, root)) continue;
-    if (element !== root && element.closest("table") && element.tagName !== "TABLE") continue;
-    const ancestor = element.parentElement?.closest(nestedTextBlocks);
-    if (ancestor && root.contains(ancestor) && ["P", "LI", "BLOCKQUOTE", "PRE"].includes(element.tagName)) continue;
+  let emitted = 0;
+  let droppedByBudget = 0;
+  let budgetFull = false;
+  const pushBlock = (block: Record<string, unknown>) => {
+    emitted++;
+    if (blocks.length >= MAX_ARTICLE_TOTAL_BLOCKS) { droppedByBudget++; budgetFull = true; return; }
+    blocks.push(block);
+  };
+
+  const emitParagraphRuns = (runs: Record<string, unknown>[]) => {
+    for (const block of paragraphBlocksFromRuns(runs)) pushBlock(block);
+  };
+
+  const emitTable = (element: Element) => {
+    const rawRows = Array.from(element.querySelectorAll("tr")).filter((row) => row.closest("table") === element).map((row) =>
+      Array.from(row.querySelectorAll("th,td")).filter((cell) => cell.closest("tr") === row).map((cell) => (cell.textContent || "").trim()),
+    ).filter((row) => row.length > 0);
+    const width = Math.min(rawRows[0]?.length || 0, MAX_ARTICLE_TABLE_COLS);
+    if (width < 1) return;
+    const rows = rawRows.map(row => row.slice(0, width).concat(Array(Math.max(0, width - row.length)).fill(""))
+      .map(cell => cell.slice(0, MAX_ARTICLE_CELL_CHARS)));
+    const headerRow = element.querySelector("th") !== null && rows.length > 0;
+    const header = rows[0];
+    const bodyRows = headerRow ? rows.slice(1) : rows;
+    const maxChunkRows = headerRow ? MAX_ARTICLE_TABLE_ROWS - 1 : MAX_ARTICLE_TABLE_ROWS;
+    const makeChunks = bodyRows.length ? bodyRows : [null];
+    for (let start = 0; start < makeChunks.length; start += maxChunkRows) {
+      const sliceRows = bodyRows.length
+        ? bodyRows.slice(start, start + maxChunkRows)
+        : [header];
+      pushBlock({ type: "table", rows: headerRow ? [header, ...sliceRows] : sliceRows, headerRow });
+    }
+  };
+
+  const emitImage = (element: Element) => {
+    const image = element as HTMLImageElement;
+    const source = imageSource(image);
+    if (!source) { warnings.push("已跳过无有效地址的占位图片"); return; }
+    let url = source;
+    try { url = new URL(source, sourceUrl || document.baseURI).href; } catch { warnings.push("已跳过地址无效的图片"); return; }
+    const widthHint = Math.min(Math.max(image.naturalWidth || image.width || 800, 16), 8192);
+    let ref = refsByUrl.get(url);
+    if (!ref) {
+      ref = `img://${images.length}`;
+      refsByUrl.set(url, ref);
+      images.push({ ref, url, widthHint });
+    }
+    pushBlock({ type: "image", ref, widthHint });
+  };
+
+  const appendInline = (node: Node, runs: Record<string, unknown>[], stopAtBlocks: boolean): boolean => {
+    // Returns true when a block boundary interrupted the inline run.
+    if (node.nodeType === 3) {
+      const text = node.textContent || "";
+      const parent = (node as Text).parentElement;
+      if (text && parent) runs.push({ text, bold: Boolean(parent.closest("strong,b")), size: 16, color: "#111111" });
+      return false;
+    }
+    if (node.nodeType !== 1) return false;
+    const el = node as Element;
+    if (stopAtBlocks && BLOCK_BOUNDARY.test(el.tagName)) return true;
+    if (excluded(el, root)) return false;
+    for (const child of Array.from(el.childNodes)) {
+      if (appendInline(child, runs, true)) return true;
+    }
+    return false;
+  };
+
+  const visitChildren = (container: Element) => {
+    let inlineRuns: Record<string, unknown>[] = [];
+    const flushInline = () => {
+      if (!inlineRuns.length) return;
+      const merged = mergeRuns(inlineRuns, container.tagName !== "PRE");
+      inlineRuns = [];
+      emitParagraphRuns(merged);
+    };
+    for (const child of Array.from(container.childNodes)) {
+      if (budgetFull) { flushInline(); return; }
+      if (child.nodeType === 3) {
+        const textNode = child as Text;
+        if (textNode.textContent && textNode.parentElement) {
+          inlineRuns.push({ text: textNode.textContent, bold: false, size: 16, color: "#111111" });
+        }
+        continue;
+      }
+      if (child.nodeType !== 1) continue;
+      const el = child as Element;
+      if (BLOCK_BOUNDARY.test(el.tagName)) {
+        flushInline();
+        visitElement(el);
+      } else {
+        // Inline formatting element: collect its direct text unless it hides a block boundary.
+        if (!excluded(el, root)) {
+          for (const sub of Array.from(el.childNodes)) {
+            if (sub.nodeType === 1 && BLOCK_BOUNDARY.test((sub as Element).tagName)) {
+              flushInline();
+              visitElement(sub as Element);
+            } else appendInline(sub, inlineRuns, false);
+          }
+        }
+      }
+    }
+    flushInline();
+  };
+
+  const visitElement = (element: Element): void => {
+    if (budgetFull || (element !== root && excluded(element, root))) return;
+    if (element.tagName === "TABLE") { emitTable(element); return; }
+    if (element.tagName === "IMG") { emitImage(element); return; }
     if (/^H[1-6]$/.test(element.tagName)) {
       const text = (element.textContent || "").trim();
-      if (text) blocks.push({ type: "heading", level: Number(element.tagName[1]), text });
-    } else if (["P", "LI", "BLOCKQUOTE", "PRE"].includes(element.tagName)) {
-      const block = paragraph(element);
-      if (block) blocks.push(block);
-    } else if (element.tagName === "DIV" || element.tagName === "SECTION") {
-      const block = paragraph(element, true);
-      if (block) blocks.push(block);
-    } else if (element.tagName === "TABLE") {
-      const rows = Array.from(element.querySelectorAll("tr")).filter((row) => row.closest("table") === element).map((row) =>
-        Array.from(row.querySelectorAll("th,td")).filter((cell) => cell.closest("tr") === row).map((cell) => (cell.textContent || "").trim()),
-      ).filter((row) => row.length > 0);
-      const width = rows[0]?.length || 0;
-      const rectangular = rows.filter((row) => row.length === width);
-      if (width > 0 && width <= 24 && rectangular.length > 0) {
-        blocks.push({ type: "table", rows: rectangular, headerRow: element.querySelector("th") !== null });
-      }
-    } else if (element.tagName === "IMG") {
-      const image = element as HTMLImageElement;
-      const source = imageSource(image);
-      if (!source) { warnings.push("已跳过无有效地址的占位图片"); continue; }
-      let url = source;
-      try { url = new URL(source, sourceUrl || document.baseURI).href; } catch { warnings.push("已跳过地址无效的图片"); continue; }
-      const widthHint = Math.min(Math.max(image.naturalWidth || image.width || 800, 16), 8192);
-      let ref = refsByUrl.get(url);
-      if (!ref) {
-        ref = `img://${images.length}`;
-        refsByUrl.set(url, ref);
-        images.push({ ref, url, widthHint });
-      }
-      blocks.push({ type: "image", ref, widthHint });
+      if (text) pushBlock({ type: "heading", level: Number(element.tagName[1]), text });
+      return;
     }
+    if (["P", "LI", "BLOCKQUOTE", "PRE"].includes(element.tagName)) {
+      emitParagraphRuns(runsFor(element));
+      return;
+    }
+    visitChildren(element);
+  };
+
+  visitElement(root);
+  const pages: Array<{ blocks: Record<string, unknown>[] }> = [];
+  for (let start = 0; start < blocks.length; start += MAX_ARTICLE_BLOCKS_PER_PAGE) {
+    if (pages.length >= MAX_ARTICLE_PAGES) break;
+    pages.push({ blocks: blocks.slice(start, start + MAX_ARTICLE_BLOCKS_PER_PAGE) });
+  }
+  const retained = pages.reduce((sum, page) => sum + page.blocks.length, 0);
+  if (retained < emitted || droppedByBudget > 0) {
+    warnings.push(`正文超长已截断：原生页数/块数上限内保留前 ${retained} 个内容块（原提取 ${emitted} 块）`);
   }
   const title = root.querySelector("h1")?.textContent?.trim() || document.title.trim() || "Untitled";
   return {
@@ -271,7 +467,7 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
       contract: "pdf-blitzkrieg/page-content",
       version: 1,
       meta: { title: title.slice(0, 300), sourceUrl, createdAt: new Date().toISOString(), layout: "article" },
-      pages: [{ blocks }],
+      pages: pages.length ? pages : [{ blocks: [] }],
       resources: {},
     },
     images,

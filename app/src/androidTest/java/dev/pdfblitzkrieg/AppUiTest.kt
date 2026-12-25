@@ -1,18 +1,26 @@
 package dev.pdfblitzkrieg
 
 import android.content.Intent
+import android.net.Uri
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -21,45 +29,66 @@ import java.net.URL
 
 @RunWith(AndroidJUnit4::class)
 class AppUiTest {
-    @Test fun ordinaryColdStartServesRealBridgeHealth() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
-        instrumentation.uiAutomation.executeShellCommand("pm grant dev.pdfblitzkrieg android.permission.POST_NOTIFICATIONS").close()
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val context get() = instrumentation.targetContext
+    private var originalToken: String = ""
+    private var maxRowIdBefore = 0L
+
+    @Before fun setUp() {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        originalToken = TokenStore(context).token()
+        maxRowIdBefore = maxOwnedDownloadId()
+        BridgeForegroundService.start(context, manual = true)
+        eventually { assertTrue(BridgeForegroundService.running) }
+    }
+
+    @After fun tearDown() {
         context.stopService(Intent(context, BridgeForegroundService::class.java))
         eventually { assertFalse(BridgeForegroundService.running) }
-        try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                eventually {
-                    assertTrue(BridgeForegroundService.running)
-                    scenario.onActivity { activity ->
-                        val toggle = findButton(activity, "停止本地桥")
-                        assertNotNull(toggle)
-                        assertTrue(toggle!!.isShown)
-                    }
-                }
-                val port = BridgeForegroundService.port!!
-                val connection = (URL("http://127.0.0.1:$port/v1/health").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5_000
-                    readTimeout = 5_000
-                }
-                try {
-                    assertEquals(200, connection.responseCode)
-                    val body = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    assertTrue(body.getBoolean("ok"))
-                    assertEquals(1, body.getJSONArray("contractVersions").getInt(0))
-                    assertEquals(2, body.getJSONArray("contractVersions").getInt(1))
-                    assertEquals(3, body.getJSONArray("contractVersions").getInt(2))
-                    assertEquals("0.3.0", body.getString("appVersion"))
-                } finally { connection.disconnect() }
-            }
-        } finally {
-            context.stopService(Intent(context, BridgeForegroundService::class.java))
+        try { TokenStore(context).adopt(originalToken) } catch (_: Throwable) { }
+        // Remove only Downloads rows created by this test run; keep pre-existing user files untouched.
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val selection = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns._ID} > ?"
+            val cursor = context.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
+                selection, arrayOf(context.packageName, maxRowIdBefore.toString()), null,
+            )
+            val uris = mutableListOf<Uri>()
+            cursor?.use { c -> while (c.moveToNext()) uris.add(MediaStore.Downloads.getContentUri("external").let { base -> android.content.ContentUris.withAppendedId(base, c.getLong(0)) }) }
+            uris.forEach { try { context.contentResolver.delete(it, null, null) } catch (_: Throwable) { } }
         }
     }
 
-    @Test fun coldStartAndSampleGenerationAreUsable() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.uiAutomation.executeShellCommand("pm grant dev.pdfblitzkrieg android.permission.POST_NOTIFICATIONS").close()
+    @Test fun ordinaryColdStartServesRealBridgeHealth() {
+        context.stopService(Intent(context, BridgeForegroundService::class.java))
+        eventually { assertFalse(BridgeForegroundService.running) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            eventually {
+                assertTrue(BridgeForegroundService.running)
+                scenario.onActivity { activity ->
+                    val toggle = findButton(activity, "停止本地桥")
+                    assertNotNull(toggle)
+                    assertTrue(toggle!!.isShown)
+                }
+            }
+            val port = BridgeForegroundService.port!!
+            val connection = (URL("http://127.0.0.1:$port/v1/health").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+            }
+            try {
+                assertEquals(200, connection.responseCode)
+                val body = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                assertTrue(body.getBoolean("ok"))
+                assertEquals(1, body.getJSONArray("contractVersions").getInt(0))
+                assertEquals(2, body.getJSONArray("contractVersions").getInt(1))
+                assertEquals(3, body.getJSONArray("contractVersions").getInt(2))
+                assertEquals(BuildConfig.VERSION_NAME, body.getString("appVersion"))
+            } finally { connection.disconnect() }
+        }
+    }
+
+    @Test fun coldStartAndSampleGenerationAreUsableAndCleanable() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val generate = findButton(activity, "生成测试 PDF")
@@ -81,8 +110,6 @@ class AppUiTest {
     }
 
     @Test fun cleanupButtonDeletesPrivateTemporaryFilesAndReportsResult() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
         val temporary = File(context.cacheDir, "ui-cleanup-test.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -104,6 +131,60 @@ class AppUiTest {
                 assertFalse(temporary.exists())
             }
         } finally { temporary.delete() }
+    }
+
+    @Test fun manualBridgeStopSurvivesActivityRotation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertTrue(findButton(activity, "停止本地桥")!!.performClick())
+            }
+            eventually { assertFalse(BridgeForegroundService.running) }
+            // Recreate simulates rotation / configuration change.
+            scenario.recreate()
+            Thread.sleep(2_000)
+            assertFalse("Manually stopped bridge must not auto-restart on rotation", BridgeForegroundService.running)
+            scenario.onActivity { activity ->
+                assertTrue(findButton(activity, "启动本地桥")!!.performClick())
+            }
+            eventually { assertTrue(BridgeForegroundService.running) }
+        }
+    }
+
+    @Test fun deepLinkTokenDoesNotChangeUntilUserConfirmsDialog() {
+        val candidate = if (originalToken.startsWith("AAAA")) "B".repeat(43) else "A".repeat(43)
+        val deepLink = Intent(Intent.ACTION_VIEW, Uri.parse("pdfblitzkrieg://connect?token=$candidate"))
+        ActivityScenario.launch(MainActivity::class.java, null).use { scenario ->
+            instrumentation.targetContext.startActivity(
+                deepLink.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+            Thread.sleep(1_500)
+            assertEquals("Token must not change before confirmation", originalToken, TokenStore(context).token())
+            onView(withText("替换并启动")).inRoot(isDialog()).perform(click())
+            eventually { assertEquals(candidate, TokenStore(context).token()) }
+        }
+    }
+
+    @Test fun deepLinkNegativeButtonKeepsOriginalToken() {
+        val candidate = if (originalToken.startsWith("AAAA")) "C".repeat(43) else "E".repeat(43)
+        val deepLink = Intent(Intent.ACTION_VIEW, Uri.parse("blitzkrieg://generate?token=$candidate"))
+        ActivityScenario.launch(MainActivity::class.java, null).use {
+            context.startActivity(deepLink.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            Thread.sleep(1_500)
+            assertEquals(originalToken, TokenStore(context).token())
+            onView(withText("保留原令牌启动")).inRoot(isDialog()).perform(click())
+            Thread.sleep(800)
+            assertEquals(originalToken, TokenStore(context).token())
+        }
+    }
+
+    private fun maxOwnedDownloadId(): Long {
+        if (android.os.Build.VERSION.SDK_INT < 29) return 0L
+        var maxId = 0L
+        context.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?", arrayOf(context.packageName), null,
+        )?.use { c -> while (c.moveToNext()) maxId = maxOf(maxId, c.getLong(0)) }
+        return maxId
     }
 
     private fun findButton(activity: MainActivity, label: String): Button? = findButton(activity.window.decorView, label)

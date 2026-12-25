@@ -1,0 +1,5 @@
+UTC=2026-12-25T15:48:00Z
+COMMAND: kimix arti upload --id <existing-id> <file> && kimix arti download <id> /tmp/artifact-readback/... (compare exact file bytes, ignoring .kimix-artifact.json metadata)
+APK artifact 1a2add40-56d2-8259-8000-1bf4f97fa6ae revision=2 size=22511293 sha256=3a01f309166efbde747048e1b9e840a47b4986d554c141968ca622f9cd8172c6 byte_equal=True
+JS  artifact 1a2add41-d222-8eb5-8000-1bf4007e3d63 revision=2 size=119842 sha256=ad5cfbf33b1a12a86a574050130eb0a534f35682ad87a194abb61bf5aeb561d5 byte_equal=True
+RC=0

@@ -1,0 +1,14 @@
+{
+  "format": "gzip + base64 (UTF-8/ASCII text; 100-column lines)",
+  "sourcePath": "verifier/runs/084-v0.1.5-emulator-restart.log",
+  "encodedPath": "verifier/runs/084-v0.1.5-emulator-restart.log.gz.b64",
+  "sourceSize": 6251422,
+  "sourceSha256": "45b5ecb798528dab39aad0c074003a4063b7b676ddbae9c27e7599131a44d7ec",
+  "gzipSize": 30922,
+  "gzipSha256": "9aafe975602ec61ccac4d6716e17f5c73a32d68db7865a2ca995c4374da610b6",
+  "base64Size": 41232,
+  "encodedFileSha256": "65cacbdeed95464247cdf66ead71e827b97c60c86b93ef87a0f083856c77bb77",
+  "gzipDeterministic": "Python gzip.compress(data, compresslevel=9, mtime=0)",
+  "restore": "Decode base64, decompress gzip, then require sourceSize and sourceSha256; the encoded text is not the original log.",
+  "status": "COMPLETE_LOSSLESS_REPRESENTATION"
+}

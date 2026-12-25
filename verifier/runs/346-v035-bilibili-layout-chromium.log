@@ -1,0 +1,19 @@
+UTC start: 2026-12-25T20:04:37.517Z
+COMMAND: python3 /tmp/v035-bilibili-chromium-check.py /tmp/pdfb-v035-clean-ws
+PASS: capture produced pages and real card links slices=5 uris=36 warnings=['已省略遮挡正文的悬浮固定引导条（如 App 下载悬浮按钮）', '1 个无效、不可见或不安全的链接已跳过']
+PASS: F1 no slice boundary splits a card (cover kept with its title) straddled=[]
+PASS: F1 slice planner reports 0 cut protected spans warnings=['已省略遮挡正文的悬浮固定引导条（如 App 下载悬浮按钮）', '1 个无效、不可见或不安全的链接已跳过']
+PASS: F1b no hair-thin cross-page image sliver at slice tops slivers=[]
+PASS: F2 no emitted text line exceeds its horizontal clip box (no half-glyph overprint) tooWide=[]
+PASS: F2 电视 tab emits complete visible character(s) only (no half 视) tv candidates=[('电视', 326, 30)]
+PASS: F3 every CSS line-clamp title gets a visible real ellipsis (…) clamped=1 withEllipsis=1
+PASS: F3 hidden line-clamp tail never emitted raw without ellipsis 
+PASS: F4 floating 'App内打开' text omitted 
+PASS: F4 floating CTA link hotspot omitted 
+PASS: F4 omission warning emitted warnings=['已省略遮挡正文的悬浮固定引导条（如 App 下载悬浮按钮）', '1 个无效、不可见或不安全的链接已跳过']
+PASS: normal top navigation and tab links preserved 
+PASS: quote card title extracted cleanly without U+FFFD 
+{"failed": 0, "clampedTitles": 1, "sliceCount": 5, "uriCount": 36, "textElements": 98, "warnings": ["已省略遮挡正文的悬浮固定引导条（如 App 下载悬浮按钮）", "1 个无效、不可见或不安全的链接已跳过"]}
+
+UTC end: 2026-12-25T20:04:39.480Z
+EXIT_CODE=0

@@ -1,0 +1,6 @@
+UTC start: 2026-12-24T19:20:14Z
+COMMAND: archive self-check false positive 169 log/exit and bash -n final_build.sh
+ARCHIVE_EXITS=0,0 BASH_N_EXIT=0
+SELF_CHECK_ATTEMPT_169_EXIT=1
+UTC end: 2026-12-24T19:20:15Z
+EXIT_CODE=0

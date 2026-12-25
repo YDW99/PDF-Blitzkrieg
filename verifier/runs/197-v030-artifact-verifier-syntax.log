@@ -1,0 +1,5 @@
+UTC start: 2026-12-14T06:11:43Z
+COMMAND: python3 -c compile(...) verifier/verify_artifact.py
+ARTIFACT_VERIFIER_SYNTAX=PASS
+UTC end: 2026-12-14T06:11:43Z
+EXIT_CODE=0

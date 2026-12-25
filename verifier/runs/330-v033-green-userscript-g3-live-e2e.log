@@ -1,0 +1,9 @@
+UTC=2026-12-25T16:43:39Z
+COMMAND: npm run typecheck && npm test && npm run build && G3 fixture && four-path workflow && live m.bilibili.com capture + native PdfLinkPostProcessor E2E + PyMuPDF audit
+USERSCRIPT: typecheck=0 tests=94/94 pass
+G3: all checks PASS incl font-size:0 icon link URI and 3 non-blank SVG icons
+WORKFLOW: status=passed userscriptVersion=0.3.2 pageErrors=0 consoleErrors=0 (330-v033-workflow.json)
+LIVE_CAPTURE: pages=7 linksPerPage=[15,8,10,8,10,10,6] uniqueUris=58 hasLogo=True hasSearch=True channelTabs present
+NATIVE_E2E (PyMuPDF on PDF written by PdfLinkPostProcessor): totalLinks=67 tiny(<3pt)=0 minHeightPt=10.66 minWidthPt=26.127 uniqueUris=58 page1SignificantCrossLinkOverlaps=0
+SCRIPT_SHA256_BEFORE_RESTORE_NOTE: meta.js truncation incident caught by verify-workflow SyntaxError and G5 script header check; restored from /tmp/pdfb-v032-ws snapshot; final script header ==UserScript== @version 0.3.2 verified.
+RC=0

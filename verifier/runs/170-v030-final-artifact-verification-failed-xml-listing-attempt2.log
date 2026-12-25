@@ -1,0 +1,22 @@
+UTC start: 2026-12-24T19:47:49Z
+COMMAND: python3 verifier/verify_artifact.py
+NO_ACTIVE_BUILD_OR_SDK_REPAIR=PASS
+Artifact root: /mnt/agents/output/app
+Build Tools: /mnt/agents/.tools/android-sdk/build-tools/35.0.0
+APK: /mnt/agents/output/PDF-Blitzkrieg-v0.3.0-调试版.apk | 22508533 bytes | SHA-256 38dc4354c16e4c82a4b77ac2ae2795c78e8db8ec340c71d21b3a818d7f9ded7c
+Userscript: /mnt/agents/output/Blitzkrieg-Extractor.user.js | 111373 bytes | SHA-256 5f97420adb895831e53b0a135cc4f8001be9a1330343f37a517988bc133ac21b
+
+== Accepted environment and clean-build result ==
+ENVIRONMENT_PREFLIGHT_FRESHNESS=PASS LOG_MTIME=1798138105.484563 INPUT_MTIME=1798136279.000000
+FINAL_CLEAN_BUILD_FRESHNESS=PASS LOG_MTIME=1798141562.000000 INPUT_MTIME=1798140788.000000
+core: suites=0 tests=0 failures=0 errors=0 skipped=0
+Traceback (most recent call last):
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 478, in <module>
+    main()
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 158, in main
+    require(suites > 0 and tests > 0, f"{module} JVM tests are missing")
+  File "/mnt/agents/output/app/verifier/verify_artifact.py", line 53, in require
+    raise AssertionError(message)
+AssertionError: core JVM tests are missing
+UTC end: 2026-12-24T19:48:04Z
+EXIT_CODE=1

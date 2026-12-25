@@ -1,5 +1,6 @@
 package dev.pdfblitzkrieg.core
 
+import java.math.BigDecimal
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -120,7 +121,10 @@ data class VisualTextRun(
 
 open class ContractException(message: String) : IllegalArgumentException(message)
 class UnsupportedContractVersion(val requested: Int) : ContractException("Unsupported contract version: $requested")
-class ImageLimitException(ref: String) : ContractException("Image exceeds 5 MiB: $ref")
+class ImageLimitException(
+    ref: String,
+    detail: String = "Image exceeds 5 MiB: $ref",
+) : ContractException(detail)
 
 object Limits {
     const val REQUEST_BYTES: Long = 50L * 1024 * 1024
@@ -149,6 +153,57 @@ object Limits {
 private val supportedColor = Regex("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
 private val supportedDestinationId = Regex("^[A-Za-z0-9._:-]{1,128}$")
 private val supportedUriSchemes = setOf("http", "https")
+private val supportedImageMimes = setOf("image/png", "image/jpeg", "image/webp")
+
+private fun strictIntegerValue(raw: Any?, field: String): Int {
+    if (raw !is Number) throw ContractException("$field must be an integer")
+    return try {
+        BigDecimal(raw.toString()).intValueExact()
+    } catch (_: Exception) {
+        throw ContractException("$field must be an integer")
+    }
+}
+
+private fun stringField(json: JSONObject, key: String, default: String): String {
+    if (!json.has(key) || json.isNull(key)) return default
+    return json.opt(key) as? String ?: throw ContractException("$key must be a string")
+}
+
+internal fun strictInt(json: JSONObject, key: String, default: Int): Int {
+    if (!json.has(key) || json.isNull(key)) return default
+    return strictIntegerValue(json.opt(key), key)
+}
+
+/**
+ * Exact Base64 size precheck before decoding: ASCII whitespace is ignored, padding must be
+ * terminal (0..2 '=' characters), length must be a multiple of 4, and decoded bytes must not
+ * exceed IMAGE_BYTES (without tolerance slack).
+ */
+internal fun precheckBase64ImageSize(data: String, ref: String): Long {
+    var effective = 0L
+    var padding = 0
+    var sawPadding = false
+    for (char in data) {
+        when {
+            char == ' ' || char == '\t' || char == '\r' || char == '\n' -> continue
+            char == '=' -> {
+                sawPadding = true
+                padding++
+            }
+            char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '+' || char == '/' -> {
+                if (sawPadding) throw ContractException("Invalid base64 image data: $ref")
+            }
+            else -> throw ContractException("Invalid base64 image data: $ref")
+        }
+        effective++
+    }
+    if (effective == 0L || effective % 4L != 0L || padding !in 0..2) {
+        throw ContractException("Invalid base64 image data: $ref")
+    }
+    val decodedBytes = (effective / 4L) * 3L - padding
+    if (decodedBytes > Limits.IMAGE_BYTES) throw ImageLimitException(ref)
+    return decodedBytes
+}
 
 internal fun validateVisualText(image: Block.Image) {
     if (image.textRuns.isEmpty() && image.sourceWidth == 0f && image.sourceHeight == 0f) return
@@ -199,38 +254,10 @@ private fun validateLinkAction(action: LayoutAction) {
             }
             val scheme = parsed.scheme?.lowercase()
             if (scheme !in supportedUriSchemes || !parsed.isAbsolute || parsed.schemeSpecificPart.isNullOrBlank() ||
-                (scheme in setOf("http", "https") && parsed.host.isNullOrBlank())) {
+                (scheme in supportedUriSchemes && parsed.host.isNullOrBlank()) ||
+                parsed.userInfo != null || parsed.port > 65_535) {
                 throw ContractException("Unsupported structured link URI")
             }
-        }
-    }
-}
-
-internal fun validateContractLinks(contract: PageContentContract) {
-    var linkCount = 0
-    var fragmentCount = 0
-    var destinationCount = 0
-    val destinations = HashSet<String>()
-    val layouts = contract.pages.flatMap { page -> page.blocks.filterIsInstance<Block.Layout>() }
-    layouts.forEach { layout ->
-        if (contract.version < 3 && (layout.links.isNotEmpty() || layout.destinations.isNotEmpty())) {
-            throw ContractException("Structured links require contract v3")
-        }
-        validateLayout(layout)
-        linkCount += layout.links.size
-        fragmentCount += layout.links.sumOf { it.fragments.size }
-        destinationCount += layout.destinations.size
-        if (linkCount > Limits.MAX_LAYOUT_LINKS || fragmentCount > Limits.MAX_LINK_FRAGMENTS ||
-            destinationCount > Limits.MAX_LAYOUT_DESTINATIONS) {
-            throw ContractException("Too many structured links or destinations")
-        }
-        layout.destinations.forEach { destination ->
-            if (!destinations.add(destination.id)) throw ContractException("Duplicate structured destination id")
-        }
-    }
-    layouts.flatMap { it.links }.forEach { link ->
-        if (link.action is LayoutAction.GoTo && link.action.destinationId !in destinations) {
-            throw ContractException("Missing structured link destination")
         }
     }
 }
@@ -285,7 +312,7 @@ internal fun validateLayout(layout: Block.Layout) {
     layout.links.forEach { link ->
         if (link.fragments.isEmpty() || link.fragments.size > Limits.MAX_LINK_FRAGMENTS_PER_LINK ||
             link.description.length > Limits.MAX_LINK_DESCRIPTION_CHARS ||
-            link.description.any { it.code == 0 }) {
+            link.description.any { it.code < 0x09 || it.code in 11..31 || it.code == 0x7F }) {
             throw ContractException("Invalid structured link")
         }
         link.fragments.forEach { validateSourceRect(it, layout) }
@@ -299,71 +326,224 @@ internal fun validateLayout(layout: Block.Layout) {
     }
 }
 
+private class BudgetAccumulator {
+    var totalBlocks = 0
+    var layoutElements = 0L
+    var layoutCharacters = 0L
+    var visualRuns = 0L
+    var visualCharacters = 0L
+    var links = 0L
+    var fragments = 0L
+    var destinations = 0L
+
+    fun addLayoutElementCount(count: Int, chars: Long = 0L) {
+        layoutElements += count
+        layoutCharacters += chars
+        if (layoutElements > Limits.MAX_LAYOUT_ELEMENTS) throw ContractException("Too many structured elements")
+        if (layoutCharacters > Limits.MAX_LAYOUT_TEXT_CHARS) throw ContractException("Too much structured text")
+    }
+
+    fun addVisualRuns(count: Int, chars: Long) {
+        visualRuns += count
+        visualCharacters += chars
+        if (visualRuns > Limits.MAX_VISUAL_TEXT_RUNS) throw ContractException("Too many total visual text runs")
+        if (visualCharacters > Limits.MAX_VISUAL_TEXT_CHARS) throw ContractException("Too much visual text")
+    }
+
+    fun checkLinkBudget() {
+        if (links > Limits.MAX_LAYOUT_LINKS || fragments > Limits.MAX_LINK_FRAGMENTS ||
+            destinations > Limits.MAX_LAYOUT_DESTINATIONS) {
+            throw ContractException("Too many structured links or destinations")
+        }
+    }
+}
+
+internal fun validateBlock(
+    block: Block,
+    resources: Map<String, ImageResource>,
+    version: Int,
+) {
+    when (block) {
+        is Block.Heading -> {
+            if (block.level !in 1..6 || block.text.isBlank()) throw ContractException("Invalid heading")
+        }
+        is Block.Paragraph -> {
+            var chars = 0L
+            block.runs.forEach { run ->
+                chars += run.text.length
+                if (!run.size.isFinite() || run.size !in 6f..96f || !supportedColor.matches(run.color)) {
+                    throw ContractException("Invalid text run")
+                }
+            }
+            if (block.runs.isEmpty() || chars > 1_000_000L) throw ContractException("Paragraph too large or empty")
+        }
+        is Block.Image -> {
+            val resource = resources[block.ref] ?: throw ContractException("Missing image resource: ${block.ref}")
+            if (resource.mime !in supportedImageMimes) throw ContractException("Unsupported image MIME: ${resource.mime}")
+            if (block.widthHint !in 16..8_192) throw ContractException("Invalid widthHint")
+            validateVisualText(block)
+        }
+        is Block.Table -> {
+            val columns = block.rows.firstOrNull()?.size ?: 0
+            if (block.rows.size !in 1..2_000 || columns !in 1..24 ||
+                block.rows.any { row -> row.size != columns || row.any { it.length > 100_000 } }) {
+                throw ContractException("Table must be a valid rectangular grid within cell limits")
+            }
+        }
+        is Block.Layout -> {
+            if (version < 2) throw ContractException("Structured layout requires contract v2")
+            validateLayout(block)
+            block.elements.filterIsInstance<LayoutElement.Image>().forEach { element ->
+                val resource = resources[element.ref] ?: throw ContractException("Missing image resource: ${element.ref}")
+                if (resource.mime !in supportedImageMimes) throw ContractException("Unsupported image MIME: ${resource.mime}")
+            }
+        }
+    }
+}
+
+private fun validateLinksAndDestinations(contract: PageContentContract, validateLayouts: Boolean) {
+    var linkCount = 0L
+    var fragmentCount = 0L
+    var destinationCount = 0L
+    val destinations = HashSet<String>()
+    for (page in contract.pages) {
+        for (block in page.blocks) {
+            if (block !is Block.Layout) continue
+            if (contract.version < 3 && (block.links.isNotEmpty() || block.destinations.isNotEmpty())) {
+                throw ContractException("Structured links require contract v3")
+            }
+            if (validateLayouts) validateLayout(block)
+            linkCount += block.links.size
+            destinationCount += block.destinations.size
+            for (link in block.links) fragmentCount += link.fragments.size
+            if (linkCount > Limits.MAX_LAYOUT_LINKS || fragmentCount > Limits.MAX_LINK_FRAGMENTS ||
+                destinationCount > Limits.MAX_LAYOUT_DESTINATIONS) {
+                throw ContractException("Too many structured links or destinations")
+            }
+            for (destination in block.destinations) {
+                if (!destinations.add(destination.id)) throw ContractException("Duplicate structured destination id")
+            }
+        }
+    }
+    for (page in contract.pages) {
+        for (block in page.blocks) {
+            if (block !is Block.Layout) continue
+            for (link in block.links) {
+                if (link.action is LayoutAction.GoTo && link.action.destinationId !in destinations) {
+                    throw ContractException("Missing structured link destination")
+                }
+            }
+        }
+    }
+}
+
+internal fun validateContractLinks(contract: PageContentContract) {
+    validateLinksAndDestinations(contract, validateLayouts = true)
+}
+
+/** Single semantic validator shared by ContractParser.parse and direct PdfForge.generate calls. */
+internal fun validateContract(contract: PageContentContract) {
+    if (contract.version !in ContractParser.SUPPORTED_VERSIONS) {
+        throw UnsupportedContractVersion(contract.version)
+    }
+    PageGeometry.from(contract.meta.print)
+    PageSelection.parse(contract.meta.print.pageRange)
+    if (contract.pages.size !in 1..Limits.MAX_PAGES) throw ContractException("Page count out of range")
+    val budget = BudgetAccumulator()
+    for (page in contract.pages) {
+        if (page.blocks.size > Limits.MAX_BLOCKS_PER_PAGE) throw ContractException("Too many blocks on page")
+        budget.totalBlocks += page.blocks.size
+        if (budget.totalBlocks > Limits.MAX_TOTAL_BLOCKS) throw ContractException("Too many total blocks")
+        for (block in page.blocks) {
+            validateBlock(block, contract.resources, contract.version)
+            when (block) {
+                is Block.Layout -> budget.addLayoutElementCount(
+                    block.elements.size,
+                    block.elements.sumOf { (it as? LayoutElement.Text)?.text?.length?.toLong() ?: 0L },
+                )
+                is Block.Image -> budget.addVisualRuns(
+                    block.textRuns.size,
+                    block.textRuns.sumOf { it.text.length.toLong() },
+                )
+                else -> Unit
+            }
+        }
+    }
+    validateLinksAndDestinations(contract, validateLayouts = false)
+}
+
 object ContractParser {
+    val SUPPORTED_VERSIONS: Set<Int> = setOf(1, 2, 3)
+
     fun parse(json: String): PageContentContract {
         val root = try { JSONObject(json) } catch (e: Exception) { throw ContractException("Malformed JSON") }
-        if (root.optString("contract") != PageContentContract.CONTRACT_NAME) {
+        if (root.opt("contract") != PageContentContract.CONTRACT_NAME) {
             throw ContractException("Unexpected contract name")
         }
-        val version = root.optInt("version", -1)
-        if (version !in setOf(1, 2, 3)) throw UnsupportedContractVersion(version)
-
-        val metaJson = root.optJSONObject("meta") ?: JSONObject()
-        val title = metaJson.optString("title", "Untitled").trim().ifEmpty { "Untitled" }.take(300)
-        val meta = Meta(
-            title,
-            metaJson.optString("sourceUrl"),
-            metaJson.optString("createdAt"),
-            metaJson.optString("layout"),
-            parsePrintOptions(metaJson),
-        )
-
-        val resourcesJson = root.optJSONObject("resources") ?: JSONObject()
-        val resources = LinkedHashMap<String, ImageResource>()
-        val keys = resourcesJson.keys()
-        while (keys.hasNext()) {
-            val ref = keys.next()
-            if (!ref.startsWith("img://")) throw ContractException("Invalid image ref: $ref")
-            val item = resourcesJson.getJSONObject(ref)
-            val mime = item.optString("mime")
-            if (mime !in setOf("image/png", "image/jpeg", "image/webp")) {
-                throw ContractException("Unsupported image MIME: $mime")
-            }
-            val data = item.optString("data")
-            if (data.isEmpty()) throw ContractException("Empty image: $ref")
-            val estimatedBytes = data.length.toLong() * 3 / 4
-            if (estimatedBytes > Limits.IMAGE_BYTES + 1024) throw ImageLimitException(ref)
-            resources[ref] = ImageResource(mime, data)
+        if (!root.has("version") || root.isNull("version")) {
+            throw ContractException("version must be an integer")
         }
+        val version = strictIntegerValue(root.opt("version"), "version")
+        if (version !in SUPPORTED_VERSIONS) throw UnsupportedContractVersion(version)
 
-        val pagesJson = root.optJSONArray("pages") ?: throw ContractException("pages is required")
-        if (pagesJson.length() !in 1..Limits.MAX_PAGES) throw ContractException("Page count out of range")
-        var totalBlocks = 0
-        var totalLayoutElements = 0
-        var totalLayoutCharacters = 0
-        val pages = (0 until pagesJson.length()).map { pageIndex ->
-            val blocksJson = pagesJson.getJSONObject(pageIndex).optJSONArray("blocks")
-                ?: throw ContractException("blocks is required at page $pageIndex")
-            if (blocksJson.length() > Limits.MAX_BLOCKS_PER_PAGE) throw ContractException("Too many blocks at page $pageIndex")
-            totalBlocks += blocksJson.length()
-            if (totalBlocks > Limits.MAX_TOTAL_BLOCKS) throw ContractException("Too many total blocks")
-            PageContent((0 until blocksJson.length()).map {
-                parseBlock(blocksJson.getJSONObject(it), resources, version).also { block ->
-                    if (block is Block.Layout) {
-                        totalLayoutElements += block.elements.size
-                        totalLayoutCharacters += block.elements.filterIsInstance<LayoutElement.Text>().sumOf { text -> text.text.length }
-                    }
+        try {
+            val metaJson = if (root.has("meta") && !root.isNull("meta")) {
+                root.optJSONObject("meta") ?: throw ContractException("meta must be an object")
+            } else JSONObject()
+            val title = stringField(metaJson, "title", "Untitled").trim().ifEmpty { "Untitled" }.take(300)
+            val meta = Meta(
+                title,
+                stringField(metaJson, "sourceUrl", ""),
+                stringField(metaJson, "createdAt", ""),
+                stringField(metaJson, "layout", ""),
+                parsePrintOptions(metaJson),
+            )
+
+            val resourcesJson = if (root.has("resources") && !root.isNull("resources")) {
+                root.optJSONObject("resources") ?: throw ContractException("resources must be an object")
+            } else JSONObject()
+            val resources = LinkedHashMap<String, ImageResource>()
+            val keys = resourcesJson.keys()
+            while (keys.hasNext()) {
+                val ref = keys.next()
+                if (!ref.startsWith("img://")) throw ContractException("Invalid image ref: $ref")
+                val item = resourcesJson.getJSONObject(ref)
+                val mime = item.opt("mime") as? String ?: ""
+                if (mime !in supportedImageMimes) {
+                    throw ContractException("Unsupported image MIME: $mime")
                 }
-            })
+                val data = item.opt("data") as? String ?: ""
+                if (data.isEmpty()) throw ContractException("Empty image: $ref")
+                precheckBase64ImageSize(data, ref)
+                resources[ref] = ImageResource(mime, data)
+            }
+
+            val pagesJson = if (root.has("pages") && !root.isNull("pages")) {
+                root.optJSONArray("pages") ?: throw ContractException("pages must be an array")
+            } else throw ContractException("pages is required")
+            if (pagesJson.length() !in 1..Limits.MAX_PAGES) throw ContractException("Page count out of range")
+            val budget = BudgetAccumulator()
+            val pages = ArrayList<PageContent>(pagesJson.length())
+            for (pageIndex in 0 until pagesJson.length()) {
+                val pageObject = pagesJson.getJSONObject(pageIndex)
+                val blocksJson = if (pageObject.has("blocks") && !pageObject.isNull("blocks")) {
+                    pageObject.optJSONArray("blocks") ?: throw ContractException("blocks must be an array at page $pageIndex")
+                } else throw ContractException("blocks is required at page $pageIndex")
+                if (blocksJson.length() > Limits.MAX_BLOCKS_PER_PAGE) throw ContractException("Too many blocks at page $pageIndex")
+                budget.totalBlocks += blocksJson.length()
+                if (budget.totalBlocks > Limits.MAX_TOTAL_BLOCKS) throw ContractException("Too many total blocks")
+                val blocks = ArrayList<Block>(blocksJson.length())
+                for (blockIndex in 0 until blocksJson.length()) {
+                    blocks += parseBlock(blocksJson.getJSONObject(blockIndex), resources, version, budget)
+                }
+                pages += PageContent(blocks)
+            }
+            val contract = PageContentContract(meta, pages, resources, version)
+            validateContract(contract)
+            return contract
+        } catch (e: org.json.JSONException) {
+            throw ContractException("Invalid JSON structure: ${e.message}")
         }
-        if (totalLayoutElements > Limits.MAX_LAYOUT_ELEMENTS) throw ContractException("Too many structured elements")
-        if (totalLayoutCharacters > Limits.MAX_LAYOUT_TEXT_CHARS) throw ContractException("Too much structured text")
-        val visualRuns = pages.flatMap { page -> page.blocks.filterIsInstance<Block.Image>().flatMap { it.textRuns } }
-        if (visualRuns.size > Limits.MAX_VISUAL_TEXT_RUNS) throw ContractException("Too many total visual text runs")
-        if (visualRuns.sumOf { it.text.length } > Limits.MAX_VISUAL_TEXT_CHARS) {
-            throw ContractException("Too much visual text")
-        }
-        return PageContentContract(meta, pages, resources, version).also { validateContractLinks(it) }
     }
 
     private fun parsePrintOptions(meta: JSONObject): PrintOptions {
@@ -374,14 +554,16 @@ object ContractParser {
         } else JSONObject()
         fun margin(name: String): Float {
             if (!marginsJson.has(name)) return 48f
-            val value = marginsJson.optDouble(name, Double.NaN)
-            if (!value.isFinite()) throw ContractException("Invalid page margin: $name")
+            val raw = marginsJson.opt(name)
+            if (raw !is Number) throw ContractException("Invalid page margin: $name")
+            val value = raw.toDouble()
+            if (!value.isFinite() || value.toFloat().let { !it.isFinite() }) throw ContractException("Invalid page margin: $name")
             return value.toFloat()
         }
-        val range = json.optString("pageRange", "all")
+        val range = stringField(json, "pageRange", "all")
         val options = PrintOptions(
-            paper = PaperSize.parse(json.optString("paper", "a4")),
-            orientation = PageOrientation.parse(json.optString("orientation", "portrait")),
+            paper = PaperSize.parse(stringField(json, "paper", "a4")),
+            orientation = PageOrientation.parse(stringField(json, "orientation", "portrait")),
             margins = PageMargins(margin("top"), margin("right"), margin("bottom"), margin("left")),
             pageRange = PageSelection.parse(range).canonical(),
         )
@@ -391,24 +573,37 @@ object ContractParser {
 
     private fun optionalColor(json: JSONObject, name: String): String? {
         if (!json.has(name) || json.isNull(name)) return null
-        val color = json.optString(name)
+        val color = json.opt(name) as? String
+            ?: throw ContractException("Invalid structured color")
         if (!supportedColor.matches(color)) throw ContractException("Invalid structured color")
         return color
     }
 
+    private fun strictNumber(json: JSONObject, key: String, default: Double): Float {
+        if (!json.has(key) || json.isNull(key)) return default.toFloat()
+        val raw = json.opt(key)
+        if (raw !is Number) throw ContractException("Invalid numeric field: $key")
+        return raw.toDouble().toFloat()
+    }
+
     private fun parseSourceRect(json: JSONObject): SourceRect = SourceRect(
-        json.optDouble("x", Double.NaN).toFloat(),
-        json.optDouble("y", Double.NaN).toFloat(),
-        json.optDouble("width", Double.NaN).toFloat(),
-        json.optDouble("height", Double.NaN).toFloat(),
+        strictNumber(json, "x", Double.NaN),
+        strictNumber(json, "y", Double.NaN),
+        strictNumber(json, "width", Double.NaN),
+        strictNumber(json, "height", Double.NaN),
     )
 
-    private fun parseLinks(json: JSONObject, version: Int): Pair<List<LayoutLink>, List<LayoutDestination>> {
-        val linksJson = json.optJSONArray("links")
-        val destinationsJson = json.optJSONArray("destinations")
-        if (version < 3 && (linksJson != null || destinationsJson != null)) {
-            throw ContractException("Structured links require contract v3")
-        }
+    private fun parseLinks(
+        json: JSONObject,
+        version: Int,
+        budget: BudgetAccumulator,
+    ): Pair<List<LayoutLink>, List<LayoutDestination>> {
+        val linksJson = if (json.has("links") && !json.isNull("links")) {
+            json.optJSONArray("links") ?: throw ContractException("Invalid structured links")
+        } else null
+        val destinationsJson = if (json.has("destinations") && !json.isNull("destinations")) {
+            json.optJSONArray("destinations") ?: throw ContractException("Invalid structured destinations")
+        } else null
         if (linksJson != null && linksJson.length() > Limits.MAX_LAYOUT_LINKS_PER_PAGE) {
             throw ContractException("Too many structured links")
         }
@@ -417,139 +612,181 @@ object ContractParser {
         }
         val links = linksJson?.let { items ->
             (0 until items.length()).map { index ->
+                budget.links++
                 val item = items.getJSONObject(index)
                 val fragmentsJson = item.optJSONArray("fragments")
                     ?: throw ContractException("Structured link fragments required")
                 if (fragmentsJson.length() !in 1..Limits.MAX_LINK_FRAGMENTS_PER_LINK) {
                     throw ContractException("Invalid structured link fragment count")
                 }
+                budget.fragments += fragmentsJson.length()
+                budget.checkLinkBudget()
                 val actionJson = item.optJSONObject("action")
                     ?: throw ContractException("Structured link action required")
-                val action = when (actionJson.optString("type")) {
-                    "uri" -> LayoutAction.Uri(actionJson.optString("uri"))
-                    "goto" -> LayoutAction.GoTo(actionJson.optString("destination"))
+                val action = when (actionJson.opt("type") as? String) {
+                    "uri" -> LayoutAction.Uri(stringField(actionJson, "uri", ""))
+                    "goto" -> LayoutAction.GoTo(stringField(actionJson, "destination", ""))
                     else -> throw ContractException("Unknown structured link action")
                 }
                 LayoutLink(
                     (0 until fragmentsJson.length()).map { fragmentIndex ->
                         parseSourceRect(fragmentsJson.getJSONObject(fragmentIndex))
-                    }, action, item.optString("description", ""),
+                    }, action, stringField(item, "description", ""),
                 )
             }
         } ?: emptyList()
         val destinations = destinationsJson?.let { items ->
             (0 until items.length()).map { index ->
+                budget.destinations++
+                budget.checkLinkBudget()
                 val item = items.getJSONObject(index)
-                LayoutDestination(item.optString("id"), item.optDouble("y", Double.NaN).toFloat())
+                LayoutDestination(stringField(item, "id", ""), strictNumber(item, "y", Double.NaN))
             }
         } ?: emptyList()
+        if (version < 3 && (links.isNotEmpty() || destinations.isNotEmpty())) {
+            throw ContractException("Structured links require contract v3")
+        }
         return links to destinations
     }
 
-    private fun parseBlock(json: JSONObject, resources: Map<String, ImageResource>, version: Int): Block = when (json.optString("type")) {
-        "heading" -> {
-            val level = json.optInt("level", 1)
-            val text = json.optString("text").trim()
-            if (level !in 1..6 || text.isEmpty()) throw ContractException("Invalid heading")
-            Block.Heading(level, text)
-        }
-        "paragraph" -> {
-            val runsJson = json.optJSONArray("runs") ?: throw ContractException("Paragraph runs required")
-            if (runsJson.length() == 0) throw ContractException("Paragraph cannot be empty")
-            val runs = (0 until runsJson.length()).map { index ->
-                val run = runsJson.getJSONObject(index)
-                val size = run.optDouble("size", 16.0).toFloat()
-                val color = run.optString("color", "#111111")
-                if (size !in 6f..96f || !supportedColor.matches(color)) throw ContractException("Invalid text run")
-                TextRun(run.optString("text"), run.optBoolean("bold"), size, color)
+    private fun parseBlock(
+        json: JSONObject,
+        resources: Map<String, ImageResource>,
+        version: Int,
+        budget: BudgetAccumulator,
+    ): Block {
+        val block = when (val type = json.opt("type") as? String ?: "") {
+            "heading" -> {
+                val level = strictInt(json, "level", 1)
+                val text = stringField(json, "text", "").trim()
+                if (level !in 1..6 || text.isEmpty()) throw ContractException("Invalid heading")
+                Block.Heading(level, text)
             }
-            if (runs.sumOf { it.text.length } > 1_000_000) throw ContractException("Paragraph too large")
-            Block.Paragraph(runs)
-        }
-        "image" -> {
-            val ref = json.optString("ref")
-            if (ref !in resources) throw ContractException("Missing image resource: $ref")
-            val width = json.optInt("widthHint", 800)
-            if (width !in 16..8_192) throw ContractException("Invalid widthHint")
-            val runsJson = json.optJSONArray("textRuns")
-            if (!json.has("sourceWidth") && !json.has("sourceHeight") && runsJson == null) {
-                Block.Image(ref, width)
-            } else {
-                val sourceWidth = json.optDouble("sourceWidth", Double.NaN).toFloat()
-                val sourceHeight = json.optDouble("sourceHeight", Double.NaN).toFloat()
-                if (runsJson != null && runsJson.length() > Limits.MAX_VISUAL_TEXT_RUNS_PER_IMAGE) {
-                    throw ContractException("Too many visual text runs: $ref")
+            "paragraph" -> {
+                val runsJson = json.optJSONArray("runs") ?: throw ContractException("Paragraph runs required")
+                if (runsJson.length() == 0) throw ContractException("Paragraph cannot be empty")
+                var totalChars = 0L
+                val runs = (0 until runsJson.length()).map { index ->
+                    val run = runsJson.getJSONObject(index)
+                    val size = strictNumber(run, "size", 16.0)
+                    val color = stringField(run, "color", "#111111")
+                    if (!size.isFinite() || size !in 6f..96f || !supportedColor.matches(color)) {
+                        throw ContractException("Invalid text run")
+                    }
+                    val text = stringField(run, "text", "")
+                    totalChars += text.length
+                    if (totalChars > 1_000_000L) throw ContractException("Paragraph too large")
+                    TextRun(text, run.optBoolean("bold"), size, color)
                 }
-                val textRuns = runsJson?.let { runs ->
-                    (0 until runs.length()).map { index ->
-                        val run = runs.getJSONObject(index)
-                        VisualTextRun(
-                            text = run.optString("text"),
-                            x = run.optDouble("x", Double.NaN).toFloat(),
-                            y = run.optDouble("y", Double.NaN).toFloat(),
-                            width = run.optDouble("width", Double.NaN).toFloat(),
-                            height = run.optDouble("height", Double.NaN).toFloat(),
-                            fontSize = run.optDouble("fontSize", Double.NaN).toFloat(),
-                            bold = run.optBoolean("bold"),
-                        )
-                    }
-                } ?: emptyList()
-                Block.Image(ref, width, sourceWidth, sourceHeight, textRuns).also { validateVisualText(it) }
+                Block.Paragraph(runs)
             }
-        }
-        "table" -> {
-            val rowsJson = json.optJSONArray("rows") ?: throw ContractException("Table rows required")
-            if (rowsJson.length() !in 1..2_000) throw ContractException("Invalid table row count")
-            val rows = (0 until rowsJson.length()).map { rowIndex ->
-                val row = rowsJson.getJSONArray(rowIndex)
-                (0 until row.length()).map { row.getString(it).take(100_000) }
-            }
-            val columns = rows.first().size
-            if (columns !in 1..24 || rows.any { it.size != columns }) throw ContractException("Table must be a rectangular grid")
-            Block.Table(rows, json.optBoolean("headerRow"))
-        }
-        "layout" -> {
-            if (version < 2) throw ContractException("Structured layout requires contract v2")
-            val elementsJson = json.optJSONArray("elements") ?: throw ContractException("Structured elements required")
-            if (elementsJson.length() > Limits.MAX_LAYOUT_ELEMENTS_PER_PAGE) throw ContractException("Too many structured elements")
-            val elements = (0 until elementsJson.length()).map { index ->
-                val item = elementsJson.getJSONObject(index)
-                val x = item.optDouble("x", Double.NaN).toFloat()
-                val y = item.optDouble("y", Double.NaN).toFloat()
-                val width = item.optDouble("width", Double.NaN).toFloat()
-                val height = item.optDouble("height", Double.NaN).toFloat()
-                when (item.optString("type")) {
-                    "text" -> LayoutElement.Text(
-                        item.optString("text"), x, y, width, height,
-                        item.optDouble("fontSize", Double.NaN).toFloat(),
-                        item.optBoolean("bold"), item.optBoolean("italic"),
-                        item.optString("color", "#111111"),
-                    )
-                    "image" -> {
-                        val ref = item.optString("ref")
-                        if (ref !in resources) throw ContractException("Missing image resource: $ref")
-                        LayoutElement.Image(
-                            ref, x, y, width, height,
-                            item.optString("role", "image"), item.optString("fit", "fill"),
-                            item.optDouble("radius", 0.0).toFloat(),
-                        )
+            "image" -> {
+                val ref = stringField(json, "ref", "")
+                if (ref !in resources) throw ContractException("Missing image resource: $ref")
+                val width = strictInt(json, "widthHint", 800)
+                if (width !in 16..8_192) throw ContractException("Invalid widthHint")
+                val runsJson = if (json.has("textRuns") && !json.isNull("textRuns")) {
+                    json.optJSONArray("textRuns") ?: throw ContractException("Invalid textRuns")
+                } else null
+                val hasSourceDims = json.has("sourceWidth") || json.has("sourceHeight")
+                if (!hasSourceDims && runsJson == null) {
+                    Block.Image(ref, width)
+                } else {
+                    val sourceWidth = strictNumber(json, "sourceWidth", Double.NaN)
+                    val sourceHeight = strictNumber(json, "sourceHeight", Double.NaN)
+                    if (runsJson != null && runsJson.length() > Limits.MAX_VISUAL_TEXT_RUNS_PER_IMAGE) {
+                        throw ContractException("Too many visual text runs: $ref")
                     }
-                    "rect" -> LayoutElement.Rect(
-                        x, y, width, height,
-                        optionalColor(item, "fill"), optionalColor(item, "stroke"),
-                        item.optDouble("strokeWidth", 0.0).toFloat(),
-                        item.optDouble("radius", 0.0).toFloat(),
-                    )
-                    else -> throw ContractException("Unknown structured element type")
+                    val runCount = runsJson?.length() ?: 0
+                    var runChars = 0L
+                    val textRuns = runsJson?.let { runs ->
+                        (0 until runs.length()).map { index ->
+                            val run = runs.getJSONObject(index)
+                            val text = stringField(run, "text", "")
+                            runChars += text.length
+                            VisualTextRun(
+                                text = text,
+                                x = strictNumber(run, "x", Double.NaN),
+                                y = strictNumber(run, "y", Double.NaN),
+                                width = strictNumber(run, "width", Double.NaN),
+                                height = strictNumber(run, "height", Double.NaN),
+                                fontSize = strictNumber(run, "fontSize", Double.NaN),
+                                bold = run.optBoolean("bold"),
+                            )
+                        }
+                    } ?: emptyList()
+                    budget.addVisualRuns(runCount, runChars)
+                    Block.Image(ref, width, sourceWidth, sourceHeight, textRuns).also { validateVisualText(it) }
                 }
             }
-            val (links, destinations) = parseLinks(json, version)
-            Block.Layout(
-                json.optDouble("sourceWidth", Double.NaN).toFloat(),
-                json.optDouble("sourceHeight", Double.NaN).toFloat(),
-                elements, links, destinations,
-            ).also { validateLayout(it) }
+            "table" -> {
+                val rowsJson = json.optJSONArray("rows") ?: throw ContractException("Table rows required")
+                if (rowsJson.length() !in 1..2_000) throw ContractException("Invalid table row count")
+                val rows = (0 until rowsJson.length()).map { rowIndex ->
+                    val row = rowsJson.getJSONArray(rowIndex)
+                    if (row.length() !in 1..24) throw ContractException("Table must be a rectangular grid")
+                    (0 until row.length()).map { columnIndex ->
+                        val cell = row.getString(columnIndex)
+                        if (cell.length > 100_000) throw ContractException("Table cell too long")
+                        cell
+                    }
+                }
+                val columns = rows.first().size
+                if (rows.any { it.size != columns }) throw ContractException("Table must be a rectangular grid")
+                Block.Table(rows, json.optBoolean("headerRow"))
+            }
+            "layout" -> {
+                if (version < 2) throw ContractException("Structured layout requires contract v2")
+                val elementsJson = json.optJSONArray("elements") ?: throw ContractException("Structured elements required")
+                if (elementsJson.length() > Limits.MAX_LAYOUT_ELEMENTS_PER_PAGE) throw ContractException("Too many structured elements")
+                var textChars = 0L
+                val elements = (0 until elementsJson.length()).map { index ->
+                    val item = elementsJson.getJSONObject(index)
+                    val x = strictNumber(item, "x", Double.NaN)
+                    val y = strictNumber(item, "y", Double.NaN)
+                    val width = strictNumber(item, "width", Double.NaN)
+                    val height = strictNumber(item, "height", Double.NaN)
+                    when (item.opt("type") as? String) {
+                        "text" -> {
+                            val text = stringField(item, "text", "")
+                            textChars += text.length
+                            LayoutElement.Text(
+                                text, x, y, width, height,
+                                strictNumber(item, "fontSize", Double.NaN),
+                                item.optBoolean("bold"), item.optBoolean("italic"),
+                                stringField(item, "color", "#111111"),
+                            )
+                        }
+                        "image" -> {
+                            val ref = stringField(item, "ref", "")
+                            if (ref !in resources) throw ContractException("Missing image resource: $ref")
+                            LayoutElement.Image(
+                                ref, x, y, width, height,
+                                stringField(item, "role", "image"), stringField(item, "fit", "fill"),
+                                strictNumber(item, "radius", 0.0),
+                            )
+                        }
+                        "rect" -> LayoutElement.Rect(
+                            x, y, width, height,
+                            optionalColor(item, "fill"), optionalColor(item, "stroke"),
+                            strictNumber(item, "strokeWidth", 0.0),
+                            strictNumber(item, "radius", 0.0),
+                        )
+                        else -> throw ContractException("Unknown structured element type")
+                    }
+                }
+                budget.addLayoutElementCount(elements.size, textChars)
+                val (links, destinations) = parseLinks(json, version, budget)
+                Block.Layout(
+                    strictNumber(json, "sourceWidth", Double.NaN),
+                    strictNumber(json, "sourceHeight", Double.NaN),
+                    elements, links, destinations,
+                ).also { validateLayout(it) }
+            }
+            else -> throw ContractException("Unknown block type: $type")
         }
-        else -> throw ContractException("Unknown block type: ${json.optString("type")}")
+        // Also enforce direct-model invariants (e.g. layout image resources) on parsed blocks.
+        validateBlock(block, resources, version)
+        return block
     }
 }

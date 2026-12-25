@@ -1,5 +1,7 @@
 # Local machine configuration
 local.properties
+/scratch/
+hs_err_pid*.log
 .idea/
 *.iml
 .DS_Store

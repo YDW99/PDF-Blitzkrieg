@@ -1,0 +1,101 @@
+{
+  "status": "passed",
+  "browser": "Chromium via playwright-cli",
+  "userscriptVersion": "0.3.1",
+  "bridge": "mocked HTTP responses; not an Android device test",
+  "menus": [
+    "设置本地桥令牌",
+    "使用元素保真布局（默认）",
+    "使用整页快照（兼容模式）",
+    "使用正文重排（文章模式）",
+    "打印选项（纸张／方向／边距／页范围）"
+  ],
+  "printOptionsByMode": {
+    "structured": {
+      "paper": "letter",
+      "orientation": "landscape",
+      "margins": {
+        "top": 10,
+        "right": 20,
+        "bottom": 30,
+        "left": 40
+      },
+      "pageRange": "1-2"
+    },
+    "article": {
+      "paper": "letter",
+      "orientation": "landscape",
+      "margins": {
+        "top": 10,
+        "right": 20,
+        "bottom": 30,
+        "left": 40
+      },
+      "pageRange": "1-2"
+    },
+    "visualCompatibility": {
+      "paper": "letter",
+      "orientation": "landscape",
+      "margins": {
+        "top": 10,
+        "right": 20,
+        "bottom": 30,
+        "left": 40
+      },
+      "pageRange": "1-2"
+    },
+    "fallback": {
+      "paper": "letter",
+      "orientation": "landscape",
+      "margins": {
+        "top": 10,
+        "right": 20,
+        "bottom": 30,
+        "left": 40
+      },
+      "pageRange": "1-2"
+    }
+  },
+  "structured": {
+    "contractVersion": 3,
+    "sourcePages": 7,
+    "textElements": 48,
+    "rectElements": 33,
+    "imageElements": 8,
+    "ordinaryResourceCount": 1,
+    "status": "元素保真 PDF 已生成 · 1 条警告",
+    "printOptions": {
+      "paper": "letter",
+      "orientation": "landscape",
+      "margins": {
+        "top": 10,
+        "right": 20,
+        "bottom": 30,
+        "left": 40
+      },
+      "pageRange": "1-2"
+    },
+    "uriLinks": 1,
+    "goToLinks": 1,
+    "linkFragments": 4,
+    "destinations": 1,
+    "invalidPaperRejected": true
+  },
+  "article": {
+    "sourcePages": 1,
+    "status": "正文重排 PDF 已生成 · 1 页"
+  },
+  "visualCompatibility": {
+    "contractVersion": 1,
+    "sourcePages": 7,
+    "status": "整页快照 PDF 已生成 · 7 页"
+  },
+  "fallback": {
+    "sourcePages": 1,
+    "status": "正文重排 PDF 已生成 · 1 条警告"
+  },
+  "pageErrors": [],
+  "consoleErrors": [],
+  "realSohu": "not_run",
+  "realXBrowser": "not_run"
+}

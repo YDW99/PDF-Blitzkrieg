@@ -7,24 +7,38 @@ import java.security.SecureRandom
 class TokenStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("bridge-security", Context.MODE_PRIVATE)
 
-    @Synchronized fun token(): String {
-        preferences.getString(KEY, null)?.let { return it }
+    fun token(): String = synchronized(LOCK) {
+        val stored = preferences.getString(KEY, null)
+        if (stored != null && isValidBridgeToken(stored)) return stored
+        generateAndCommitLocked()
+    }
+
+    fun regenerate(): String = synchronized(LOCK) {
+        generateAndCommitLocked()
+    }
+
+    fun adopt(token: String): String {
+        require(isValidBridgeToken(token)) { "Invalid bridge token" }
+        return synchronized(LOCK) {
+            if (!preferences.edit().putString(KEY, token).commit()) {
+                throw IllegalStateException("Failed to persist bridge token")
+            }
+            token
+        }
+    }
+
+    private fun generateAndCommitLocked(): String {
         val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val generated = Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.NO_PADDING or Base64.URL_SAFE)
-        preferences.edit().putString(KEY, generated).apply()
+        if (!preferences.edit().putString(KEY, generated).commit()) {
+            throw IllegalStateException("Failed to persist bridge token")
+        }
         return generated
     }
 
-    @Synchronized fun regenerate(): String {
-        preferences.edit().remove(KEY).apply()
-        return token()
+    companion object {
+        fun isValidToken(token: String): Boolean = isValidBridgeToken(token)
+        private const val KEY = "token"
+        private val LOCK = Any()
     }
-
-    @Synchronized fun adopt(token: String): String {
-        require(token.length in 32..128 && token.all { it.isLetterOrDigit() || it in "-_" }) { "Invalid bridge token" }
-        preferences.edit().putString(KEY, token).commit()
-        return token
-    }
-
-    private companion object { const val KEY = "token" }
 }

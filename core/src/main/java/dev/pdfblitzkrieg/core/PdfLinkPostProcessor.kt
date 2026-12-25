@@ -7,6 +7,7 @@ import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSBoolean
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSFloat
+import com.tom_roush.pdfbox.cos.COSInteger
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSNull
 import com.tom_roush.pdfbox.cos.COSNumber
@@ -57,6 +58,25 @@ internal data class WrittenPage(
 internal data class LinkWriteResult(val annotations: Int, val destinations: Int)
 
 /**
+ * Final native safety gate for link fragments (page coordinates in pt). Slices and CSS
+ * layouts can leave sub-clickable slivers or identical duplicate rectangles; never emit
+ * unclickable noise annotations, and count only what is actually written.
+ */
+internal fun sanitizeLinkPages(pages: List<WrittenPage>): List<WrittenPage> = pages.map { page ->
+    val keptLinks = mutableListOf<PreparedLink>()
+    for (link in page.links) {
+        val fragments = link.fragments
+            .filter { it.width() >= 2f && it.height() >= 3f }
+            .distinctBy { "${it.left},${it.top},${it.right},${it.bottom}" }
+        if (fragments.isNotEmpty()) keptLinks += link.copy(fragments = fragments)
+    }
+    val deduped = keptLinks.distinctBy { link ->
+        "${link.action}|" + link.fragments.joinToString(";") { "${it.left},${it.top},${it.right},${it.bottom}" }
+    }
+    page.copy(links = deduped)
+}
+
+/**
  * Adds semantic PDF annotations through a real PDF parser/writer. A full temporary-file rewrite
  * avoids PdfBox-Android's lossy incremental annotation path; native streams and resource graphs are
  * independently reloaded and compared before the linked file can become visible output.
@@ -65,12 +85,13 @@ internal object PdfLinkPostProcessor {
     fun process(
         nativePdf: File,
         linkedPdf: File,
-        pages: List<WrittenPage>,
+        inputPages: List<WrittenPage>,
         context: Context,
         workDirectory: File,
         cancellation: CancellationToken,
         geometry: PageGeometry = PageGeometry.DEFAULT,
     ): LinkWriteResult {
+        val pages = sanitizeLinkPages(inputPages)
         cancellation.throwIfCancelled()
         PDFBoxResourceLoader.init(context.applicationContext)
         val destinations = HashMap<String, Pair<Int, Float>>()
@@ -128,7 +149,14 @@ internal object PdfLinkPostProcessor {
         }
         cancellation.throwIfCancelled()
         verify(nativePdf, linkedPdf, pages, destinations, memory, cancellation, geometry)
-        return LinkWriteResult(expectedAnnotations, destinations.size)
+        val referencedDestinations = HashSet<String>()
+        pages.forEach { page ->
+            page.links.forEach { link ->
+                if (link.action is LayoutAction.GoTo) referencedDestinations += link.action.destinationId
+            }
+        }
+        val effectiveDestinations = referencedDestinations.count { destinations.containsKey(it) }
+        return LinkWriteResult(expectedAnnotations, effectiveDestinations)
     }
 
     private fun verify(
@@ -165,12 +193,15 @@ internal object PdfLinkPostProcessor {
                             (legacyBorder.getObject(index) as? COSNumber)?.floatValue() == 0f
                         }
                     val rectangle = annotation.rectangle
+                    val appearanceEntry = dereference(
+                        annotation.cosObject.getItem(COSName.getPDFName("AP")), "annotation /AP",
+                    )
                     if (rectangle == null || !close(rectangle.lowerLeftX, fragment.left) ||
                         !close(rectangle.lowerLeftY, geometry.pageHeight - fragment.bottom) ||
                         !close(rectangle.width, fragment.width()) ||
                         !close(rectangle.height, fragment.height()) ||
-                        annotation.normalAppearanceStream != null || annotation.borderStyle == null ||
-                        annotation.borderStyle.width != 0f || !hasZeroLegacyBorder ||
+                        annotation.normalAppearanceStream != null || appearanceEntry != null || annotation.borderStyle == null ||
+                        annotation.borderStyle.width != 0f || !hasZeroLegacyBorder || !annotation.isPrinted ||
                         annotation.contents.orEmpty() != link.description.takeUnless { it.isBlank() }.orEmpty()
                     ) {
                         throw IOException("Invalid Link annotation geometry or appearance on page ${pageIndex + 1}")
@@ -207,7 +238,8 @@ internal object PdfLinkPostProcessor {
         }
     }
 
-    private fun close(actual: Float, expected: Float): Boolean = abs(actual - expected) <= 0.001f
+    private fun close(actual: Float, expected: Float): Boolean =
+        actual.isFinite() && expected.isFinite() && abs(actual - expected) <= 0.001f
 
     private fun verifyNativeContent(
         nativePdf: File,
@@ -233,9 +265,31 @@ internal object PdfLinkPostProcessor {
                         source.rotation != output.rotation) {
                         throw IOException("Page geometry changed during link writing at page ${index + 1}")
                     }
-                    val sourceBytes = source.contents?.use { it.readBytes() } ?: ByteArray(0)
-                    val outputBytes = output.contents?.use { it.readBytes() } ?: ByteArray(0)
-                    if (!sourceBytes.contentEquals(outputBytes)) {
+                    val userUnitKey = COSName.getPDFName("UserUnit")
+                    assertCosEquivalent(
+                        defaultUserUnit(source.cosObject.getItem(userUnitKey)),
+                        defaultUserUnit(output.cosObject.getItem(userUnitKey)),
+                        "page ${index + 1} /UserUnit",
+                        IdentityHashMap(),
+                        cancellation,
+                    )
+                    assertCosEquivalent(
+                        source.cosObject.getItem(COSName.getPDFName("Group")),
+                        output.cosObject.getItem(COSName.getPDFName("Group")),
+                        "page ${index + 1} /Group",
+                        IdentityHashMap(),
+                        cancellation,
+                    )
+                    val sourceContents = source.contents
+                    val outputContents = output.contents
+                    val contentsEqual = try {
+                        if (sourceContents == null || outputContents == null) {
+                            sourceContents == null && outputContents == null
+                        } else streamsContentEquals(sourceContents, outputContents, cancellation)
+                    } finally {
+                        try { sourceContents?.close() } finally { outputContents?.close() }
+                    }
+                    if (!contentsEqual) {
                         throw IOException("Page content stream changed during link writing at page ${index + 1}")
                     }
                     assertCosEquivalent(
@@ -243,6 +297,7 @@ internal object PdfLinkPostProcessor {
                         output.resources?.cosObject,
                         "page ${index + 1} resources",
                         IdentityHashMap(),
+                        cancellation,
                     )
                 }
             }
@@ -253,67 +308,186 @@ internal object PdfLinkPostProcessor {
         expected.lowerLeftX == actual.lowerLeftX && expected.lowerLeftY == actual.lowerLeftY &&
             expected.upperRightX == actual.upperRightX && expected.upperRightY == actual.upperRightY
 
+    /**
+     * Unwraps all COSObject reference hops. PDFBox's full-save COSWriter rewrites reference
+     * topology: e.g. visitFromArray inlines indirect non-dictionary items (numbers, names,
+     * strings, arrays) while keeping indirect dictionary/stream items, and normalizes
+     * multi-hop references. Indirection depth and wrapper presence are serialization
+     * details, not PDF content semantics.
+     */
+    private fun dereference(value: COSBase?, path: String): COSBase? {
+        var current = value
+        val seen = Collections.newSetFromMap(IdentityHashMap<COSObject, Boolean>())
+        while (current is COSObject) {
+            if (!seen.add(current)) throw IOException("Cyclic COS reference at $path")
+            current = current.getObject()
+        }
+        return current
+    }
+
+    private fun defaultUserUnit(value: COSBase?): COSBase? {
+        val unwrapped = dereference(value, "/UserUnit")
+        return if (unwrapped == null || unwrapped is COSNull) COSInteger.get(1) else value
+    }
+
+    /** Fixed-memory (64 KiB x2) streaming equality with periodic cancellation checkpoints. */
+    private fun streamsContentEquals(
+        expected: InputStream,
+        actual: InputStream,
+        cancellation: CancellationToken,
+    ): Boolean {
+        val expectedBuffer = ByteArray(64 * 1024)
+        val actualBuffer = ByteArray(64 * 1024)
+        var chunks = 0
+        while (true) {
+            if (chunks++ % 8 == 0) cancellation.throwIfCancelled()
+            val expectedCount = readChunk(expected, expectedBuffer)
+            val actualCount = readChunk(actual, actualBuffer)
+            if (expectedCount != actualCount) return false
+            if (expectedCount < 0) return true
+            for (index in 0 until expectedCount) {
+                if (expectedBuffer[index] != actualBuffer[index]) return false
+            }
+        }
+    }
+
+    private fun readChunk(input: InputStream, buffer: ByteArray): Int {
+        var offset = 0
+        while (offset < buffer.size) {
+            val read = input.read(buffer, offset, buffer.size - offset)
+            if (read < 0) return if (offset == 0) -1 else offset
+            offset += read
+        }
+        return offset
+    }
+
     private fun assertCosEquivalent(
         expected: COSBase?,
         actual: COSBase?,
         path: String,
         visited: IdentityHashMap<COSBase, MutableSet<COSBase>>,
     ) {
-        if (expected == null || actual == null) {
-            if (expected !== actual) throw IOException("Missing COS object at $path")
+        assertCosEquivalent(expected, actual, path, visited, CancellationToken())
+    }
+
+    private fun assertCosEquivalent(
+        expected: COSBase?,
+        actual: COSBase?,
+        path: String,
+        visited: IdentityHashMap<COSBase, MutableSet<COSBase>>,
+        cancellation: CancellationToken,
+    ) {
+        cancellation.throwIfCancelled()
+        val expectedValue = dereference(expected, path)
+        val actualValue = dereference(actual, path)
+        val expectedIsNull = expectedValue == null || expectedValue is COSNull
+        val actualIsNull = actualValue == null || actualValue is COSNull
+        if (expectedIsNull || actualIsNull) {
+            if (expectedIsNull != actualIsNull) throw IOException("Missing COS object at $path")
             return
         }
-        if (expected is COSObject || actual is COSObject) {
-            if (expected !is COSObject || actual !is COSObject) {
-                throw IOException("COS indirection changed at $path")
-            }
-            assertCosEquivalent(expected.getObject(), actual.getObject(), path, visited)
-            return
+        if (expectedValue == null || actualValue == null) {
+            throw IOException("Missing COS object at $path")
         }
-        val counterparts = visited.getOrPut(expected) {
+        val counterparts = visited.getOrPut(expectedValue) {
             Collections.newSetFromMap(IdentityHashMap<COSBase, Boolean>())
         }
-        if (!counterparts.add(actual)) return
-        if (expected.javaClass != actual.javaClass) {
+        if (!counterparts.add(actualValue)) return
+        val bothNumbers = expectedValue is COSNumber && actualValue is COSNumber
+        if (expectedValue.javaClass != actualValue.javaClass && !bothNumbers) {
             throw IOException("COS object type changed at $path")
         }
-        when (expected) {
+        when (expectedValue) {
             is COSStream -> {
-                actual as COSStream
-                assertCosDictionaryEquivalent(expected, actual, path, visited, stream = true)
-                val expectedBytes = PDStream(expected).createInputStream().use { it.readBytes() }
-                val actualBytes = PDStream(actual).createInputStream().use { it.readBytes() }
-                if (!expectedBytes.contentEquals(actualBytes)) {
-                    throw IOException("Decoded stream changed at $path")
+                val actualStream = actualValue as COSStream
+                assertCosDictionaryEquivalent(expectedValue, actualStream, path, visited, stream = true, cancellation = cancellation)
+                // PDFBox COSWriter copies raw compressed bytes verbatim on full non-encrypted save.
+                // Equal raw bytes (with /Filter and /DecodeParms already checked) imply equal decoded bytes.
+                val rawEqual = expectedValue.createRawInputStream().use { expectedRaw ->
+                    actualStream.createRawInputStream().use { actualRaw ->
+                        streamsContentEquals(expectedRaw, actualRaw, cancellation)
+                    }
+                }
+                if (!rawEqual) {
+                    val decodedEqual = PDStream(expectedValue).createInputStream().use { expectedDecoded ->
+                        PDStream(actualStream).createInputStream().use { actualDecoded ->
+                            streamsContentEquals(expectedDecoded, actualDecoded, cancellation)
+                        }
+                    }
+                    if (!decodedEqual) throw IOException("Decoded stream changed at $path")
                 }
             }
             is COSDictionary -> assertCosDictionaryEquivalent(
-                expected, actual as COSDictionary, path, visited, stream = false,
+                expectedValue, actualValue as COSDictionary, path, visited, stream = false, cancellation = cancellation,
             )
             is COSArray -> {
-                actual as COSArray
-                if (expected.size() != actual.size()) throw IOException("COS array size changed at $path")
-                repeat(expected.size()) { index ->
-                    assertCosEquivalent(expected.get(index), actual.get(index), "$path[$index]", visited)
+                actualValue as COSArray
+                if (expectedValue.size() != actualValue.size()) throw IOException("COS array size changed at $path")
+                repeat(expectedValue.size()) { index ->
+                    cancellation.throwIfCancelled()
+                    // Pass raw elements; assertCosEquivalent dereferences both sides uniformly.
+                    assertCosEquivalent(
+                        expectedValue.get(index), actualValue.get(index), "$path[$index]", visited, cancellation,
+                    )
                 }
             }
-            is COSString -> if (!expected.bytes.contentEquals((actual as COSString).bytes)) {
+            is COSString -> if (!expectedValue.bytes.contentEquals((actualValue as COSString).bytes)) {
                 throw IOException("COS string changed at $path")
             }
-            is COSName -> if (expected.name != (actual as COSName).name) {
+            is COSName -> if (expectedValue.name != (actualValue as COSName).name) {
                 throw IOException("COS name changed at $path")
             }
-            is COSNumber -> if (expected.toString() != actual.toString()) {
-                throw IOException("COS number changed at $path")
+            is COSNumber -> {
+                val da = expectedValue.doubleValue()
+                val db = (actualValue as COSNumber).doubleValue()
+                if (!da.isFinite() || !db.isFinite() || abs(da - db) > 0.000001) {
+                    throw IOException("COS number changed at $path")
+                }
             }
-            is COSBoolean -> if (expected.value != (actual as COSBoolean).value) {
+            is COSBoolean -> if (expectedValue.value != (actualValue as COSBoolean).value) {
                 throw IOException("COS boolean changed at $path")
             }
             is COSNull -> Unit
-            else -> if (expected.toString() != actual.toString()) {
+            else -> if (expectedValue.toString() != actualValue.toString()) {
                 throw IOException("COS value changed at $path")
             }
         }
+    }
+
+    private fun isMissingDictValue(value: COSBase?, path: String): Boolean {
+        val unwrapped = dereference(value, path)
+        return unwrapped == null || unwrapped is COSNull
+    }
+
+    private fun filterListsEquivalent(
+        expected: COSBase?,
+        actual: COSBase?,
+        path: String,
+        visited: IdentityHashMap<COSBase, MutableSet<COSBase>>,
+        cancellation: CancellationToken,
+    ): Boolean {
+        val expectedValue = dereference(expected, path)
+        val actualValue = dereference(actual, path)
+        val expectedNull = expectedValue == null || expectedValue is COSNull
+        val actualNull = actualValue == null || actualValue is COSNull
+        if (expectedNull || actualNull) return expectedNull && actualNull
+        val expectedList: List<COSBase?> = when (expectedValue) {
+            is COSName -> listOf(expectedValue)
+            is COSArray -> (0 until expectedValue.size()).map { expectedValue.get(it) }
+            else -> return false
+        }
+        val actualList: List<COSBase?> = when (actualValue) {
+            is COSName -> listOf(actualValue)
+            is COSArray -> (0 until actualValue.size()).map { actualValue.get(it) }
+            else -> return false
+        }
+        if (expectedList.size != actualList.size) return false
+        expectedList.indices.forEach { index ->
+            assertCosEquivalent(
+                expectedList[index], actualList[index], "$path[$index]", visited, cancellation,
+            )
+        }
+        return true
     }
 
     private fun assertCosDictionaryEquivalent(
@@ -322,17 +496,35 @@ internal object PdfLinkPostProcessor {
         path: String,
         visited: IdentityHashMap<COSBase, MutableSet<COSBase>>,
         stream: Boolean,
+        cancellation: CancellationToken = CancellationToken(),
     ) {
-        val expectedKeys = expected.keySet().filterTo(HashSet()) { !stream || it != COSName.LENGTH }
-        val actualKeys = actual.keySet().filterTo(HashSet()) { !stream || it != COSName.LENGTH }
+        // PDF spec 7.3.9: dictionary entries with a null value are equivalent to absent entries.
+        val expectedKeys = expected.keySet().filterTo(HashSet()) {
+            (!stream || it != COSName.LENGTH) && !isMissingDictValue(expected.getItem(it), path)
+        }
+        val actualKeys = actual.keySet().filterTo(HashSet()) {
+            (!stream || it != COSName.LENGTH) && !isMissingDictValue(actual.getItem(it), path)
+        }
         if (expectedKeys != actualKeys) throw IOException("COS dictionary keys changed at $path")
         expectedKeys.forEach { key ->
-            assertCosEquivalent(
-                expected.getDictionaryObject(key),
-                actual.getDictionaryObject(key),
-                "$path/${key.name}",
-                visited,
-            )
+            cancellation.throwIfCancelled()
+            // PDF spec 7.4.1: a single filter name and a one-element filter array are equivalent.
+            if (stream && key == COSName.FILTER) {
+                if (!filterListsEquivalent(
+                        expected.getItem(key), actual.getItem(key), "$path/Filter", visited, cancellation,
+                    )) {
+                    throw IOException("COS /Filter changed at $path")
+                }
+            } else {
+                // Use raw getItem so dereference() owns all unwrapping and null semantics.
+                assertCosEquivalent(
+                    expected.getItem(key),
+                    actual.getItem(key),
+                    "$path/${key.name}",
+                    visited,
+                    cancellation,
+                )
+            }
         }
     }
 }

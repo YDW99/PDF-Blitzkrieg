@@ -1,15 +1,15 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.3.0
+// @version      0.3.5
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
+// @noframes
 // @grant        GM_xmlhttpRequest
-// @grant        GM_notification
+// @grant        GM.xmlHttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
-// @connect      localhost
 // @connect      127.0.0.1
 // @connect      *
 // @run-at       document-idle

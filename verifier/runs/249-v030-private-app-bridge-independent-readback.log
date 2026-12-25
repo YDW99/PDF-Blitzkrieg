@@ -1,0 +1,17 @@
+UTC start: 2026-12-24T20:00:04Z
+COMMAND: main independent GitHub get_file_contents directory/file readback for app and bridge; compared to 245 local map
+MATCH app/build.gradle.kts 10577701d8a7a4cbd15e50ca5665aa69af9c38de 1053
+MATCH app/src/androidTest/java/dev/pdfblitzkrieg/AppUiTest.kt ef7176351d356815526293944dedd9ac9df75c68 5897
+MATCH app/src/main/java/dev/pdfblitzkrieg/BridgeForegroundService.kt c6f4c8f56777c8f16af64846242955ea544101ef 3803
+MATCH app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt a063aefe785718be941772fd4187ffc72e8bfe86 17910
+MATCH app/src/main/java/dev/pdfblitzkrieg/OutputStore.kt 0a8a962c6ce60c73f1c21857f52edba2cc9fc60f 12899
+MATCH app/src/main/res/raw/blitzkrieg_extractor_user.js e1592d4677f00b2b7c991acfd86a31cbd32b4fc6 111373
+MATCH bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt a1b3102ba3cd3bd280f5b05bdd0e329a96addc2b 7887
+MATCH bridge/src/main/java/dev/pdfblitzkrieg/bridge/ContractValidator.kt 6f446bee147c839e18c12b278f3cfeadb705d2fe 284
+MATCH bridge/src/main/java/dev/pdfblitzkrieg/bridge/JobStore.kt e8e8e8ddcceebd50d59f92a331c634a3690c6b7b 8910
+MATCH bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeContractTest.kt 6aa2ce4798ca6b77d14f657448a877823ea79469 7566
+APP_6_OF_6_AND_BRIDGE_4_OF_4=PASS
+APP_COMMITS=8ec8ce47649d97d75e8d1e85e778f9d6bb5b0312,0520ce5eb0489c37de74d4bc7404afa787a17af4,b1bead7b467fb037071a8ac2a47ff3e31ac72207
+BRIDGE_COMMIT=efbba677a7dd9697e948dd14e0087dd2153abaaf
+UTC end: 2026-12-24T20:00:04Z
+EXIT_CODE=0

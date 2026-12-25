@@ -1,0 +1,8 @@
+UTC start: 2026-12-24T19:29:26Z
+COMMAND: archive 169 platform-tools auto-install failure before SDK environment fix
+ARCHIVE_EXITS=0,0
+ARCHIVED_EXIT_CODE=1
+bbcbe6df06d0dceb7da4785758d9d382ead43da083ef1adfbcc8c0f10dc9821e  verifier/runs/169-v030-final-clean-build.log
+bbcbe6df06d0dceb7da4785758d9d382ead43da083ef1adfbcc8c0f10dc9821e  verifier/runs/169-v030-final-clean-build-failed-platform-tools-attempt3.log
+UTC end: 2026-12-24T19:29:27Z
+EXIT_CODE=0

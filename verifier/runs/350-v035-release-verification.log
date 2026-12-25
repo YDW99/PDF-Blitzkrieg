@@ -1,0 +1,11 @@
+UTC start: 2026-12-25T20:07:47.947Z
+COMMAND: python3 verifier/tool/verify_release.py --profile verifier/releases/v0.3.5.json --out /mnt/agents/output/app/verifier/runs/350-v035-release-verification-result.json
+{
+  "result": "PASS_LOCAL_ONLY_DEVICE_NOT_RUN",
+  "deviceInstrumentation": "NOT_RUN",
+  "failedChecks": [],
+  "out": "/mnt/agents/output/app/verifier/runs/350-v035-release-verification-result.json"
+}
+
+UTC end: 2026-12-25T20:09:08.982Z
+EXIT_CODE=0

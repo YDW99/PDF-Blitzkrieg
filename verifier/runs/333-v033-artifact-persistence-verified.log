@@ -1,0 +1,5 @@
+UTC=2026-12-25T16:46:19Z
+COMMAND: kimix arti create APK + upload script revision 3 + download both and byte compare
+APK_ARTIFACT_ID=1a2ae186-d432-85fb-8000-1bf409759816 revision=1 size=22513569 sha256=aef2fb2d46549fca8aa99581e61cc9a091a519e6b4ded517a53e5bd710b6ab90 byte_equal=True
+JS_ARTIFACT_ID=1a2add41-d222-8eb5-8000-1bf4007e3d63 revision=3 size=122696 sha256=5f698325dff937605a79fd27ded3324253f1844bfaa737aa2b1a14437715d666 byte_equal=True
+RC=0

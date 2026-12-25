@@ -1,0 +1,12 @@
+UTC start: 2026-12-24T19:53:10Z
+COMMAND: compute local git hash-object and sizes for all manifest group files
+LOCAL_GIT_BLOB_MAP_FILES=129
+app 6
+bridge 4
+core 15
+userscript 24
+verifier_code 9
+evidence 66
+docs 5
+UTC end: 2026-12-24T19:53:26Z
+EXIT_CODE=0

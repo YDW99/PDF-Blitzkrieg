@@ -1,0 +1,13 @@
+UTC start: 2026-12-24T19:52:24Z
+COMMAND: verify local acceptance gates 1-6 and write exact remote sync groups without uploading anything
+GROUP app: files=6 bytes=152935
+GROUP bridge: files=4 bytes=24647
+GROUP core: files=15 bytes=154004
+GROUP userscript: files=24 bytes=555481
+GROUP verifier_code: files=9 bytes=73941
+GROUP evidence: files=66 bytes=158492
+GROUP docs: files=5 bytes=57816
+LOCAL_ACCEPTANCE_GATES_1_TO_6=PASS
+REMOTE_WRITES_STARTED=NO
+UTC end: 2026-12-24T19:52:27Z
+EXIT_CODE=0

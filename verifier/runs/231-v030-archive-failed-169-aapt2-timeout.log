@@ -1,0 +1,10 @@
+UTC start: 2026-12-24T19:19:18Z
+COMMAND: cp 169 failure log/exit to immutable attempt-1 archive names; verify active Gradle/AAPT2 absence
+ARCHIVE_COPY_EXITS=0,0
+f637169e498cec60431411e11269fa0ba3f3dc9d2be523e8bb0a59bf395a1dc6  verifier/runs/169-v030-final-clean-build.log
+f637169e498cec60431411e11269fa0ba3f3dc9d2be523e8bb0a59bf395a1dc6  verifier/runs/169-v030-final-clean-build-failed-aapt2-attempt1.log
+ARCHIVE_169_EXIT=1
+--- active Gradle/AAPT2 processes ---
+ACTIVE_PROCESS_DETECTED=NO
+UTC end: 2026-12-24T19:19:18Z
+EXIT_CODE=0

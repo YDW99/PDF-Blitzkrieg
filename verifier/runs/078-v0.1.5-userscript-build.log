@@ -1,0 +1,157 @@
+
+> blitzkrieg-extractor@0.1.5 typecheck
+> tsc --noEmit
+
+
+> blitzkrieg-extractor@0.1.5 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: fetch fallback discovers the bridge without any GM API
+ok 1 - fetch fallback discovers the bridge without any GM API
+  ---
+  duration_ms: 20.951208
+  ...
+# Subtest: fallback storage is memory-only rather than page localStorage
+ok 2 - fallback storage is memory-only rather than page localStorage
+  ---
+  duration_ms: 0.22444
+  ...
+# Subtest: legacy GM lexical binding works without a globalThis property
+ok 3 - legacy GM lexical binding works without a globalThis property
+  ---
+  duration_ms: 10.124379
+  ...
+# Subtest: fetch fallback returns binary image bodies and response headers
+ok 4 - fetch fallback returns binary image bodies and response headers
+  ---
+  duration_ms: 1.697232
+  ...
+# Subtest: legacy GM API accepts a healthy cached port
+ok 5 - legacy GM API accepts a healthy cached port
+  ---
+  duration_ms: 0.46133
+  ...
+# Subtest: modern GM API probes all candidates together and persists the lowest healthy port
+ok 6 - modern GM API probes all candidates together and persists the lowest healthy port
+  ---
+  duration_ms: 0.950111
+  ...
+# Subtest: all unavailable ports return null after exactly eleven probes
+ok 7 - all unavailable ports return null after exactly eleven probes
+  ---
+  duration_ms: 0.69029
+  ...
+# Subtest: a request host that ignores timeout is aborted by the local watchdog
+ok 8 - a request host that ignores timeout is aborted by the local watchdog
+  ---
+  duration_ms: 16.759255
+  ...
+# Subtest: fixture 1: article, heading and bold run
+ok 9 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 149.332141
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 10 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 87.116807
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 11 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 61.768054
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 12 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 49.170443
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 13 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 50.027534
+  ...
+# Subtest: bounded page preparation activates lazy content and restores scroll
+ok 14 - bounded page preparation activates lazy content and restores scroll
+  ---
+  duration_ms: 76.474907
+  ...
+# Subtest: extractor reads common lazy URLs and excludes hidden placeholders
+ok 15 - extractor reads common lazy URLs and excludes hidden placeholders
+  ---
+  duration_ms: 97.141526
+  ...
+# Subtest: preparation remains bounded when a page grows forever
+ok 16 - preparation remains bounded when a page grows forever
+  ---
+  duration_ms: 20.642738
+  ...
+# Subtest: page preparation honors cancellation and still restores scroll
+ok 17 - page preparation honors cancellation and still restores scroll
+  ---
+  duration_ms: 18.207946
+  ...
+# Subtest: visual slices prefer element bottoms and remain continuous
+ok 18 - visual slices prefer element bottoms and remain continuous
+  ---
+  duration_ms: 1.280071
+  ...
+# Subtest: visual slices use the A4 content ratio without boundaries
+ok 19 - visual slices use the A4 content ratio without boundaries
+  ---
+  duration_ms: 0.12454
+  ...
+# Subtest: visual slices do not emit a tiny trailing page
+ok 20 - visual slices do not emit a tiny trailing page
+  ---
+  duration_ms: 0.07486
+  ...
+# Subtest: visual slices enforce the page cap and report truncation
+ok 21 - visual slices enforce the page cap and report truncation
+  ---
+  duration_ms: 0.0771
+  ...
+# Subtest: visual slice planning rejects empty dimensions and normalizes an invalid cap
+ok 22 - visual slice planning rejects empty dimensions and normalizes an invalid cap
+  ---
+  duration_ms: 0.336561
+  ...
+# Subtest: visual text lines are assigned once and clipped into their owning slice
+ok 23 - visual text lines are assigned once and clipped into their owning slice
+  ---
+  duration_ms: 0.35874
+  ...
+# Subtest: visual text layout enforces per-slice and per-run budgets with a warning signal
+ok 24 - visual text layout enforces per-slice and per-run budgets with a warning signal
+  ---
+  duration_ms: 3.783943
+  ...
+# Subtest: visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+ok 25 - visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+  ---
+  duration_ms: 0.21046
+  ...
+# Subtest: visual capture propagates cancellation before cloning or rasterization
+ok 26 - visual capture propagates cancellation before cloning or rasterization
+  ---
+  duration_ms: 55.193189
+  ...
+# Subtest: article extraction explicitly identifies its non-visual layout
+ok 27 - article extraction explicitly identifies its non-visual layout
+  ---
+  duration_ms: 62.392635
+  ...
+1..27
+# tests 27
+# suites 0
+# pass 27
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3688.358673
+
+> blitzkrieg-extractor@0.1.5 build
+> node scripts/build.mjs
+

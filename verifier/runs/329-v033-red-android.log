@@ -1,0 +1,4 @@
+UTC=2026-12-25T16:43:39Z
+COMMAND: gradle :core:testDebugUnitTest --tests ...linkFragmentSanitizerDropsTinySliversAndExactDuplicatesBeforeCounting (pre-fix)
+RESULT: FAIL linkFragmentSanitizerDropsTinySliversAndExactDuplicatesBeforeCounting => java.lang.AssertionError: expected:<2> but was:<5>
+RC=1

@@ -1,0 +1,508 @@
+{
+  "createdUTC": "2026-12-25T15:48:33.040802+00:00",
+  "privateRepo": {
+    "owner": "YDW99",
+    "repo": "PDF-Blitzkrieg",
+    "branch": "main",
+    "expectedBaseSha": "10dca08b42d7f5a05e63a5f0e0065e1b76eaf7c1",
+    "files": [
+      {
+        "path": "app/build.gradle.kts",
+        "size": 1054,
+        "gitBlob": "a23ac441dbfd41ca817f85d825f1e7d85d612b15",
+        "sha256": "7ee68029b64b3db3661934a323d4add71fd912d40078b127c2f7e8124c245a7f",
+        "kind": "modified"
+      },
+      {
+        "path": "app/src/androidTest/java/dev/pdfblitzkrieg/AppUiTest.kt",
+        "size": 5897,
+        "gitBlob": "4d7e5495486ecc5cb0d393d7f2a942bd47ca04c2",
+        "sha256": "cdf3cb4e01adac8da3dcef532f8c85ac7094dec316c603d5fef60917185f25f3",
+        "kind": "modified"
+      },
+      {
+        "path": "app/src/main/res/raw/blitzkrieg_extractor_user.js",
+        "size": 119842,
+        "gitBlob": "59078ce3b851385e0cebaa1f5dde6fe755d36f8b",
+        "sha256": "ad5cfbf33b1a12a86a574050130eb0a534f35682ad87a194abb61bf5aeb561d5",
+        "kind": "modified"
+      },
+      {
+        "path": "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt",
+        "size": 9431,
+        "gitBlob": "c42088da90498f81ad0ee504654069941aff8530",
+        "sha256": "82c298341ba74943b63c34a94acb1a690734605142c0026e3e1dd0b0956f81a9",
+        "kind": "modified"
+      },
+      {
+        "path": "bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeContractTest.kt",
+        "size": 11265,
+        "gitBlob": "28e7c6f43acc7f4b70d0ebf7b7538672b836560b",
+        "sha256": "3a0d9f2e29c9466c34cb8f0add56804abee4724594cf0f0a0a61150145ab6519",
+        "kind": "modified"
+      },
+      {
+        "path": "core/src/main/java/dev/pdfblitzkrieg/core/PreparedPage.kt",
+        "size": 14155,
+        "gitBlob": "8f6702c5c759ec74dcc55141abda4830db16d06a",
+        "sha256": "ff93240b5ebcad012e9b66243b4902a92a1fe8e8be9bb278e818f6a92131c02b",
+        "kind": "modified"
+      },
+      {
+        "path": "core/src/test/java/dev/pdfblitzkrieg/core/StructuredPagePreparerTest.kt",
+        "size": 6398,
+        "gitBlob": "2031583e258d74257a68ad932df35877208ab74c",
+        "sha256": "173cd2a6bd2319fb4a21c2bb73a107307d69b2ad8fb0d12c7e743d190b4c68a0",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/dist/Blitzkrieg-Extractor.user.js",
+        "size": 119842,
+        "gitBlob": "59078ce3b851385e0cebaa1f5dde6fe755d36f8b",
+        "sha256": "ad5cfbf33b1a12a86a574050130eb0a534f35682ad87a194abb61bf5aeb561d5",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/dist/bridge.cjs",
+        "size": 6831,
+        "gitBlob": "be17dcc2b86b37af5042ef791522218c4fb6b83d",
+        "sha256": "c91aa61c0ad007567668ff010ab48aaba2d037145c7002b9f1bca4eab415b878",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/dist/structured-browser.js",
+        "size": 64272,
+        "gitBlob": "69f3acf85b089e3f583f5be9a3b26741f4962294",
+        "sha256": "38f47381d71216364102d65abf4ac953e895eb77bc9ca1aeb921b0d10f8695b4",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/dist/structured.cjs",
+        "size": 61807,
+        "gitBlob": "53589454e15b40dcbbf6738c9206bd9bdedd42b9",
+        "sha256": "c047c0018245c52b70d50b798fd2b96d9d6cbd688c69ad67ad18ec90e66bde60",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/dist/visual-browser.js",
+        "size": 47280,
+        "gitBlob": "561fa855951d9377be0ad9a810004f69a37ec97e",
+        "sha256": "13b8529a1d05810f681bf8514ae17ba6e57692ee09a21cded9630f0536c6c3d0",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/dist/visual.cjs",
+        "size": 45495,
+        "gitBlob": "7c80709a9018e1dd5f0df7f4756ede6a5b2fe92b",
+        "sha256": "db865e8539de064b577b0201a5336d1c48e2d3cda580e32674b7355f3ab344cb",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/package-lock.json",
+        "size": 44321,
+        "gitBlob": "8a66e2e9eebf492bb2e1cc2a566d9159c6fdf95e",
+        "sha256": "4f1229a2ab85326c67b3d9a07cc58f85e9434aa9577e29dc85cefbc3f73835b1",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/package.json",
+        "size": 399,
+        "gitBlob": "60ed50134a820cfec1192ba6e7e41dc6b9ce0a2f",
+        "sha256": "d5bde2782b19f03268ba67d1956bcba9bb52003d8dd717ceaaef7e3f8079c9bd",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/scripts/verify-workflow.js",
+        "size": 13245,
+        "gitBlob": "bb56bc8eef8dbc115b27d48c0b578ddcc7465c57",
+        "sha256": "c53be4b8b4ccd0a8c4385dc34c3d3d30f802c5b4ab4e3e01113bcd9df72c00a0",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/src/bridge.ts",
+        "size": 6053,
+        "gitBlob": "e4087b7385ec1fa2668b77eba228548cd2ad56ec",
+        "sha256": "cc8fcab59c61dab1e5be6916e6a8d40dd93398b8eb051fc14c9ea60a4a5ae5ec",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/src/meta.js",
+        "size": 576,
+        "gitBlob": "03dc4eb026ab6a9a225b96e1cd8ac69e909e4b5c",
+        "sha256": "e93457e5d412002c62ced27ceaea48848c89dbd04ba0309cdcb4a18a7e201ece",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/src/structured.ts",
+        "size": 30376,
+        "gitBlob": "1d8899140cf836f84a86d26d91c52dba761f739d",
+        "sha256": "dfa431963a2544a2bb16ddcc012b5cd274085641a1ba598b0db670e8029294b3",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/src/visual.ts",
+        "size": 39898,
+        "gitBlob": "bf091f35c48bb69cda90ce9a088c913be53afd30",
+        "sha256": "ea06781e846229362e4ffb4d2aa91d1e8d1d173d87dc2d683d3eba1e81a67887",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/test/bridge.test.mjs",
+        "size": 5835,
+        "gitBlob": "bbcd9e0f3d85743c7154afdf6814676c626fd827",
+        "sha256": "a22c04eaa37294f8dd230d0651273a8ed4a04f9b060fe4c208027791ca37c30d",
+        "kind": "modified"
+      },
+      {
+        "path": "userscript/test/e2e/entry.ts",
+        "size": 373,
+        "gitBlob": "561d31db911ed5f75a47c77f490e2bdc38ba6dfd",
+        "sha256": "33816ba416bb6bb8114d6623daa7ec40e77823a33ef26d5af6de3bbb3c535462",
+        "kind": "new"
+      },
+      {
+        "path": "userscript/test/e2e/fixture.html",
+        "size": 3041,
+        "gitBlob": "9c21edb7f7cc15aec4a55313bc38f8e5c84ce84d",
+        "sha256": "0e8e67e58bf0a0d3da452810794da77e8f06af0eaa7ef257e7f00601563e4ae9",
+        "kind": "new"
+      },
+      {
+        "path": "userscript/test/e2e/run_fixture.py",
+        "size": 6785,
+        "gitBlob": "01e285237a84f2196c7efb1c9baeb13528c54377",
+        "sha256": "7c1253a75b5509bc77f6370ad8e6aadad03cee211fc6f42de432d9b4c02fa006",
+        "kind": "new"
+      },
+      {
+        "path": "userscript/test/structured.test.mjs",
+        "size": 20439,
+        "gitBlob": "05c8e76bfff371409a02ea521de22fc30ff73135",
+        "sha256": "b7c358d1448d5246c79d7f7a5b2a0a8c35ceb73efd19a3d265b59b66472fe84c",
+        "kind": "modified"
+      },
+      {
+        "path": "verifier/README.md",
+        "size": 12475,
+        "gitBlob": "7d5fe9d4f585639b75b2f8613b43c59e4d493b41",
+        "sha256": "37dcf2c63ef5e1d176a1a9ec6d329f1eeecc86ec2203d0fc028de11f4b1b09ba",
+        "kind": "modified"
+      },
+      {
+        "path": "verifier/runs/301-v031-red-userscript-regressions.exit",
+        "size": 2,
+        "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/301-v031-red-userscript-regressions.log",
+        "size": 18793,
+        "gitBlob": "8b6d912f489e18f41cb0f36a44beb8317ef9cfd0",
+        "sha256": "5f31468fa978398c65ac3a6da981e5b6c9ba60806378f4e08a895d5077931e0d",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/302-v031-red-userscript-clean.exit",
+        "size": 2,
+        "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/302-v031-red-userscript-clean.log",
+        "size": 19110,
+        "gitBlob": "77203781c4a3e34bbc8bf331c222fddab620ff51",
+        "sha256": "d7de50ad98c101a8dc227b32fa886e4dacdcb479be4fa9fc0f3bc93c62306441",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/303-v031-red-android-jvm-aborted-fuse-jdk.exit",
+        "size": 4,
+        "gitBlob": "fc902f4f956b349ac5763a01f37a53ee607614d5",
+        "sha256": "ca2ebdf97d7469496b1f4b78958f9dc8447efdcb623953fee7b6996b762f6fff",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/303-v031-red-android-jvm-aborted-fuse-jdk.log",
+        "size": 342,
+        "gitBlob": "61360d0a58fd3b749543618e6436293ab9d246c7",
+        "sha256": "102c376304eca3f32e6abf80ba9050a563d53f35980b9e7a555b8065090315bb",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/305-v031-red-android-jvm.exit",
+        "size": 2,
+        "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/305-v031-red-android-jvm.log",
+        "size": 1517,
+        "gitBlob": "078d4ca14e2a6f261602b50a6cc0dc7359483327",
+        "sha256": "b6b4250ffb4349a93be18045f74ed9df47dab03dafec2a93a154fb9daeb2910b",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/306-v031-red-android-jvm.exit",
+        "size": 2,
+        "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/306-v031-red-android-jvm.log",
+        "size": 494,
+        "gitBlob": "363b0082e4cb12bbc3782251ddeb9881edcd27b2",
+        "sha256": "fa2b76274705579d2c9bda1c5b6569d409a99323bace99f567a9c4ba55f7845c",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/307-v031-green-userscript.exit",
+        "size": 2,
+        "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/307-v031-green-userscript.log",
+        "size": 18436,
+        "gitBlob": "7675333c48cbedca972f3862a8d2867354479359",
+        "sha256": "5caebd4cf92e366dd8d85f7450bd349684f0a529d00c15a5d3129eb91035434a",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/309-v031-green-userscript.exit",
+        "size": 2,
+        "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/309-v031-green-userscript.log",
+        "size": 16721,
+        "gitBlob": "e35a5e0acf8f2b857da508d085284be76c0d5681",
+        "sha256": "0a4ea106562e105d5800dc71092d68908e6abd090d527c14a02948a4fb5a6654",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/310-v031-green-userscript.exit",
+        "size": 2,
+        "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/310-v031-green-userscript.log",
+        "size": 15643,
+        "gitBlob": "bd9a9a6b63c6974aff344c7722f1d85dcb970020",
+        "sha256": "b2a2956d8cf4c2b635237a691b4ada9fee8e29db045eedd17a0dd71d6e1d3855",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/311-v031-g4-green-jvm.exit",
+        "size": 2,
+        "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/311-v031-g4-green-jvm.log",
+        "size": 212,
+        "gitBlob": "c90a126fe220892cf56935804132a197d87f65d2",
+        "sha256": "4f59a5a312743015cc224a291f483efea3b181b22fc71eb5d881fb2330264b32",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/312-v031-g3-chromium-fixture.exit",
+        "size": 2,
+        "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/312-v031-g3-chromium-fixture.log",
+        "size": 552,
+        "gitBlob": "5fec862a2e9e44afcf82db413d3d438e4441c9d4",
+        "sha256": "80519add8c670f04b9f7a89b4b3776a902e3f321a70681cab3a97f1ea19169da",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/313-v031-green-userscript.exit",
+        "size": 2,
+        "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/313-v031-green-userscript.log",
+        "size": 15639,
+        "gitBlob": "98212a75bd5e0d2b2624bd69a532976a9d162c22",
+        "sha256": "1d35087ec55f7d38f52b35af5987489052063163cf33b6b85bd0822a75c0447b",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/314-v031-g5-clean-build.exit",
+        "size": 2,
+        "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/314-v031-g5-clean-build.log",
+        "size": 559,
+        "gitBlob": "c15a99db3a447fd6362a77bebc8f7651bb3a0735",
+        "sha256": "53228125f13acef2a2cceb32756ed25dde8f3917c85529b2f18870cafca0829b",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/315-v031-four-path-workflow.exit",
+        "size": 2,
+        "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/315-v031-four-path-workflow.json",
+        "size": 2318,
+        "gitBlob": "2d2d9ab990cc54523bea7fa3761463bf74475cf5",
+        "sha256": "0b028757f45499e0624e0305a2f7ac166e229c487f8c46536f118f99c1c0ed98",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/315-v031-four-path-workflow.log",
+        "size": 295,
+        "gitBlob": "74af513d4e15dd9899558e58ec6320d66cf91a17",
+        "sha256": "4c76c0a4a792ba2de260429e816992a527c7e8deb84d610049d04002476ded9f",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/316-v031-final-clean-build.exit",
+        "size": 2,
+        "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/316-v031-final-clean-build.log",
+        "size": 10793,
+        "gitBlob": "f051f4c7370b0b99d21aa1888c696183ea209b2d",
+        "sha256": "d6393dcec6b2df1f3fe502b604fd389d8bf3f6ceda77b99c1e039ca8e42e8945",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/317-v031-v3-script-run-failed.exit",
+        "size": 2,
+        "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/317-v031-v3-script-run-failed.log",
+        "size": 4109,
+        "gitBlob": "68eccba0b04152902575161cf519bc1dfdd079f3",
+        "sha256": "0ebb9b500700b98d461e8ece1f399a35f20940bdce6c9c74c3e93cb26c057e0d",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/318-v031-v4-final-verifier.exit",
+        "size": 2,
+        "gitBlob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/318-v031-v4-final-verifier.log",
+        "size": 3921,
+        "gitBlob": "8cc1e1565bf13204a7988da0b5c4ffb49099e029",
+        "sha256": "571300c1b3bb3da73e1cf36be8f9836a28f28cad89911df4c61871cb1189c5f4",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/319-v031-v4-final-verifier-pass.exit",
+        "size": 2,
+        "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/319-v031-v4-final-verifier-pass.log",
+        "size": 3971,
+        "gitBlob": "0ead5b5a696b196efbc0eac8b7349c493944017f",
+        "sha256": "2d2f3026529beed44c555e7ece67678c81c29ccdae635ed001f088da13eb9460",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/320-v031-artifact-revision2-persistence.exit",
+        "size": 2,
+        "gitBlob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/runs/320-v031-artifact-revision2-persistence.log",
+        "size": 529,
+        "gitBlob": "c9cab7dfdc233160f3a12166a6fe2ddb17425b24",
+        "sha256": "e35c5b1e2a80df5ab30aabcd731cc01dcad2d852e6903dee465a7606e9e92c7e",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/v3/acceptance.md",
+        "size": 5013,
+        "gitBlob": "5fdc6faa7d155c2f1d9b7d024cd0e67d8435f130",
+        "sha256": "73572319da02e52d76ed8835509321adc51bc8babf4b50a120d69517fcc6fe5f",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/v3/verify_v031.py",
+        "size": 11113,
+        "gitBlob": "5a5effb9d55ebcab9713c428d37a32c52f933e78",
+        "sha256": "53a0955c66694c58d8131e1fbb937fca07782e826be694b9348bf082eb1b81b3",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/v4/acceptance.md",
+        "size": 1318,
+        "gitBlob": "836d385d764790aa6f3cef3de50112d338c9d02c",
+        "sha256": "16d851923917b8102b628c0a048bda293feb92d8aff43278e358fb86dbf37572",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/v4/check_github_readback.py",
+        "size": 1004,
+        "gitBlob": "7a195c67c095d3dfdf8cf9e3e45b9cdfec97f830",
+        "sha256": "385e8002c0ab23fecd5af01cdf366c489ea1c080a35eb0a6aba7bfdd87b8688f",
+        "kind": "new"
+      },
+      {
+        "path": "verifier/v4/verify_v031.py",
+        "size": 11116,
+        "gitBlob": "55f63a7bf6f3e8cd246acdc4c2d89ae1a9b77381",
+        "sha256": "d2568f0113adf8b861260c4623179e37f802676a15e5ad0dcea95ed5314e3d3e",
+        "kind": "new"
+      }
+    ],
+    "invariants": [
+      "Do not modify verifier/runs/117-v016-portal-contract.json (remote blob 9176905431945f86e9d444d4e7d5d293671e90ec size 158687)",
+      "Do not touch dependabot branch or verifier/sync-payload",
+      "Do not upload APK, OTF, local.properties, or credentials",
+      "Push sequentially; large script >100KB requires per-file blob sha+size readback and fix-forward on mismatch",
+      "At fixed final main commit, collect listing {path:{sha,size}} and run verifier/v4/check_github_readback.py with this manifest"
+    ]
+  },
+  "publicRepo": {
+    "owner": "YDW99",
+    "repo": "PDF-Blitzkrieg-Userscript",
+    "branch": "main",
+    "expectedBaseSha": "c3acb726a3365c72e620e6860e32c9a339c76f06",
+    "step1_script": {
+      "path": "Blitzkrieg-Extractor.user.js",
+      "localSource": "userscript/dist/Blitzkrieg-Extractor.user.js",
+      "size": 119842,
+      "gitBlob": "59078ce3b851385e0cebaa1f5dde6fe755d36f8b",
+      "sha256": "ad5cfbf33b1a12a86a574050130eb0a534f35682ad87a194abb61bf5aeb561d5"
+    },
+    "step2_readme": "After step1 fixed commit SHA is known, update README script URLs pointing to 3536197e4adf41e7b3ca255d4e29a17d74e7a730 (and v0.3.0 labels/hashes as applicable) to the fixed step1 commit; keep repo to script+README only; verify blob readback and jsDelivr/Raw fixed-commit download bytes."
+  }
+}

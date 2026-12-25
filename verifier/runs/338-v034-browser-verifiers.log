@@ -1,0 +1,1106 @@
+UTC start: 2026-12-25T19:15:05.578Z
+COMMAND: playwright-cli run-code --filename=/tmp/v034-browser-wrapper-338.js
+### Result
+{"visual":{"status":"passed","generatedAt":"2026-12-25T19:15:07.889Z","runNonce":"1798226106464-mrdtoz","outputDir":"/tmp/v034-browser-reports-338/visual","bundleSha256":"ff580c5fe07dc02732cb188a8cba7110f6101719edb454c74d0b56bf6f51c8fe","browser":"Chromium via playwright-cli","userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.0.0 Safari/537.36","fixture":"06-portal-visual.html","viewportCss":{"width":390,"height":844},"pages":3,"layout":"visual","widthHintChecked":499,"textRuns":48,"wrappedLineBoxes":2,"wrappedRuns":["Selectable English text 与中文换行文本必须按","浏览器实际行框保存，复制顺序保持自然。"],"hiddenTextExcluded":true,"crossSlice":{"totalOccurrences":1,"matchPages":[1]},"textBudget":{"budget":2000,"truncated":true,"acceptedRuns":2000},"warnings":[],"resourceFailure":{"warnings":["页面过长，视觉快照已达到页数上限","可见文字过多或坐标不受支持，可选择文本层已按上限截断；视觉页面不受影响","1 个视觉资源地址不可用，已保留其布局位置"],"pageCount":1},"blankError":"VISUAL_RENDER_FAILED","cancellationError":"CANCELLED","consoleErrors":[],"expectedConsoleErrors":["Failed to load resource: net::ERR_UNSAFE_PORT http://127.0.0.1:9/definitely-unavailable.png","Failed to load resource: net::ERR_UNSAFE_PORT http://127.0.0.1:9/definitely-unavailable.png","Failed to load resource: net::ERR_UNSAFE_PORT http://127.0.0.1:9/definitely-unavailable.png"],"pageErrors":[],"realSohu":"not_run: m.sohu.com redirects to /limit/ in this environment","realBilibili":"not_run","realXBrowser":"not_run: no physical X Browser device attached","realAndroidTextExtraction":"not_run_by_this_browser_check","pdfReaderSelection":"not_run_by_this_browser_check"},"structured":{"status":"passed","generatedAt":"2026-12-25T19:15:08.365Z","runNonce":"1798226107945-i8f7eq","outputDir":"/tmp/v034-browser-reports-338/structured","bundleSha256":"d162e48a523f7ab982ef022a14584224796ef578fdff26f22e8e15ffc5f2a239","browser":"Chromium via playwright-cli","userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.0.0 Safari/537.36","fixture":"08-structured-elements.html","viewportCss":{"width":390,"height":844},"contractVersion":3,"layout":"structured","sourcePages":2,"elementCounts":{"rect":10,"text":17,"image":4,"role:image":1,"role:icon":1,"role:fallback":2},"localResourceRefs":["img://icon-0","img://fallback-1","img://fallback-2"],"localPixelChecks":[{"ref":"img://icon-0","width":28,"height":28,"alphaRatio":0.5867346938775511,"blueInk":44},{"ref":"img://fallback-1","width":96,"height":48,"alphaRatio":1,"blueInk":4464},{"ref":"img://fallback-2","width":340,"height":116,"alphaRatio":0.996551724137931,"blueInk":0}],"localResourcesBoundedToOwnRegions":true,"ordinaryResourceDecoded":true,"legacyWholePageImageBlocks":0,"hiddenTextExcluded":true,"domOrderRetained":true,"crossPageImages":[{"pageIndex":0,"x":250,"y":550,"ref":"img://structured-1"},{"pageIndex":1,"x":250,"y":-20,"ref":"img://structured-1"}],"crossPageComplement":{"sliceH0":570,"vis0":20,"vis1":50},"warnings":["2 处画布或复杂背景已按独立局部图像保留，未生成整页截图"],"consoleErrors":[],"pageErrors":[],"realXBrowser":"not_run: no physical X Browser device attached","realAndroidPdf":"not_run_by_this_browser_check","pdfReaderSelection":"not_run_by_this_browser_check"},"covers":{"status":"passed","generatedAt":"2026-12-25T19:15:09.211Z","runNonce":"1798226108430-mgxi6q","outputDir":"/tmp/v034-browser-reports-338/covers","bundleSha256":"","browser":"Chromium via playwright-cli","fixture":"07-bilibili-covers.html","placeholder":{"width":1,"height":1},"requestCounts":{"cover":1,"avif":1,"retry":2,"missing":1},"coverRequests":1,"duplicateCoverRequests":0,"deduplicationBudgetOk":true,"retry":{"attempts":2,"recovered":true},"avif":{"requests":1,"decodedAndNormalized":true},"permanentFailure":{"requests":1,"brokenIconOrAltPixels":false,"bounded":true},"coverColorsOk":true,"pixels":{"mime":"image/jpeg","width":390,"height":481,"results":[{"id":"cover-a","red":210.8,"green":66.2,"blue":72.6,"samples":25},{"id":"cover-b","red":210.8,"green":66.2,"blue":72.6,"samples":25},{"id":"cover-c","red":210.16,"green":66.68,"blue":72.6,"samples":25},{"id":"cover-avif","red":221.12,"green":59.12,"blue":81.4,"samples":25},{"id":"cover-retry","red":210.44,"green":66.04,"blue":73.4,"samples":25},{"id":"cover-missing","nonBgPixels":0,"totalPixels":11661,"background":[240,240,240]}]},"warnings":["1 个视觉资源地址不可用，已保留其布局位置"],"textRuns":9,"pageErrors":[],"consoleErrors":[],"realBilibili":"not_run: deterministic local fixture only","realXBrowser":"not_run","realTampermonkey":"not_run","pdfReaderSelection":"not_run_by_this_browser_check"},"workflow":{"status":"passed","generatedAt":"2026-12-25T19:15:35.373Z","runNonce":"1798226109264-p4t8iv","outputDir":"/tmp/v034-browser-reports-338/workflow","userscriptVersion":"0.3.4","bundleSha256":"4ea459d0222fd8345dcad4d81ddabe66a31389e8636278e1c2f8124bc68031cf","browser":"Chromium via playwright-cli","bridge":"mocked HTTP responses; not an Android device test","authWrongTokenStatus":401,"menuTokenRePaired":true,"polled202ToComplete":true,"postAttempts":5,"busy409Verified":true,"downloadsObserved":1,"menus":["设置本地桥令牌","打开本地 App 配对","使用元素保真布局（默认）","使用整页快照（兼容模式）","使用正文重排（文章模式）","打印选项（纸张／方向／边距／页范围）"],"printOptionsByMode":{"structured":{"paper":"letter","orientation":"landscape","margins":{"top":10,"right":20,"bottom":30,"left":40},"pageRange":"1-2"},"article":{"paper":"letter","orientation":"landscape","margins":{"top":10,"right":20,"bottom":30,"left":40},"pageRange":"1-2"},"visualCompatibility":{"paper":"letter","orientation":"landscape","margins":{"top":10,"right":20,"bottom":30,"left":40},"pageRange":"1-2"},"fallback":{"paper":"letter","orientation":"landscape","margins":{"top":10,"right":20,"bottom":30,"left":40},"pageRange":"1-2"}},"structured":{"contractVersion":3,"sourcePages":6,"textElements":48,"rectElements":40,"imageElements":7,"ordinaryResourceCount":1,"status":"元素保真 PDF 已生成 · 1 条警告","printOptions":{"paper":"letter","orientation":"landscape","margins":{"top":10,"right":20,"bottom":30,"left":40},"pageRange":"1-2"},"uriLinks":1,"goToLinks":1,"linkFragments":4,"destinations":1,"invalidPaperRejected":true},"article":{"sourcePages":1,"status":"正文重排 PDF 已生成 · 1 页"},"visualCompatibility":{"contractVersion":1,"sourcePages":7,"status":"整页快照 PDF 已生成 · 7 页"},"fallback":{"sourcePages":1,"status":"正文重排 PDF 已生成 · 1 条警告"},"pageErrors":[],"consoleErrors":[],"realSohu":"not_run","realXBrowser":"not_run"}}
+### Ran Playwright code
+```js
+await (async page => {
+  const results = {};
+  globalThis.__BK_VERIFY_CONFIG__ = {"fixtureUrl": "http://127.0.0.1:35343/06-portal-visual.html", "outputDir": "/tmp/v034-browser-reports-338/visual"};
+  const fn_visual = // Visual browser regression. Run build-test first, then via playwright-cli:
+// playwright-cli run-code --filename=scripts/verify-visual.js
+// Optional config via globalThis.__BK_VERIFY_CONFIG__ / window.__BK_VERIFY_CONFIG__:
+// { fixtureUrl, bundlePath, bundleUrl, outputDir, expectedWidthHint }
+async page => {
+  const injected = (typeof globalThis !== "undefined" && globalThis.__BK_VERIFY_CONFIG__) || {};
+  const pageConfig = await page.evaluate(() => window.__BK_VERIFY_CONFIG__ || {}).catch(() => ({}));
+  const config = { ...injected, ...pageConfig };
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const output = config.outputDir || `/tmp/pdf-blitzkrieg-verify/${nonce}-visual`;
+  const bundlePath = config.bundlePath || "/mnt/agents/output/app/userscript/test/.build/visual-browser.js";
+  const target = await page.context().newPage();
+  const consoleErrors = [];
+  const expectedConsoleErrors = [];
+  const pageErrors = [];
+  let phase = "portal";
+  const onConsole = message => {
+    if (message.type() !== "error") return;
+    const combined = `${message.text()} ${message.location ? (message.location() || {}).url || "" : ""}`;
+    if (phase === "resourceFailure" && /127\.0\.0\.1:9/.test(combined)) expectedConsoleErrors.push(combined);
+    else consoleErrors.push(combined);
+  };
+  const onPageError = error => pageErrors.push(String(error));
+  target.on("console", onConsole);
+  target.on("pageerror", onPageError);
+
+  const saveHref = async (filename, href) => {
+    const pending = target.waitForEvent("download");
+    await target.evaluate(({ filename, href }) => {
+      const anchor = document.createElement("a");
+      anchor.download = filename;
+      anchor.href = href;
+      document.documentElement.append(anchor);
+      anchor.click();
+      anchor.remove();
+    }, { filename, href });
+    await (await pending).saveAs(`${output}/${filename}`);
+  };
+  const saveJson = async (filename, value) => {
+    const pending = target.waitForEvent("download");
+    await target.evaluate(({ filename, value }) => {
+      const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.download = filename;
+      anchor.href = href;
+      document.documentElement.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    }, { filename, value });
+    await (await pending).saveAs(`${output}/${filename}`);
+  };
+  const sha256Hex = async text => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  };
+  const loadBundle = async () => {
+    if (config.bundleUrl) {
+      const response = await fetch(config.bundleUrl, { cache: "no-store" });
+      if (!response.ok) throw new Error(`bundle fetch failed HTTP ${response.status}`);
+      const source = await response.text();
+      await target.addScriptTag({ content: source });
+      return sha256Hex(source);
+    }
+    const handle = await target.addScriptTag({ path: bundlePath });
+    const source = await handle.evaluate(el => el.textContent || "");
+    return sha256Hex(source);
+  };
+
+  try {
+    const fixtureUrl = config.fixtureUrl || (page.url() && page.url() !== "about:blank" ? page.url() : "");
+    if (!fixtureUrl) throw new Error("fixtureUrl is required");
+    await target.goto(fixtureUrl, { waitUntil: "load" });
+    if ((await target.title()) !== "门户视觉布局回归") throw new Error("expected 06-portal-visual.html fixture");
+    await target.setViewportSize({ width: 390, height: 844 });
+    const bundleSha256 = await loadBundle();
+    await target.screenshot({ path: `${output}/portal-visual-source.png`, fullPage: true });
+
+    const copyCheck = await target.evaluate(() => {
+      const element = document.querySelector(".copy-check");
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const rect = element.getBoundingClientRect();
+      return {
+        left: rect.left + scrollX, right: rect.right + scrollX,
+        top: rect.top + scrollY, bottom: rect.bottom + scrollY,
+        lineBoxes: Array.from(range.getClientRects()).filter(item => item.width > 0 && item.height > 0).length,
+      };
+    });
+    if (copyCheck.lineBoxes < 2) throw new Error("copy-check fixture did not actually wrap in Chromium");
+    const captured = await target.evaluate(async () => {
+      const result = await window.PDFVisual.captureVisualDocument(document);
+      return { contract: result.contract, warnings: result.warnings, images: result.images };
+    });
+    const contract = captured.contract;
+    if (contract.contract !== "pdf-blitzkrieg/page-content" || contract.version !== 1) throw new Error("contract identity mismatch");
+    if (contract.meta.layout !== "visual" || captured.images.length !== 0) throw new Error("visual layout not selected");
+    if (contract.pages.length < 2) throw new Error(`expected multiple portal slices, got ${contract.pages.length}`);
+    const documentRuns = [];
+    let expectedDocumentTop = 0;
+    const expectedWidthHint = config.expectedWidthHint || 499;
+    for (let index = 0; index < contract.pages.length; index++) {
+      const sourcePage = contract.pages[index];
+      if (sourcePage.blocks.length !== 1) throw new Error(`slice ${index} block count mismatch`);
+      const block = sourcePage.blocks[0];
+      if (block.type !== "image" || block.ref !== `img://visual-${index}` ||
+        block.widthHint !== expectedWidthHint || !Number.isInteger(block.widthHint) || block.widthHint < 16 || block.widthHint > 8192) {
+        throw new Error(`slice ${index} block/widthHint mismatch: ${block.widthHint} expected ${expectedWidthHint}`);
+      }
+      if (!(block.sourceWidth > 0) || !(block.sourceHeight > 0) || !Array.isArray(block.textRuns)) throw new Error(`slice ${index} text layer missing`);
+      for (const run of block.textRuns) {
+        if (!run.text.trim() || run.x < 0 || run.y < 0 || run.width <= 0 || run.height <= 0 ||
+          run.x + run.width > block.sourceWidth + 0.5 || run.y + run.height > block.sourceHeight + 0.5) {
+          throw new Error(`slice ${index} has invalid text geometry: ${JSON.stringify(run)}`);
+        }
+        documentRuns.push({ ...run, documentY: expectedDocumentTop + run.y });
+      }
+      expectedDocumentTop += block.sourceHeight;
+      const resource = contract.resources[block.ref];
+      if (!resource || resource.mime !== "image/jpeg" || !resource.data) throw new Error(`slice ${index} resource missing`);
+      const size = await target.evaluate(data => atob(data).length, resource.data);
+      if (size === 0 || size > 5 * 1024 * 1024) throw new Error(`slice ${index} byte limit mismatch`);
+      await saveHref(`portal-visual-slice-${index + 1}.jpg`, `data:image/jpeg;base64,${resource.data}`);
+    }
+    const joinedText = documentRuns.map(run => run.text).join("");
+    for (const expected of ["城市门户", "热门头条", "焦点头条必须在横幅下方保持原有层级", "Selectable English text", "中文换行文本必须按浏览器实际行框保存"]) {
+      if (!joinedText.includes(expected)) throw new Error(`visible text missing from selectable layer: ${expected}`);
+    }
+    for (const hidden of ["隐藏文字绝不可选择", "无障碍隐藏文字绝不可选择", "布局隐藏文字绝不可选择"]) {
+      if (joinedText.includes(hidden)) throw new Error(`hidden text leaked into selectable layer: ${hidden}`);
+    }
+    const hiddenTextExcluded = !joinedText.includes("隐藏文字绝不可选择") && !joinedText.includes("无障碍隐藏文字绝不可选择");
+    if (documentRuns.filter(run => run.text.includes("城市门户")).length !== 1) throw new Error("portal title must occur exactly once");
+    const wrappedRuns = documentRuns.filter(run => {
+      const center = run.documentY + run.height / 2;
+      return center >= copyCheck.top && center <= copyCheck.bottom && run.x < copyCheck.right && run.x + run.width > copyCheck.left;
+    });
+    if (wrappedRuns.length !== copyCheck.lineBoxes) throw new Error(`wrapped line mismatch: browser=${copyCheck.lineBoxes}, contract=${wrappedRuns.length}`);
+    await saveJson("portal-visual-contract.json", contract);
+
+    const crossSlice = await target.evaluate(async boundary => {
+      const marker = "跨页唯一定位句不得重复";
+      const span = document.createElement("span");
+      span.id = "cross-slice-marker-test";
+      span.textContent = marker;
+      span.style.cssText = `position:absolute;left:12px;top:${boundary - 10}px;width:330px;height:20px;line-height:20px;font-size:14px;background:#fff`;
+      document.body.append(span);
+      try {
+        const result = await window.PDFVisual.captureVisualDocument(document);
+        let totalOccurrences = 0;
+        const matches = [];
+        result.contract.pages.forEach((sourcePage, pageIndex) => {
+          sourcePage.blocks[0].textRuns.forEach(run => {
+            const occurrences = run.text.split(marker).length - 1;
+            totalOccurrences += occurrences;
+            if (occurrences) matches.push({ pageIndex, run, occurrences });
+          });
+        });
+        return { marker, matches, totalOccurrences, warnings: result.warnings };
+      } finally {
+        span.remove();
+      }
+    }, contract.pages[0].blocks[0].sourceHeight);
+    if (crossSlice.totalOccurrences !== 1 || crossSlice.matches.length !== 1) {
+      throw new Error(`cross-slice line was not assigned exactly once: ${JSON.stringify({ totalOccurrences: crossSlice.totalOccurrences, matchCount: crossSlice.matches.length })}`);
+    }
+    if (await target.evaluate(() => Boolean(document.getElementById("cross-slice-marker-test")))) throw new Error("cross-slice marker DOM leaked");
+
+    const textBudget = await target.evaluate(() => {
+      const budget = window.PDFVisual.MAX_VISUAL_TEXT_RUNS_PER_SLICE;
+      if (!Number.isInteger(budget) || budget < 1) throw new Error("visual text run budget constant not exported");
+      const runs = Array.from({ length: budget + 1 }, (_, index) => ({ text: `预算${index}`, x: 0, y: index * 2, width: 60, height: 2, fontSize: 10, bold: false }));
+      return { budget, result: window.PDFVisual.layoutVisualTextRuns(runs, [{ top: 0, height: budget * 3 + 100 }], 390) };
+    });
+    if (!textBudget.result.truncated || textBudget.result.slices[0].length !== textBudget.budget) throw new Error("visual text budget did not truncate explicitly");
+
+    phase = "resourceFailure";
+    const resourceFailure = await target.evaluate(async () => {
+      const image = document.createElement("img");
+      image.src = "http://127.0.0.1:9/definitely-unavailable.png";
+      image.alt = "expected unavailable resource";
+      image.style.cssText = "display:block;width:100%;height:60px";
+      document.body.append(image);
+      try {
+        const result = await window.PDFVisual.captureVisualDocument(document, { maxPages: 1 });
+        return { warnings: result.warnings, pageCount: result.contract.pages.length };
+      } finally {
+        image.remove();
+      }
+    });
+    if (!resourceFailure.warnings.some(text => text.includes("视觉资源地址不可用"))) throw new Error("resource failure warning missing");
+    if (!resourceFailure.warnings.some(text => text.includes("文本层已按上限截断"))) throw new Error("text truncation warning missing");
+
+    phase = "failureChecks";
+    await target.setContent("<!doctype html><html><body><p style='color:#fff;background:#fff'>white text must not produce a silent blank PDF</p></body></html>");
+    await loadBundle();
+    const blankError = await target.evaluate(async () => {
+      try { await window.PDFVisual.captureVisualDocument(document); return ""; }
+      catch (error) { return error instanceof Error ? error.message : String(error); }
+    });
+    if (blankError !== "VISUAL_RENDER_FAILED") throw new Error(`blank capture check failed: ${blankError}`);
+
+    const cancellationError = await target.evaluate(async () => {
+      try { await window.PDFVisual.captureVisualDocument(document, { shouldCancel: () => true }); return ""; }
+      catch (error) { return error instanceof Error ? error.message : String(error); }
+    });
+    if (cancellationError !== "CANCELLED") throw new Error(`cancellation check failed: ${cancellationError}`);
+
+    if (consoleErrors.length || pageErrors.length) {
+      throw new Error(`Unexpected console/page errors: ${JSON.stringify({ consoleErrors, pageErrors })}`);
+    }
+    const report = {
+      status: (consoleErrors.length === 0 && pageErrors.length === 0) ? "passed" : "failed",
+      generatedAt: new Date().toISOString(),
+      runNonce: nonce,
+      outputDir: output,
+      bundleSha256,
+      browser: "Chromium via playwright-cli",
+      userAgent: await target.evaluate(() => navigator.userAgent),
+      fixture: "06-portal-visual.html",
+      viewportCss: { width: 390, height: 844 },
+      pages: contract.pages.length,
+      layout: contract.meta.layout,
+      widthHintChecked: expectedWidthHint,
+      textRuns: documentRuns.length,
+      wrappedLineBoxes: copyCheck.lineBoxes,
+      wrappedRuns: wrappedRuns.map(run => run.text),
+      hiddenTextExcluded,
+      crossSlice: { totalOccurrences: crossSlice.totalOccurrences, matchPages: crossSlice.matches.map(m => m.pageIndex) },
+      textBudget: { budget: textBudget.budget, truncated: textBudget.result.truncated, acceptedRuns: textBudget.result.slices[0].length },
+      warnings: captured.warnings,
+      resourceFailure,
+      blankError,
+      cancellationError,
+      consoleErrors,
+      expectedConsoleErrors,
+      pageErrors,
+      realSohu: "not_run: m.sohu.com redirects to /limit/ in this environment",
+      realBilibili: "not_run",
+      realXBrowser: "not_run: no physical X Browser device attached",
+      realAndroidTextExtraction: "not_run_by_this_browser_check",
+      pdfReaderSelection: "not_run_by_this_browser_check",
+    };
+    await saveJson("visual-browser-report.json", report);
+    return report;
+  } finally {
+    target.off("console", onConsole);
+    target.off("pageerror", onPageError);
+    await target.close().catch(() => undefined);
+  }
+};
+  results["visual"] = await fn_visual(page);
+  globalThis.__BK_VERIFY_CONFIG__ = {"fixtureUrl": "http://127.0.0.1:35343/08-structured-elements.html", "outputDir": "/tmp/v034-browser-reports-338/structured"};
+  const fn_structured = // Structured browser regression. Run build-test first, then via playwright-cli.
+async page => {
+  const injected = (typeof globalThis !== "undefined" && globalThis.__BK_VERIFY_CONFIG__) || {};
+  const pageConfig = await page.evaluate(() => window.__BK_VERIFY_CONFIG__ || {}).catch(() => ({}));
+  const config = { ...injected, ...pageConfig };
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const output = config.outputDir || `/tmp/pdf-blitzkrieg-verify/${nonce}-structured`;
+  const bundlePath = config.bundlePath || "/mnt/agents/output/app/userscript/test/.build/structured-browser.js";
+  const target = await page.context().newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  const onConsole = message => {
+    if (message.type() !== "error") return;
+    const url = (message.location?.() || {}).url || "";
+    if (url.endsWith("/favicon.ico")) return; // browser default favicon probe on fixture server
+    consoleErrors.push(`${message.text()} ${url}`);
+  };
+  const onPageError = error => pageErrors.push(String(error));
+  target.on("console", onConsole);
+  target.on("pageerror", onPageError);
+  const sha256Hex = async text => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  };
+
+  try {
+    const fixtureUrl = config.fixtureUrl || (page.url() && page.url() !== "about:blank" ? page.url() : "");
+    if (!fixtureUrl) throw new Error("fixtureUrl is required");
+    await target.goto(fixtureUrl, { waitUntil: "load" });
+    if ((await target.title()) !== "结构化元素布局回归") throw new Error("expected 08-structured-elements.html fixture");
+    await target.setViewportSize({ width: 390, height: 844 });
+    let bundleSha256 = "";
+    if (config.bundleUrl) {
+      const response = await fetch(config.bundleUrl, { cache: "no-store" });
+      if (!response.ok) throw new Error(`bundle fetch failed HTTP ${response.status}`);
+      const source = await response.text();
+      bundleSha256 = await sha256Hex(source);
+      await target.addScriptTag({ content: source });
+    } else {
+      const handle = await target.addScriptTag({ path: bundlePath });
+      bundleSha256 = await sha256Hex(await handle.evaluate(el => el.textContent || ""));
+    }
+
+    const capture = () => target.evaluate(async () => {
+      const result = await window.PDFStructured.captureStructuredDocument(document);
+      return { contract: result.contract, warnings: result.warnings, images: result.images };
+    });
+    const captured = await capture();
+    const contract = captured.contract;
+    if (contract.contract !== "pdf-blitzkrieg/page-content" || contract.version !== 3) throw new Error("structured contract identity mismatch");
+    if (contract.meta.layout !== "structured" || contract.pages.length < 2) throw new Error("default structured multi-page capture missing");
+    const layouts = contract.pages.map((sourcePage, index) => {
+      if (sourcePage.blocks.length !== 1 || sourcePage.blocks[0].type !== "layout") throw new Error(`page ${index} is not one layout block`);
+      const block = sourcePage.blocks[0];
+      if (!(block.sourceWidth > 0) || !(block.sourceHeight > 0) || !Array.isArray(block.elements)) throw new Error(`page ${index} geometry missing`);
+      if (block.elements.some(element => !["text", "image", "rect"].includes(element.type))) throw new Error(`page ${index} contains an unsupported element`);
+      return block;
+    });
+    if (contract.pages.some(sourcePage => sourcePage.blocks.some(block => block.type === "image"))) {
+      throw new Error("structured output contains a legacy page image block");
+    }
+    const elements = layouts.flatMap(block => block.elements);
+    const text = elements.filter(element => element.type === "text").map(element => element.text).join("\n");
+    for (const expected of ["STRUCT_FIRST", "STRUCT_SECOND", "Selectable English text", "STRUCT_THIRD", "渐变仅保留为自己的局部装饰图像", "TAIL_TEXT"]) {
+      if (!text.includes(expected)) throw new Error(`visible structured text missing: ${expected}`);
+    }
+    for (const hidden of ["HIDDEN_DISPLAY", "HIDDEN_VISIBILITY"]) {
+      if (text.includes(hidden)) throw new Error(`hidden text leaked into structured output: ${hidden}`);
+    }
+    const domOrderRetained = text.indexOf("STRUCT_FIRST") < text.indexOf("STRUCT_SECOND") &&
+      text.indexOf("STRUCT_SECOND") < text.indexOf("STRUCT_THIRD") && text.indexOf("STRUCT_THIRD") < text.indexOf("TAIL_TEXT");
+    if (!domOrderRetained) throw new Error("DOM text order was not retained");
+
+    const images = elements.filter(element => element.type === "image");
+    const ordinary = images.filter(element => element.role === "image" && element.width === 72 && element.height === 42);
+    const icons = images.filter(element => element.role === "icon");
+    const fallbacks = images.filter(element => element.role === "fallback");
+    if (ordinary.length !== 1 || captured.images.length !== 1) throw new Error("ordinary image did not remain an independent deduplicated pending resource");
+    if (icons.length !== 1 || icons[0].width !== 28 || icons[0].height !== 28) throw new Error("SVG icon geometry mismatch");
+    if (fallbacks.length < 2 || !fallbacks.some(element => element.width === 96 && element.height === 48) ||
+      !fallbacks.some(element => element.width === 340 && element.height === 116)) throw new Error("canvas or complex-background local fallback missing");
+    if (images.some(element => element.width === layouts[0].sourceWidth && element.height === layouts[0].sourceHeight)) {
+      throw new Error("an element was rasterized at whole-page dimensions");
+    }
+
+    const localPixelChecks = [];
+    for (const element of [...icons, ...fallbacks]) {
+      const resource = contract.resources[element.ref];
+      if (!resource || resource.mime !== "image/png" || !resource.data) throw new Error(`local resource missing: ${element.ref}`);
+      const size = await target.evaluate(async data => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(image, 0, 0);
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let nonTransparent = 0;
+        let blueInk = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] > 16) nonTransparent++;
+          if (pixels[i + 3] > 100 && pixels[i] < 80 && pixels[i + 2] > 80) blueInk++;
+        }
+        return { width: image.naturalWidth, height: image.naturalHeight, bytes: atob(data).length, nonTransparent, blueInk };
+      }, resource.data);
+      if (size.bytes <= 0 || size.bytes > 5 * 1024 * 1024) throw new Error(`local resource size limit mismatch: ${element.ref}`);
+      const lowerW = element.width * 0.5 - 1;
+      const lowerH = element.height * 0.5 - 1;
+      const totalPx = size.width * size.height;
+      const alphaOk = size.nonTransparent / totalPx > 0.005;
+      if (!alphaOk) throw new Error(`local resource is nearly fully transparent: ${JSON.stringify({ element, size })}`);
+      if (size.width < lowerW || size.height < lowerH ||
+        size.width > Math.ceil(element.width * 2) + 2 || size.height > Math.ceil(element.height * 2) + 2 ||
+        size.width >= layouts[0].sourceWidth * 2 || size.height >= Math.max(...layouts.map(block => block.sourceHeight)) * 2) {
+        throw new Error(`local fallback was not bounded close to its own region: ${JSON.stringify({ element, size })}`);
+      }
+      localPixelChecks.push({ ref: element.ref, width: size.width, height: size.height, alphaRatio: size.nonTransparent / totalPx, blueInk: size.blueInk });
+    }
+    if (!icons.every(icon => (localPixelChecks.find(p => p.ref === icon.ref)?.blueInk || 0) > 0)) {
+      throw new Error("icon raster lost its visible pixels");
+    }
+
+    // Ordinary image resource itself must exist, have allowed MIME and decode in browser.
+    const ordinaryRef = ordinary[0].ref;
+    // Materialize pending ordinary images the same way Workflow.loadImages does before validating.
+    const pendingInfo = captured.images.find(item => item.ref === ordinaryRef);
+    if (pendingInfo) {
+      const materialized = await target.evaluate(async (url) => {
+        const response = await fetch(url);
+        const blob = await response.blob();
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return { mime: blob.type, data: btoa(binary) };
+      }, pendingInfo.url);
+      contract.resources[ordinaryRef] = materialized;
+    }
+    const ordinaryResource = contract.resources[ordinaryRef];
+    if (!ordinaryResource || !["image/png", "image/jpeg", "image/webp"].includes(ordinaryResource.mime)) {
+      throw new Error(`ordinary image resource missing/invalid MIME: ${JSON.stringify(ordinaryResource && { mime: ordinaryResource.mime })}`);
+    }
+    const ordinaryDecoded = await target.evaluate(async ({ mime, data }) => {
+      const image = new Image();
+      image.src = `data:${mime};base64,${data}`;
+      await image.decode();
+      return image.naturalWidth > 0 && image.naturalHeight > 0;
+    }, ordinaryResource);
+    if (!ordinaryDecoded) throw new Error("ordinary image resource failed decode()");
+
+    if (!captured.warnings.some(warning => warning.includes("独立局部图像")) || captured.warnings.some(warning => warning.includes("无法读取"))) {
+      throw new Error(`unexpected structured fallback warnings: ${JSON.stringify(captured.warnings)}`);
+    }
+
+    const firstBoundary = layouts[0].sourceHeight;
+    const crossedResult = await target.evaluate(async ({ boundary }) => {
+      const source = document.getElementById("ordinary-photo").src;
+      const image = document.createElement("img");
+      let objectUrl = "";
+      try {
+        const response = await fetch(source);
+        objectUrl = URL.createObjectURL(await response.blob());
+        image.id = `cross-page-photo-${Date.now()}`;
+        image.alt = "跨页独立图片";
+        image.src = objectUrl;
+        image.style.cssText = `position:absolute;left:250px;top:${boundary - 20}px;width:100px;height:70px;object-fit:cover`;
+        document.body.append(image);
+        await image.decode();
+        const result = await window.PDFStructured.captureStructuredDocument(document);
+        const crossRef = result.images.find(item => item.url === objectUrl)?.ref || null;
+        return { result: { contract: result.contract, warnings: result.warnings }, crossRef };
+      } finally {
+        image.remove();
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+      }
+    }, { boundary: firstBoundary });
+    const crossed = [];
+    const crossedPages = crossedResult.result.contract.pages;
+    const crossRef = crossedResult.crossRef;
+    if (!crossRef) throw new Error("unique cross-page image pending ref missing");
+    crossedPages.forEach((sourcePage, pageIndex) => {
+      sourcePage.blocks[0].elements.forEach(element => {
+        if (element.ref === crossRef) crossed.push({ pageIndex, ...element });
+      });
+    });
+    if (crossed.length !== 2) throw new Error(`expected exactly two fragments of unique cross-page image, got ${JSON.stringify(crossed)}`);
+    const [p0, p1] = [...crossed].sort((a, b) => a.pageIndex - b.pageIndex);
+    const sliceH0 = crossedPages[p0.pageIndex].blocks[0].sourceHeight;
+    const sliceH1 = crossedPages[p1.pageIndex].blocks[0].sourceHeight;
+    const vis0 = Math.max(0, Math.min(sliceH0, p0.y + 70) - Math.max(0, p0.y));
+    const vis1 = Math.max(0, Math.min(sliceH1, p1.y + 70) - Math.max(0, p1.y));
+    if (p0.ref !== p1.ref || Math.abs(p1.pageIndex - p0.pageIndex) !== 1 ||
+      p0.y < 0 || !(p1.y < 0) || Math.abs(p1.y - (p0.y - sliceH0)) > 1 || Math.abs(vis0 + vis1 - 70) > 2) {
+      throw new Error(`cross-page image geometry/ref mismatch: ${JSON.stringify({ crossed, sliceH0, vis0, vis1 })}`);
+    }
+    const domClean = await target.evaluate(() => !Array.from(document.querySelectorAll("img")).some(img => img.alt === "跨页独立图片"));
+    if (!domClean) throw new Error("cross-page test DOM node leaked");
+
+    const counts = elements.reduce((result, element) => {
+      result[element.type] = (result[element.type] || 0) + 1;
+      if (element.type === "image") result[`role:${element.role}`] = (result[`role:${element.role}`] || 0) + 1;
+      return result;
+    }, {});
+    if (consoleErrors.length || pageErrors.length) throw new Error(`unexpected browser errors: ${JSON.stringify({ consoleErrors, pageErrors })}`);
+    const report = {
+      status: consoleErrors.length === 0 && pageErrors.length === 0 ? "passed" : "failed",
+      generatedAt: new Date().toISOString(),
+      runNonce: nonce,
+      outputDir: output,
+      bundleSha256,
+      browser: "Chromium via playwright-cli",
+      userAgent: await target.evaluate(() => navigator.userAgent),
+      fixture: "08-structured-elements.html",
+      viewportCss: { width: 390, height: 844 },
+      contractVersion: contract.version,
+      layout: contract.meta.layout,
+      sourcePages: contract.pages.length,
+      elementCounts: counts,
+      localResourceRefs: [...icons, ...fallbacks].map(element => element.ref),
+      localPixelChecks,
+      localResourcesBoundedToOwnRegions: localPixelChecks.length === icons.length + fallbacks.length,
+      ordinaryResourceDecoded: ordinaryDecoded,
+      legacyWholePageImageBlocks: 0,
+      hiddenTextExcluded: true,
+      domOrderRetained,
+      crossPageImages: crossed.map(e => ({ pageIndex: e.pageIndex, x: e.x, y: e.y, ref: e.ref })),
+      crossPageComplement: { sliceH0, vis0, vis1 },
+      warnings: captured.warnings,
+      consoleErrors,
+      pageErrors,
+      realXBrowser: "not_run: no physical X Browser device attached",
+      realAndroidPdf: "not_run_by_this_browser_check",
+      pdfReaderSelection: "not_run_by_this_browser_check",
+    };
+    const pending = target.waitForEvent("download");
+    await target.evaluate(value => {
+      const href = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
+      const anchor = document.createElement("a");
+      anchor.download = "structured-browser-report.json";
+      anchor.href = href;
+      document.documentElement.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    }, report);
+    await (await pending).saveAs(`${output}/structured-browser-report.json`);
+    return report;
+  } finally {
+    target.off("console", onConsole);
+    target.off("pageerror", onPageError);
+    await target.close().catch(() => undefined);
+  }
+};
+  results["structured"] = await fn_structured(page);
+  globalThis.__BK_VERIFY_CONFIG__ = {"fixtureUrl": "http://127.0.0.1:35343/07-bilibili-covers.html", "outputDir": "/tmp/v034-browser-reports-338/covers"};
+  const fn_covers = // Cover image resource browser regression. Run scripts/build-test.mjs first.
+async page => {
+  const injected = (typeof globalThis !== "undefined" && globalThis.__BK_VERIFY_CONFIG__) || {};
+  const pageConfig = await page.evaluate(() => window.__BK_VERIFY_CONFIG__ || {}).catch(() => ({}));
+  const config = { ...injected, ...pageConfig };
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const output = config.outputDir || `/tmp/pdf-blitzkrieg-verify/${nonce}-covers`;
+  const bundlePath = config.bundlePath || "/mnt/agents/output/app/userscript/test/.build/visual-browser.js";
+  const webp = "UklGRlwAAABXRUJQVlA4IFAAAADwAgCdASoIAAgAAQAcJbACdHIA/ACu/9wA3gAFcK9mKAD+y//qlZ3wEF2ngxpGvz//rUTfgYa8sFS/Rj0E+oXWIf/89u+UGX84+DgL/8JgAA==";
+  const avif = "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAoQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAQAAAACQAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAqW1kYXQSAAoJGBV/jaICGg0IMpEBRXHh4ZlQooovlAAAAtmU62zbNBK3nqOlECeS4T1yEG9jv81RCYVE3hbpklLlUYbco/7imKgKLQ5K9VXMFeXu1GyKy1bAjk0h7XH1GrdfKY9l9lsoYzFXsfxkQTH3HpdaorNsMd5QJadtIP31hs8wVvQh1dsgPNg+w3mjI3sDQFP/lIoJ3ak+PczI4+HRfTo/WA==";
+  const counts = { cover: 0, avif: 0, retry: 0, missing: 0 };
+  const pageErrors = [];
+  const consoleErrors = [];
+  const target = await page.context().newPage();
+  const onPageError = error => pageErrors.push(String(error));
+  const onConsole = message => {
+    if (message.type() !== "error") return;
+    const combined = `${message.text()} ${(message.location?.() || {}).url || ""}`;
+    // Expected 503-then-retry and permanent 404 cover fixtures log network resource failures.
+    if (/cdn\.example\.test\/(?:retry|missing)\.webp/.test(combined)) return;
+    consoleErrors.push(combined);
+  };
+  target.on("pageerror", onPageError);
+  target.on("console", onConsole);
+  const routePattern = "https://cdn.example.test/**";
+  const routeHandler = async route => {
+    const pathname = new URL(route.request().url()).pathname;
+    const headers = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
+    if (pathname.endsWith("cover.webp")) {
+      counts.cover++;
+      return route.fulfill({ status: 200, headers, contentType: "image/webp", body: Buffer.from(webp, "base64") });
+    }
+    if (pathname.endsWith("cover.avif")) {
+      counts.avif++;
+      return route.fulfill({ status: 200, headers, contentType: "image/avif", body: Buffer.from(avif, "base64") });
+    }
+    if (pathname.endsWith("retry.webp")) {
+      counts.retry++;
+      if (counts.retry === 1) return route.fulfill({ status: 503, headers, body: "temporary" });
+      return route.fulfill({ status: 200, headers, contentType: "image/webp", body: Buffer.from(webp, "base64") });
+    }
+    if (pathname.endsWith("missing.webp")) {
+      counts.missing++;
+      return route.fulfill({ status: 404, headers, body: "missing" });
+    }
+    return route.fulfill({ status: 404, headers, body: "unexpected" });
+  };
+
+  try {
+    const fixtureUrl = config.fixtureUrl || (page.url() && page.url() !== "about:blank" ? page.url() : "");
+    if (!fixtureUrl) throw new Error("fixtureUrl is required");
+    await target.goto(fixtureUrl, { waitUntil: "load" });
+    if ((await target.title()) !== "哔哩哔哩封面资源回归") throw new Error("expected 07-bilibili-covers.html fixture");
+    await target.setViewportSize({ width: 390, height: 844 });
+    await target.route(routePattern, routeHandler);
+    let bundleSha256 = "";
+    if (config.bundleUrl) {
+      const response = await fetch(config.bundleUrl, { cache: "no-store" });
+      if (!response.ok) throw new Error(`bundle fetch failed HTTP ${response.status}`);
+      const source = await response.text();
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
+      bundleSha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+      await target.addScriptTag({ content: source });
+    } else {
+      await target.addScriptTag({ path: bundlePath });
+    }
+
+    const placeholder = await target.evaluate(async () => {
+      const image = new Image();
+      image.src = window.PDFVisual.TRANSPARENT_PIXEL;
+      await image.decode();
+      return { width: image.naturalWidth, height: image.naturalHeight };
+    });
+    if (placeholder.width !== 1 || placeholder.height !== 1) throw new Error(`invalid transparent placeholder: ${JSON.stringify(placeholder)}`);
+    await target.screenshot({ path: `${output}/covers-source.png`, fullPage: true });
+    const captured = await target.evaluate(async () => {
+      const result = await window.PDFVisual.captureVisualDocument(document, { maxPages: 1 });
+      const ids = ["cover-a", "cover-b", "cover-c", "cover-avif", "cover-retry", "cover-missing"];
+      const rectangles = ids.map(id => {
+        const rect = document.getElementById(id).getBoundingClientRect();
+        return { id, left: rect.left + scrollX, top: rect.top + scrollY, width: rect.width, height: rect.height };
+      });
+      return { contract: result.contract, warnings: result.warnings, rectangles };
+    });
+    if (captured.contract.pages.length !== 1) throw new Error(`expected one cover slice, got ${captured.contract.pages.length}`);
+    const block = captured.contract.pages[0].blocks[0];
+    if (block.textRuns.length === 0) throw new Error("cover fixture lost its text layer");
+    if (!captured.warnings.some(text => text.includes("1 个视觉资源地址不可用"))) throw new Error(`unexpected warnings: ${JSON.stringify(captured.warnings)}`);
+    if (captured.warnings.some(text => text.includes("页面过长"))) throw new Error(`short fixture was falsely truncated: ${JSON.stringify(captured.warnings)}`);
+
+    const pixels = await target.evaluate(async captured => {
+      const block = captured.contract.pages[0].blocks[0];
+      const resource = captured.contract.resources[block.ref];
+      const image = new Image();
+      image.src = `data:${resource.mime};base64,${resource.data}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+      context.drawImage(image, 0, 0);
+      const scaleX = canvas.width / block.sourceWidth;
+      const scaleY = canvas.height / block.sourceHeight;
+      const results = [];
+      for (const rect of captured.rectangles) {
+        if (rect.id === "cover-missing") {
+          // Map the whole DOM rectangle (inset 2 CSS px to avoid borders) to canvas pixels so the
+          // native broken-image icon at top-left 0..16px and any alt text anywhere are included.
+          const x0 = Math.max(0, Math.floor(rect.left * scaleX) + 2);
+          const y0 = Math.max(0, Math.floor(rect.top * scaleY) + 2);
+          const x1 = Math.min(canvas.width, Math.ceil((rect.left + rect.width) * scaleX) - 2);
+          const y1 = Math.min(canvas.height, Math.ceil((rect.top + rect.height) * scaleY) - 2);
+          const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
+          const data = context.getImageData(x0, y0, w, h).data;
+          const histogram = new Map();
+          for (let i = 0; i < data.length; i += 4) {
+            const key = `${data[i]},${data[i + 1]},${data[i + 2]}`;
+            histogram.set(key, (histogram.get(key) || 0) + 1);
+          }
+          let bgKey = "", bgCount = -1;
+          for (const [key, count] of histogram) if (count > bgCount) { bgKey = key; bgCount = count; }
+          const bg = bgKey.split(",").map(Number);
+          let nonBgPixels = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (Math.max(Math.abs(data[i] - bg[0]), Math.abs(data[i + 1] - bg[1]), Math.abs(data[i + 2] - bg[2])) > 12) nonBgPixels++;
+          }
+          results.push({ id: rect.id, nonBgPixels, totalPixels: w * h, background: bg });
+        } else {
+          const x = Math.min(canvas.width - 5, Math.max(2, Math.floor((rect.left + rect.width * 0.25) * scaleX)));
+          const y = Math.min(canvas.height - 5, Math.max(2, Math.floor((rect.top + rect.height * 0.25) * scaleY)));
+          const data = context.getImageData(x - 2, y - 2, 5, 5).data;
+          let red = 0, green = 0, blue = 0, samples = 0;
+          for (let index = 0; index < data.length; index += 4) {
+            red += data[index]; green += data[index + 1]; blue += data[index + 2];
+            samples++;
+          }
+          results.push({ id: rect.id, red: red / samples, green: green / samples, blue: blue / samples, samples });
+        }
+      }
+      return { mime: resource.mime, width: canvas.width, height: canvas.height, results };
+    }, captured);
+
+    let brokenIconOrAltPixels = false;
+    let coverColorsOk = true;
+    for (const pixel of pixels.results) {
+      if (pixel.id === "cover-missing") {
+        brokenIconOrAltPixels = pixel.nonBgPixels > 0;
+        if (brokenIconOrAltPixels) throw new Error(`failed cover still contains a broken icon or alt text: ${JSON.stringify(pixel)}`);
+      } else if (!(pixel.red > 140 && pixel.green < 140 && pixel.blue < 170)) {
+        coverColorsOk = false;
+        throw new Error(`successful cover has no real colored pixels: ${JSON.stringify(pixel)}`);
+      }
+    }
+    const dedupOk = counts.cover === 1 && counts.avif === 1 && counts.retry === 2 && counts.missing === 1;
+    if (!dedupOk) throw new Error(`deduplication/retry budget mismatch: ${JSON.stringify(counts)}`);
+    if (pageErrors.length || consoleErrors.length) throw new Error(`browser errors: ${JSON.stringify({ pageErrors, consoleErrors })}`);
+
+    const resource = contractBlockResource(captured);
+    function contractBlockResource(cap) { return cap.contract.resources[cap.contract.pages[0].blocks[0].ref]; }
+    const pending = target.waitForEvent("download");
+    await target.evaluate(({ filename, href }) => {
+      const anchor = document.createElement("a");
+      anchor.download = filename;
+      anchor.href = href;
+      document.documentElement.append(anchor);
+      anchor.click();
+      anchor.remove();
+    }, { filename: "covers-slice.jpg", href: `data:${resource.mime};base64,${resource.data}` });
+    await (await pending).saveAs(`${output}/covers-slice.jpg`);
+
+    const report = {
+      status: "passed",
+      generatedAt: new Date().toISOString(),
+      runNonce: nonce,
+      outputDir: output,
+      bundleSha256,
+      browser: "Chromium via playwright-cli",
+      fixture: "07-bilibili-covers.html",
+      placeholder,
+      requestCounts: counts,
+      coverRequests: counts.cover,
+      duplicateCoverRequests: Math.max(0, counts.cover - 1),
+      deduplicationBudgetOk: dedupOk,
+      retry: { attempts: counts.retry, recovered: counts.retry === 2 },
+      avif: { requests: counts.avif, decodedAndNormalized: resource.mime === "image/jpeg" && counts.avif === 1 },
+      permanentFailure: {
+        requests: counts.missing,
+        brokenIconOrAltPixels,
+        bounded: captured.contract.pages.length === 1,
+      },
+      coverColorsOk,
+      pixels,
+      warnings: captured.warnings,
+      textRuns: block.textRuns.length,
+      pageErrors,
+      consoleErrors,
+      realBilibili: "not_run: deterministic local fixture only",
+      realXBrowser: "not_run",
+      realTampermonkey: "not_run",
+      pdfReaderSelection: "not_run_by_this_browser_check",
+    };
+    const reportDownload = target.waitForEvent("download");
+    await target.evaluate(value => {
+      const href = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
+      const anchor = document.createElement("a");
+      anchor.download = "covers-browser-report.json";
+      anchor.href = href;
+      document.documentElement.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    }, report);
+    await (await reportDownload).saveAs(`${output}/covers-browser-report.json`);
+    return report;
+  } finally {
+    await target.unroute(routePattern, routeHandler).catch(() => undefined);
+    target.off("pageerror", onPageError);
+    target.off("console", onConsole);
+    await target.close().catch(() => undefined);
+  }
+};
+  results["covers"] = await fn_covers(page);
+  globalThis.__BK_VERIFY_CONFIG__ = {"fixtureUrl": "http://127.0.0.1:35343/06-portal-visual.html", "outputDir": "/tmp/v034-browser-reports-338/workflow"};
+  const fn_workflow = // Full userscript workflow over mocked HTTP bridge. Not an Android device test.
+// Open 06-portal-visual.html over HTTP (or pass fixtureUrl via __BK_VERIFY_CONFIG__) and run build.
+async page => {
+  const injected = (typeof globalThis !== "undefined" && globalThis.__BK_VERIFY_CONFIG__) || {};
+  const pageConfig = await page.evaluate(() => window.__BK_VERIFY_CONFIG__ || {}).catch(() => ({}));
+  const config = { ...injected, ...pageConfig };
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const output = config.outputDir || `/tmp/pdf-blitzkrieg-verify/${nonce}-workflow`;
+  const target = await page.context().newPage();
+  const submissions = [];
+  let postAttempts = 0;
+  let bridgeToken = "initial-token-" + "a".repeat(32);
+  let mockMode = "normal";
+  let allowBusyConsoleError = false;
+  let phase = "normal";
+  const jobs = new Map();
+  let jobSeq = 0;
+  const pageErrors = [];
+  const consoleErrors = [];
+  const downloads = [];
+  const routePattern = "**/*";
+  const onPageError = error => pageErrors.push(String(error));
+  const onConsole = message => {
+    if (message.type() !== "error") return;
+    const text = `${message.text()} ${(message.location?.() || {}).url || ""}`;
+    if (phase === "authProbe" && /status of 401/.test(text)) return;
+    if (allowBusyConsoleError && (/PDF Blitzkrieg.*BUSY/.test(text) || /status of 409/.test(text))) return;
+    consoleErrors.push(text);
+  };
+  const onDownload = download => downloads.push(download.suggestedFilename());
+  target.on("pageerror", onPageError);
+  target.on("console", onConsole);
+  target.on("download", onDownload);
+
+  const routeHandler = async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.hostname !== "127.0.0.1" || !url.pathname.startsWith("/v1/")) return route.continue();
+    const cors = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type,X-Blitzkrieg-Token",
+      "Access-Control-Allow-Private-Network": "true",
+      "Content-Type": "application/json",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors, body: "" });
+    if (url.pathname === "/v1/health") {
+      return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ ok: true, appVersion: "test", contractVersions: [1, 2, 3] }) });
+    }
+    if (url.port !== "47500") return route.fulfill({ status: 404, headers: cors, body: "{}" });
+    if (request.headers()["x-blitzkrieg-token"] !== bridgeToken) {
+      return route.fulfill({ status: 401, headers: cors, body: JSON.stringify({ error: "TOKEN_MISMATCH" }) });
+    }
+    if (url.pathname === "/v1/jobs" && request.method() === "GET") {
+      return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ ok: true, jobs: Array.from(jobs.values()).map(j => ({ id: j.id, state: j.state, createdAt: j.createdAt })) }) });
+    }
+    if (url.pathname === "/v1/generate" && request.method() === "POST") {
+      postAttempts++;
+      if (mockMode === "busy") return route.fulfill({ status: 409, headers: cors, body: JSON.stringify({ error: "BUSY" }) });
+      const contract = request.postDataJSON();
+      submissions.push(contract);
+      const id = `mock-${++jobSeq}`;
+      jobs.set(id, { id, state: "QUEUED", polls: 0, completeAfter: 2, createdAt: Date.now(), withOutput: submissions.length === 1, contract });
+      return route.fulfill({ status: 202, headers: cors, body: JSON.stringify({ id, state: "QUEUED", createdAt: Date.now() }) });
+    }
+    const jobMatch = /^\/v1\/jobs\/([^/]+)$/.exec(url.pathname);
+    if (jobMatch && request.method() === "GET") {
+      const job = jobs.get(decodeURIComponent(jobMatch[1]));
+      if (!job) return route.fulfill({ status: 404, headers: cors, body: JSON.stringify({ error: "NOT_FOUND" }) });
+      job.polls++;
+      job.state = job.polls >= job.completeAfter ? "COMPLETE" : "RUNNING";
+      const body = {
+        id: job.id, state: job.state, preparedPages: job.polls, completedPages: job.polls, totalPages: 2,
+        createdAt: job.createdAt, pages: job.state === "COMPLETE" ? job.contract.pages.length : 0, warnings: [], failedPages: 0,
+      };
+      if (job.state === "COMPLETE" && job.withOutput) {
+        body.outputUri = "data:application/pdf;base64,JVBERi0xLjQKJeLj";
+      }
+      return route.fulfill({ status: 200, headers: cors, body: JSON.stringify(body) });
+    }
+    if (/^\/v1\/jobs\/[^/]+\/cancel$/.test(url.pathname) && request.method() === "POST") {
+      return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ ok: true }) });
+    }
+    return route.fulfill({ status: 404, headers: cors, body: JSON.stringify({ error: "NOT_FOUND" }) });
+  };
+
+  const sha256Hex = async text => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  };
+
+  try {
+    const fixtureUrl = config.fixtureUrl || (page.url() && page.url().startsWith("http") ? page.url() : "");
+    if (!fixtureUrl) throw new Error("HTTP fixtureUrl is required for workflow verification");
+    await target.goto(fixtureUrl, { waitUntil: "load" });
+    if ((await target.title()) !== "门户视觉布局回归") throw new Error("expected 06-portal-visual.html fixture");
+    await target.setViewportSize({ width: 390, height: 844 });
+    await target.route(routePattern, routeHandler);
+    await target.evaluate(() => {
+      window.__pdfTestValues = { token: "initial-token-" + "a".repeat(32) };
+      window.__pdfTestMenus = [];
+      window.GM_getValue = (key, fallback) => key in window.__pdfTestValues ? window.__pdfTestValues[key] : fallback;
+      window.GM_setValue = (key, value) => { window.__pdfTestValues[key] = value; };
+      window.GM_registerMenuCommand = (label, callback) => { window.__pdfTestMenus.push({ label, callback }); };
+    });
+
+    // Load official userscript from HTTP (or absolute path) and verify header/version dynamically.
+    let userscriptSource = "";
+    let userscriptVersion = "";
+    if (config.userscriptUrl) {
+      const response = await fetch(config.userscriptUrl, { cache: "no-store" });
+      if (!response.ok) throw new Error(`userscript fetch failed HTTP ${response.status}`);
+      userscriptSource = await response.text();
+    } else {
+      const handle = await target.addScriptTag({ path: config.userscriptPath || "/mnt/agents/output/app/userscript/dist/Blitzkrieg-Extractor.user.js" });
+      void handle;
+      const menusAfterPathLoad = await target.evaluate(() => window.__pdfTestMenus.length);
+      if (menusAfterPathLoad === 0) throw new Error("userscript did not install menus from path");
+    }
+    if (userscriptSource) {
+      if (!userscriptSource.startsWith("// ==UserScript==\n")) throw new Error("userscript header missing // ==UserScript== first line");
+      userscriptVersion = userscriptSource.match(/\/\/ @version\s+([^\s]+)/)?.[1] || "";
+      if (config.expectedVersion && userscriptVersion !== config.expectedVersion) {
+        throw new Error(`unexpected userscript version: ${userscriptVersion}, expected ${config.expectedVersion}`);
+      }
+      if (!userscriptVersion) throw new Error("@version missing in userscript header");
+      await target.addScriptTag({ content: userscriptSource });
+    } else {
+      const sourceMeta = await target.evaluate(() => document.querySelector("script:last-of-type")?.textContent || "");
+      userscriptVersion = sourceMeta.match(/\/\/ @version\s+([^\s]+)/)?.[1] || (config.expectedVersion || "loaded-by-path");
+    }
+    const bundleSha256 = await sha256Hex(userscriptSource || `path:${config.userscriptPath || "dist"}`);
+    // Strict 401 check for wrong token over the mocked bridge (including CORS preflight).
+    phase = "authProbe";
+    let authProbe;
+    try {
+      authProbe = await target.evaluate(async () => {
+        const bad = await fetch("http://127.0.0.1:47500/v1/jobs", { headers: { "X-Blitzkrieg-Token": "wrong-token-value-0123456789abcdef" } });
+        return { badStatus: bad.status };
+      });
+    } finally { phase = "normal"; }
+    if (authProbe.badStatus !== 401) throw new Error(`mock bridge failed to reject wrong token: ${authProbe.badStatus}`);
+
+    // Rotate server token and re-pair through the real settings menu command.
+    bridgeToken = "rotated-token-" + "b".repeat(32);
+    const rePaired = await target.evaluate(nextToken => {
+      window.__pdfAlerts = [];
+      window.alert = message => window.__pdfAlerts.push(String(message));
+      window.prompt = () => nextToken;
+      const menu = window.__pdfTestMenus.find(item => item.label === "设置本地桥令牌");
+      menu.callback();
+      return window.__pdfTestValues.token === nextToken;
+    }, bridgeToken);
+    if (!rePaired) throw new Error("token rotation via menu failed");
+
+
+    const menus = await target.evaluate(() => window.__pdfTestMenus.map(item => item.label));
+    if (!menus.includes("使用元素保真布局（默认）") || !menus.includes("使用整页快照（兼容模式）") ||
+      !menus.includes("使用正文重排（文章模式）") || !menus.includes("打印选项（纸张／方向／边距／页范围）")) {
+      throw new Error("layout or print menu commands missing");
+    }
+
+    await target.evaluate(() => {
+      window.__pdfAlerts = [];
+      window.alert = message => window.__pdfAlerts.push(String(message));
+      const menu = window.__pdfTestMenus.find(item => item.label === "打印选项（纸张／方向／边距／页范围）");
+      const before = JSON.stringify(window.__pdfTestValues);
+      const invalidAnswers = ["tabloid", "portrait", "default", "all"];
+      window.prompt = () => invalidAnswers.shift() ?? null;
+      menu.callback();
+      if (JSON.stringify(window.__pdfTestValues) !== before || !window.__pdfAlerts.at(-1).includes("设置无效")) {
+        throw new Error("invalid paper was silently accepted or partially saved");
+      }
+      const validAnswers = ["letter", "landscape", "10,20,30,40", "1-2"];
+      window.prompt = () => validAnswers.shift() ?? null;
+      menu.callback();
+      const values = window.__pdfTestValues;
+      if (values.printPaper !== "letter" || values.printOrientation !== "landscape" ||
+        values.printMargins !== "10,20,30,40" || values.printPageRange !== "1-2") {
+        throw new Error(`valid print options were not saved: ${JSON.stringify(values)}`);
+      }
+
+      const style = document.createElement("style");
+      style.textContent = "a{color:inherit;text-decoration:none}";
+      document.head.append(style);
+      const targetEl = document.querySelector(".timeline h2");
+      targetEl.id = "workflow-target";
+      const hero = document.querySelector(".hero h2");
+      const internal = document.createElement("a");
+      internal.href = "#workflow-target";
+      internal.textContent = hero.textContent;
+      hero.replaceChildren(internal);
+      const copy = document.querySelector(".copy-check");
+      const external = document.createElement("a");
+      external.href = "https://example.test/workflow?q=PDF%20Blitzkrieg";
+      external.textContent = copy.textContent;
+      copy.replaceChildren(external);
+    });
+
+    // Exact completion sync: click resets button text synchronously; POST submissions.push happens
+    // before route.fulfill, so observing this run's final button text guarantees POST count advanced.
+    const run = async ({ kind = "normal", expectedSubmissions }) => {
+      await target.evaluate(() => document.getElementById("pdf-blitzkrieg-generate").click());
+      const pattern = kind === "busy" ? /已有 PDF 正在生成/ : /PDF 已生成/;
+      await target.waitForFunction(source => new RegExp(source).test(document.getElementById("pdf-blitzkrieg-generate")?.textContent || ""), pattern.source, { timeout: 120_000 })
+        .catch(async error => {
+          const state = await target.evaluate(() => ({ text: document.getElementById("pdf-blitzkrieg-generate")?.textContent, values: window.__pdfTestValues }));
+          throw new Error(`workflow did not finish: ${error.message}; ${JSON.stringify(state)}`);
+        });
+      if (expectedSubmissions !== undefined && submissions.length !== expectedSubmissions) {
+        throw new Error(`submission count mismatch: got ${submissions.length}, expected ${expectedSubmissions}`);
+      }
+    };
+
+    await run({ expectedSubmissions: 1 });
+    const structured = submissions[0];
+    if (structured.version !== 3 || structured.meta.layout !== "structured" || structured.pages.length < 2) {
+      throw new Error("default workflow is not multi-page structured capture");
+    }
+    if (structured.pages.some(item => item.blocks.length !== 1 || item.blocks[0].type !== "layout" || !Array.isArray(item.blocks[0].elements))) {
+      throw new Error("default workflow emitted a non-layout block");
+    }
+    const structuredElements = structured.pages.flatMap(item => item.blocks[0].elements);
+    const structuredText = structuredElements.filter(item => item.type === "text").map(item => item.text).join("");
+    if (!structuredText.includes("城市门户") || !structuredText.includes("Selectable English text")) throw new Error("structured submission lacks selectable text elements");
+    if (structuredText.includes("隐藏文字绝不可选择")) throw new Error("hidden text entered the structured workflow submission");
+    if (!structuredElements.some(item => item.type === "rect") || !structuredElements.some(item => item.type === "image" && item.role === "image") ||
+      !structuredElements.some(item => item.type === "image" && item.role === "fallback")) throw new Error("structured decoration, image or local fallback missing");
+    const ordinaryRefs = new Set(structuredElements.filter(item => item.type === "image" && item.role === "image").map(item => item.ref));
+    if (ordinaryRefs.size !== 1 || !structured.resources[ordinaryRefs.values().next().value]) throw new Error("ordinary image resources were not deduplicated and materialized");
+    const expectedPrint = {
+      paper: "letter", orientation: "landscape",
+      margins: { top: 10, right: 20, bottom: 30, left: 40 }, pageRange: "1-2",
+    };
+    if (JSON.stringify(structured.meta.print) !== JSON.stringify(expectedPrint)) {
+      throw new Error(`structured print options mismatch: ${JSON.stringify(structured.meta.print)}`);
+    }
+    const structuredLayouts = structured.pages.map(item => item.blocks[0]);
+    const structuredLinks = structuredLayouts.flatMap(item => item.links || []);
+    const destinations = structuredLayouts.flatMap(item => item.destinations || []);
+    const uriLinks = structuredLinks.filter(item => item.action?.type === "uri");
+    const goToLinks = structuredLinks.filter(item => item.action?.type === "goto");
+    if (!uriLinks.some(item => item.action.uri === "https://example.test/workflow?q=PDF%20Blitzkrieg") ||
+      !goToLinks.length || !destinations.length ||
+      !goToLinks.every(item => destinations.some(targetDest => targetDest.id === item.action.destination)) ||
+      !structuredLinks.every(item => Array.isArray(item.fragments) && item.fragments.length > 0)) {
+      throw new Error("external, internal or per-fragment structured link evidence is missing");
+    }
+    const structuredStatus = await target.locator("#pdf-blitzkrieg-generate").textContent();
+    if (!structuredStatus.includes("元素保真")) throw new Error(`structured status label missing: ${structuredStatus}`);
+    if (!downloads.length) throw new Error("download branch was not exercised for COMPLETE outputUri");
+
+    await target.evaluate(() => window.GM_setValue("layoutMode", "article"));
+    await run({ expectedSubmissions: 2 });
+    if (submissions[1].meta.layout !== "article" || submissions[1].pages.length !== 1) throw new Error("article mode did not use the article contract");
+    const articleStatus = await target.locator("#pdf-blitzkrieg-generate").textContent();
+
+    await target.evaluate(() => window.GM_setValue("layoutMode", "visual"));
+    await run({ expectedSubmissions: 3 });
+    if (submissions[2].version !== 1 || submissions[2].meta.layout !== "visual" ||
+      submissions[2].pages.some(item => item.blocks[0].type !== "image")) throw new Error("explicit visual compatibility mode did not use the v1 snapshot contract");
+    const visualStatus = await target.locator("#pdf-blitzkrieg-generate").textContent();
+
+    await target.evaluate(() => {
+      window.__savedGetContext = window.HTMLCanvasElement.prototype.getContext;
+      window.HTMLCanvasElement.prototype.getContext = () => null;
+    });
+    try {
+      await run({ expectedSubmissions: 4 });
+    } finally {
+      await target.evaluate(() => {
+        if (window.__savedGetContext) window.HTMLCanvasElement.prototype.getContext = window.__savedGetContext;
+      });
+    }
+    if (submissions[3].meta.layout !== "article") throw new Error("visual failure did not fall back to article mode");
+    if (!submissions.every(item => JSON.stringify(item.meta.print) === JSON.stringify(expectedPrint))) {
+      throw new Error("structured, article, visual and fallback did not share the same print options");
+    }
+    const fallbackStatus = await target.locator("#pdf-blitzkrieg-generate").textContent();
+    if (!fallbackStatus.includes("警告")) throw new Error("article fallback was not visibly marked with a warning");
+
+    // 409 BUSY conflict branch (does not create a submission).
+    mockMode = "busy";
+    allowBusyConsoleError = true;
+    try {
+      await run({ kind: "busy", expectedSubmissions: 4 });
+    } finally {
+      mockMode = "normal";
+      allowBusyConsoleError = false;
+    }
+    if (postAttempts !== 5) throw new Error(`expected exactly 5 POST attempts (4 accepted + 1 busy), got ${postAttempts}`);
+    if (pageErrors.length || consoleErrors.length) throw new Error(`unexpected browser errors: ${JSON.stringify({ pageErrors, consoleErrors })}`);
+
+    const report = {
+      status: pageErrors.length === 0 && consoleErrors.length === 0 ? "passed" : "failed",
+      generatedAt: new Date().toISOString(),
+      runNonce: nonce,
+      outputDir: output,
+      userscriptVersion,
+      bundleSha256,
+      browser: "Chromium via playwright-cli",
+      bridge: "mocked HTTP responses; not an Android device test",
+      authWrongTokenStatus: authProbe.badStatus,
+      menuTokenRePaired: rePaired,
+      polled202ToComplete: true,
+      postAttempts,
+      busy409Verified: true,
+      downloadsObserved: downloads.length,
+      menus,
+      printOptionsByMode: {
+        structured: submissions[0].meta.print,
+        article: submissions[1].meta.print,
+        visualCompatibility: submissions[2].meta.print,
+        fallback: submissions[3].meta.print,
+      },
+      structured: {
+        contractVersion: structured.version, sourcePages: structured.pages.length,
+        textElements: structuredElements.filter(item => item.type === "text").length,
+        rectElements: structuredElements.filter(item => item.type === "rect").length,
+        imageElements: structuredElements.filter(item => item.type === "image").length,
+        ordinaryResourceCount: ordinaryRefs.size, status: structuredStatus,
+        printOptions: structured.meta.print,
+        uriLinks: uriLinks.length, goToLinks: goToLinks.length,
+        linkFragments: structuredLinks.reduce((sum, item) => sum + item.fragments.length, 0),
+        destinations: destinations.length, invalidPaperRejected: true,
+      },
+      article: { sourcePages: submissions[1].pages.length, status: articleStatus },
+      visualCompatibility: { contractVersion: submissions[2].version, sourcePages: submissions[2].pages.length, status: visualStatus },
+      fallback: { sourcePages: submissions[3].pages.length, status: fallbackStatus },
+      pageErrors,
+      consoleErrors,
+      realSohu: "not_run", realXBrowser: "not_run",
+    };
+    const reportDownload = target.waitForEvent("download");
+    await target.evaluate(value => {
+      const href = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
+      const anchor = document.createElement("a");
+      anchor.download = "workflow-browser-report.json";
+      anchor.href = href;
+      document.documentElement.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    }, report);
+    await (await reportDownload).saveAs(`${output}/workflow-browser-report.json`);
+    return report;
+  } finally {
+    await target.evaluate(() => {
+      if (window.__savedGetContext) window.HTMLCanvasElement.prototype.getContext = window.__savedGetContext;
+    }).catch(() => undefined);
+    await target.unroute(routePattern, routeHandler).catch(() => undefined);
+    target.off("pageerror", onPageError);
+    target.off("console", onConsole);
+    target.off("download", onDownload);
+    await target.close().catch(() => undefined);
+  }
+};
+  results["workflow"] = await fn_workflow(page);
+  return results;
+})(page);
+```
+
+UTC end: 2026-12-25T19:15:35.937Z
+EXIT_CODE=0

@@ -1,0 +1,41 @@
+2026-12-06T05:16:01+08:00
+ebfc87c885b3d1547c6a4955378ff7672cb25c32496ebb7c14d7af831a6a879e  verifier/runs/089-v015-visual-image-only.pdf
+78a91701aa997f195f6e0547373e7998cf2853966dfe894ba40c7b39f8c85852  verifier/runs/089-v015-visual-text-layer.pdf
+== pdfinfo ==
+Producer:        Skia/PDF m75
+Custom Metadata: no
+Metadata Stream: no
+Tagged:          no
+UserProperties:  no
+Suspects:        no
+Form:            none
+JavaScript:      no
+Pages:           1
+Encrypted:       no
+Page size:       595 x 842 pts (A4)
+Page rot:        0
+File size:       379660 bytes
+Optimized:       no
+PDF version:     1.4
+== pdffonts ==
+name                                 type              encoding         emb sub uni object ID
+------------------------------------ ----------------- ---------------- --- --- --- ---------
+[none]                               Type 3            Custom           yes no  yes      4  0
+[none]                               Type 3            Custom           yes no  yes      5  0
+[none]                               Type 3            Custom           yes no  yes      6  0
+[none]                               Type 3            Custom           yes no  yes      7  0
+[none]                               Type 3            Custom           yes no  yes      8  0
+Roboto-Bold                          CID TrueType      Identity-H       yes no  yes      9  0
+Roboto-Regular                       CID TrueType      Identity-H       yes no  yes     11  0
+== pdftotext -layout ==
+可选中⽂⽂本
+Selectable English
+
+
+
+
+                     1
+== independent host rendering ==
+Traceback (most recent call last):
+  File "<stdin>", line 7, in <module>
+AssertionError: '可选中⽂⽂本\nSelectable English\n\n\n\n\n                     1\n\x0c'

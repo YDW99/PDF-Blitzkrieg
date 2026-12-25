@@ -1,0 +1,58 @@
+UTC start: 2026-12-24T18:17:08Z
+COMMAND: compile preflight.py/verify_artifact.py/parallel_tree.py; bash -n repair scripts; isolated resume and same-size-corruption self-test
+PYTHON_SYNTAX=PASS
+COMMAND: /usr/local/bin/python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py copy /tmp/parallel-tree-resume-test-215/source /tmp/parallel-tree-resume-test-215/target
+MODE=copy SOURCE=/tmp/parallel-tree-resume-test-215/source TARGET=/tmp/parallel-tree-resume-test-215/target
+COPY_REMOVED_EXTRA_ENTRIES=1
+COPY_DIRECTORIES=2 COPY_MISSING_DIRECTORIES=0 COPY_SYMLINKS=0
+COPY_SOURCE_FILES=3 COPY_MISSING_OR_SIZE_MISMATCH=2
+COPY_PROGRESS=2/2
+VERIFY_PROGRESS=3/3
+CONTENT_VERIFY_ROUND=1 CONTENT_MISMATCH=1
+COPY_PROGRESS=1/1
+VERIFY_PROGRESS=3/3
+CONTENT_VERIFY_ROUND=2 CONTENT_MISMATCH=0
+COPY_CONTENT_VERIFIED_FILES=3 COPY_WORKERS=16
+COPY_STRUCTURE=PASS
+COPY_CONTENT=PASS
+TRANSIENT_IO_RETRIES=0
+COMMAND: /usr/local/bin/python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py compare /tmp/parallel-tree-resume-test-215/source /tmp/parallel-tree-resume-test-215/target
+MODE=compare SOURCE=/tmp/parallel-tree-resume-test-215/source TARGET=/tmp/parallel-tree-resume-test-215/target
+SOURCE_ENTRIES=5 TARGET_ENTRIES=5
+ONLY_SOURCE=0 ONLY_TARGET=0
+METADATA_MISMATCH=0
+HASH_PROGRESS=3/3
+FILES_HASHED=3
+CONTENT_MISMATCH=0
+COMPARE_WORKERS=16 TRANSIENT_IO_RETRIES=0
+TREE_COMPARISON=PASS
+COMMAND: /usr/local/bin/python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py copy /tmp/parallel-tree-resume-test-215/source /tmp/parallel-tree-resume-test-215/target
+MODE=copy SOURCE=/tmp/parallel-tree-resume-test-215/source TARGET=/tmp/parallel-tree-resume-test-215/target
+COPY_REMOVED_EXTRA_ENTRIES=0
+COPY_DIRECTORIES=2 COPY_MISSING_DIRECTORIES=0 COPY_SYMLINKS=0
+COPY_SOURCE_FILES=3 COPY_MISSING_OR_SIZE_MISMATCH=0
+VERIFY_PROGRESS=3/3
+CONTENT_VERIFY_ROUND=1 CONTENT_MISMATCH=1
+COPY_PROGRESS=1/1
+VERIFY_PROGRESS=3/3
+CONTENT_VERIFY_ROUND=2 CONTENT_MISMATCH=0
+COPY_CONTENT_VERIFIED_FILES=3 COPY_WORKERS=16
+COPY_STRUCTURE=PASS
+COPY_CONTENT=PASS
+TRANSIENT_IO_RETRIES=0
+COMMAND: /usr/local/bin/python3 /mnt/agents/output/app/verifier/v2/parallel_tree.py compare /tmp/parallel-tree-resume-test-215/source /tmp/parallel-tree-resume-test-215/target
+MODE=compare SOURCE=/tmp/parallel-tree-resume-test-215/source TARGET=/tmp/parallel-tree-resume-test-215/target
+SOURCE_ENTRIES=5 TARGET_ENTRIES=5
+ONLY_SOURCE=0 ONLY_TARGET=0
+METADATA_MISMATCH=0
+HASH_PROGRESS=3/3
+FILES_HASHED=3
+CONTENT_MISMATCH=0
+COMPARE_WORKERS=16 TRANSIENT_IO_RETRIES=0
+TREE_COMPARISON=PASS
+RESUMABLE_PARALLEL_TREE_SELF_TEST=PASS
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+AssertionError: meta.js
+UTC end: 2026-12-24T18:17:10Z
+EXIT_CODE=1

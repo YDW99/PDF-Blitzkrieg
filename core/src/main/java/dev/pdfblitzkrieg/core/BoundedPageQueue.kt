@@ -9,7 +9,7 @@ import kotlin.concurrent.withLock
 class QueueFailedException(cause: Throwable) : RuntimeException(cause)
 
 /** A closeable bounded queue. take() never lets a failed producer look successful. */
-class BoundedPageQueue<T>(val capacity: Int) {
+class BoundedPageQueue<T : Any>(val capacity: Int) {
     init { require(capacity >= 1) }
     private val lock = ReentrantLock()
     private val notEmpty = lock.newCondition()

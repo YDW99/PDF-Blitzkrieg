@@ -1,0 +1,52 @@
+UTC=2026-12-25T16:17:00Z
+COMMAND: (pre-fix PdfLinkPostProcessor.kt, test workspace /tmp/pdfb-bili-ws) gradle --no-daemon --no-build-cache :core:testDebugUnitTest --tests dev.pdfblitzkrieg.core.PdfLinkPostProcessorTest
+EXPECTED_RED=2 failures:
+  FAIL multiHopIndirectReferencesAndArrayItemsDoNotFailSemanticEquivalence => java.io.IOException: COS indirection changed at page 1 resources/ProcSet[0] (PdfLinkPostProcessor.kt:268)
+  FAIL semanticEquivalenceUnwrapsChainsAndStillRejectsRealChanges => COSObject/COSArray indirection mismatch InvocationTargetException
+s UP-TO-DATE
+> Task :core:mergeDebugUnitTestResources UP-TO-DATE
+> Task :core:extractDeepLinksDebug UP-TO-DATE
+> Task :core:processDebugManifest UP-TO-DATE
+> Task :core:processDebugUnitTestManifest UP-TO-DATE
+> Task :core:processDebugUnitTestResources UP-TO-DATE
+> Task :core:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:mergeDebugShaders UP-TO-DATE
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:mergeDebugAssets UP-TO-DATE
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugAssets UP-TO-DATE
+> Task :core:mergeDebugUnitTestAssets UP-TO-DATE
+> Task :core:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :core:generateDebugUnitTestConfig UP-TO-DATE
+> Task :core:processDebugJavaRes UP-TO-DATE
+> Task :core:compileDebugUnitTestKotlin
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:processDebugUnitTestJavaRes UP-TO-DATE
+
+> Task :core:testDebugUnitTest
+
+PdfLinkPostProcessorTest > multiHopIndirectReferencesAndArrayItemsDoNotFailSemanticEquivalence FAILED
+    java.io.IOException at PdfLinkPostProcessorTest.kt:240
+
+PdfLinkPostProcessorTest > semanticEquivalenceUnwrapsChainsAndStillRejectsRealChanges FAILED
+    java.lang.reflect.InvocationTargetException at PdfLinkPostProcessorTest.kt:263
+        Caused by: java.io.IOException at PdfLinkPostProcessorTest.kt:263
+
+5 tests completed, 2 failed
+
+> Task :core:testDebugUnitTest FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':core:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///tmp/pdfb-bili-ws/core/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 18s
+33 actionable tasks: 4 executed, 29 up-to-date
+
+RC=1

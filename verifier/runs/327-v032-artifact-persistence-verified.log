@@ -1,0 +1,7 @@
+UTC=2026-12-25T16:19:33Z
+COMMAND: kimix arti create --title PDF-Blitzkrieg-v0.3.2-调试版.apk ... && kimix arti download 1a2adffc-e522-87fd-8000-1bf4e629ae18
+ARTIFACT_ID=1a2adffc-e522-87fd-8000-1bf4e629ae18
+SIZE=22511561
+SHA256=82204147e2beba9c92a829ba3b5b3424617d6fef2fec4ef6cdc645baa0f31a56
+BYTE_EQUAL=True
+RC=0

@@ -1,0 +1,41 @@
+UTC start: 2026-12-14T06:14:52Z
+COMMAND: timeout -k 5 45 python3 verifier/v2/compare_trees.py /tmp/android-sdk-reference/platforms/android-35 /mnt/agents/.tools/android-sdk/platforms/.android-35.v030-content-only
+SOURCE_ENTRIES=14000
+SOURCE_TOP_LEVEL={'data': 13810, 'skins': 152, 'optional': 17, 'templates': 12, 'core-for-system-modules.jar': 1, 'android-stubs-src.jar': 1, 'uiautomator.jar': 1, 'package.xml': 1, 'source.properties': 1, 'android.jar': 1, 'sdk.properties': 1, 'framework.aidl': 1, 'build.prop': 1}
+TARGET_ENTRIES=969
+TARGET_TOP_LEVEL={'data': 960, 'core-for-system-modules.jar': 1, 'android-stubs-src.jar': 1, 'uiautomator.jar': 1, 'build.prop': 1, 'package.xml': 1, 'framework.aidl': 1, 'source.properties': 1, 'android.jar': 1, 'sdk.properties': 1}
+ONLY_SOURCE=13031
+ONLY_TARGET=0
+ONLY_TARGET_TOP_LEVEL={}
+ONLY_SOURCE_SAMPLE: data/res/drawable
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_04_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_05_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_06_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_07_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_08_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_09_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_10_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_11_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_12_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_13_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_14_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_15_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_16_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_17_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_18_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_19_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_20_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_21_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_22_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_23_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_24_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_25_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_26_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_27_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_28_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_29_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_dark_30_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_light_00_mtrl.png
+ONLY_SOURCE_SAMPLE: data/res/drawable-hdpi/ic_media_route_connected_light_01_mtrl.png
+UTC end: 2026-12-14T06:14:55Z
+EXIT_CODE=1

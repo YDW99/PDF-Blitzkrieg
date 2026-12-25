@@ -23,6 +23,15 @@ class RenderTask(val id: String = UUID.randomUUID().toString()) {
     }
 }
 
+internal inline fun <T> withRenderTaskRegistration(task: RenderTask, block: () -> T): T {
+    RenderTaskRegistry.start(task)
+    return try {
+        block()
+    } finally {
+        RenderTaskRegistry.finish(task)
+    }
+}
+
 object RenderTaskRegistry {
     private val roots = ConcurrentHashMap.newKeySet<RenderTask>()
 

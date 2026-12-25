@@ -1,0 +1,4 @@
+UTC start: 2026-12-14T05:35:53Z
+COMMAND: bash -n verifier/v2/final_build.sh && python3 -m py_compile verifier/verify_artifact.py verifier/v2/preflight.py
+EXIT_CODE=0
+UTC end: 2026-12-14T05:35:53Z

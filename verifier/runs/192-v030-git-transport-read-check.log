@@ -1,0 +1,6 @@
+UTC start: 2026-12-14T05:42:34Z
+COMMAND: GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/YDW99/PDF-Blitzkrieg.git refs/heads/main (no credentials read or printed)
+fatal: could not read Username for 'https://github.com': terminal prompts disabled
+GIT_LS_REMOTE_EXIT=128
+UTC end: 2026-12-14T05:42:35Z
+EXIT_CODE=128

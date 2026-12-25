@@ -1,3 +1,5 @@
+import { bestSrcset, isPlaceholderSource } from "./image-utils";
+
 export interface PreparationOptions {
   maxRounds: number;
   stableRounds: number;
@@ -33,21 +35,15 @@ function heightOf(document: Document): number {
 }
 
 function placeholder(source: string): boolean {
-  return !source || source === "about:blank" || /^data:image\/gif;base64,R0lGODlhAQAB/i.test(source);
+  return isPlaceholderSource(source);
 }
 
-function bestSrcset(value: string | null): string {
-  if (!value) return "";
-  let best = "";
-  let bestDensity = -1;
-  for (const item of value.split(",")) {
-    const parts = item.trim().split(/\s+/);
-    if (!parts[0]) continue;
-    const descriptor = parts[1] || "1x";
-    const density = Number.parseFloat(descriptor) || 1;
-    if (density > bestDensity) { best = parts[0]; bestDensity = density; }
-  }
-  return best;
+function hasNonPlaceholderLazySource(image: HTMLImageElement): boolean {
+  const attrs = ["data-original", "data-lazy-src", "data-src", "data-url", "data-fullsrc", "data-large_image", "data-actualsrc"];
+  return attrs.some(attr => {
+    const value = image.getAttribute(attr);
+    return Boolean(value && !placeholder(value));
+  }) || Boolean(bestSrcset(image.getAttribute("data-srcset")));
 }
 
 /** Activates common lazy-image conventions without changing the content contract. */
@@ -57,7 +53,8 @@ export function promoteLazyImages(document: Document): void {
     const lazySrcset = image.getAttribute("data-srcset");
     if (lazySrcset && !image.getAttribute("srcset")) image.srcset = lazySrcset;
     const current = image.currentSrc || image.getAttribute("src") || "";
-    if (!placeholder(current) && image.complete && image.naturalWidth > 0) continue;
+    const tinyPlaceholder = image.naturalWidth > 0 && image.naturalWidth <= 2 && image.naturalHeight <= 2 && hasNonPlaceholderLazySource(image);
+    if (!placeholder(current) && !tinyPlaceholder && image.complete && image.naturalWidth > 0) continue;
     const candidate = [
       image.getAttribute("data-original"),
       image.getAttribute("data-lazy-src"),
@@ -104,14 +101,52 @@ async function waitForVisibleImages(document: Document, budgetMs: number): Promi
     return image.src && rect.width > 0 && rect.height > 0 && !image.complete;
   });
   if (!images.length || budgetMs <= 0) return;
-  await Promise.race([
-    Promise.all(images.map((image) => new Promise<void>((resolve) => {
-      const finish = () => { image.removeEventListener("load", finish); image.removeEventListener("error", finish); resolve(); };
-      image.addEventListener("load", finish, { once: true });
-      image.addEventListener("error", finish, { once: true });
-    }))),
-    sleep(budgetMs),
-  ]);
+  await new Promise<void>((resolve) => {
+    let done = false;
+    const handlers = new Map<HTMLImageElement, () => void>();
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      for (const [image, handler] of handlers) {
+        image.removeEventListener("load", handler);
+        image.removeEventListener("error", handler);
+      }
+      handlers.clear();
+      resolve();
+    };
+    const timer = setTimeout(finish, budgetMs);
+    let remaining = images.length;
+    for (const image of images) {
+      const handler = () => {
+        if (handlers.has(image)) {
+          image.removeEventListener("load", handler);
+          image.removeEventListener("error", handler);
+          handlers.delete(image);
+          if (--remaining <= 0) finish();
+        }
+      };
+      handlers.set(image, handler);
+      image.addEventListener("load", handler);
+      image.addEventListener("error", handler);
+    }
+  });
+}
+
+/** Scroll immediately without inheriting CSS scroll-behavior:smooth (also safe for legacy WebViews). */
+function instantScroll(document: Document, view: Window, x: number, y: number): void {
+  const root = document.documentElement;
+  const body = document.body;
+  const previousRoot = root?.style.scrollBehavior ?? "";
+  const previousBody = body?.style.scrollBehavior ?? "";
+  try {
+    if (root) root.style.scrollBehavior = "auto";
+    if (body) body.style.scrollBehavior = "auto";
+    view.scrollTo(x, y);
+  } finally {
+    if (root) root.style.scrollBehavior = previousRoot;
+    if (body) body.style.scrollBehavior = previousBody;
+  }
 }
 
 /**
@@ -134,7 +169,7 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
     promoteLazyImages(document);
     mutations += await observeQuiet(document, options.mutationQuietMs, Math.min(1_200, options.budgetMs));
     let previousHeight = heightOf(document);
-    if (originalY !== 0) view.scrollTo(originalX, 0);
+    if (originalY !== 0) instantScroll(document, view, originalX, 0);
     while (rounds < options.maxRounds) {
       if (options.shouldCancel()) throw new Error("CANCELLED");
       const elapsed = Date.now() - started;
@@ -144,7 +179,7 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
       const height = heightOf(document);
       const next = Math.min(current + viewport * 0.85, Math.max(height - viewport * 0.15, 0));
       const observation = observeQuiet(document, options.mutationQuietMs, Math.min(800, Math.max(options.budgetMs - (Date.now() - started), 0)));
-      view.scrollTo(0, next);
+      instantScroll(document, view, 0, next);
       rounds++;
       await sleep(Math.min(options.stepDelayMs, Math.max(options.budgetMs - (Date.now() - started), 0)));
       if (options.shouldCancel()) throw new Error("CANCELLED");
@@ -162,6 +197,6 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
     await waitForVisibleImages(document, Math.min(options.imageQuietMs, Math.max(options.budgetMs - (Date.now() - started), 0)));
     return { mutations, scrollRounds: rounds, truncated };
   } finally {
-    try { view.scrollTo(originalX, originalY); } catch { /* a detached document cannot be restored */ }
+    try { instantScroll(document, view, originalX, originalY); } catch { /* a detached document cannot be restored */ }
   }
 }

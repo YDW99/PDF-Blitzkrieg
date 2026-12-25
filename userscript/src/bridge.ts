@@ -2,8 +2,8 @@ const PORTS = Array.from({ length: 11 }, (_, index) => 47500 + index);
 
 export type RawResponse = { status: number; responseText: string; response: unknown; responseHeaders?: string; error?: string };
 type RequestOptions = Record<string, unknown>;
-type RequestHandle = { abort?: () => void };
-type Requester = (options: RequestOptions) => void | RequestHandle;
+type RequestHandle = { abort?: () => void; then?: unknown } | void;
+type Requester = (options: RequestOptions) => RequestHandle;
 const memoryValues = new Map<string, unknown>();
 
 // XBrowser documents direct global calls. Do not require GM functions to be
@@ -48,10 +48,11 @@ function fetchRequester(options: RequestOptions): RequestHandle {
 }
 
 function requester(): Requester {
-  if (typeof GM_xmlhttpRequest === "function") return (options) => GM_xmlhttpRequest(options);
+  if (typeof GM_xmlhttpRequest === "function") return (options) => GM_xmlhttpRequest(options) as RequestHandle;
   const modern = typeof GM !== "undefined" ? GM : undefined;
   if (typeof modern?.xmlHttpRequest === "function") {
-    return (options) => modern.xmlHttpRequest!(options);
+    const modernFn = modern.xmlHttpRequest!;
+    return (options) => modernFn(options) as RequestHandle;
   }
   if (typeof fetch === "function") return fetchRequester;
   throw new Error("BRIDGE_API_UNAVAILABLE");
@@ -59,53 +60,123 @@ function requester(): Requester {
 
 export function rawRequest(options: RequestOptions): Promise<RawResponse> {
   return new Promise((resolve, reject) => {
+    const { signal: rawSignal, ...requestOptions } = options;
+    const signal = rawSignal as AbortSignal | undefined;
+    const isAborted = () => Boolean(signal && signal.aborted);
+    if (isAborted()) { reject(new Error("CANCELLED")); return; }
     let request: Requester;
     try { request = requester(); } catch (error) { reject(error); return; }
     let settled = false;
     let abort: (() => void) | undefined;
+    let abortWhenReady = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const removeSignalListener = () => {
+      try { signal?.removeEventListener("abort", onExternalAbort); } catch { /* non-DOM signal */ }
+    };
     const finish = (callback: () => void) => {
       if (settled) return;
       settled = true;
       if (timer !== undefined) clearTimeout(timer);
+      removeSignalListener();
       callback();
     };
+    function onExternalAbort() {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      removeSignalListener();
+      if (abort) { try { abort(); } catch { /* already abandoned */ } }
+      else abortWhenReady = true;
+      reject(new Error("CANCELLED"));
+    }
     const timeoutMs = Number(options.timeout || 0);
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
       timer = setTimeout(() => {
+        // Mark settled before abort(): some hosts fire onabort synchronously from abort(),
+        // and that callback must not win the race with a TIMEOUT settlement.
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        removeSignalListener();
         try { abort?.(); } catch { /* the request is already being abandoned */ }
-        finish(() => reject(new Error("TIMEOUT")));
+        reject(new Error("TIMEOUT"));
       }, timeoutMs);
+    }
+    if (signal && typeof signal.addEventListener === "function") {
+      try { signal.addEventListener("abort", onExternalAbort, { once: true }); } catch { /* ignore */ }
     }
     try {
       const handle = request({
-        ...options,
+        ...requestOptions,
         onload: (response: RawResponse) => finish(() => resolve(response)),
         onerror: () => finish(() => reject(new Error("NETWORK"))),
         onabort: () => finish(() => reject(new Error("CANCELLED"))),
         ontimeout: () => finish(() => reject(new Error("TIMEOUT"))),
-      });
-      abort = handle?.abort?.bind(handle);
+      }) as { abort?: unknown; then?: unknown } | null | undefined;
+      if (handle && typeof handle.abort === "function") {
+        abort = (handle.abort as () => void).bind(handle);
+      }
+      if (abortWhenReady || isAborted()) {
+        if (!settled) onExternalAbort();
+        else if (settled && abortWhenReady) { try { abort?.(); } catch { /* ignore */ } }
+      }
+      if (handle && typeof handle.then === "function") {
+        Promise.resolve(handle).then(
+          (value: unknown) => {
+            if (value && typeof (value as RawResponse).status === "number") {
+              finish(() => resolve(value as RawResponse));
+            }
+          },
+          (error: unknown) => {
+            const message = error instanceof Error ? `${error.name} ${error.message}` : String(error || "");
+            finish(() => reject(new Error(/timeout|timed\s*out/i.test(message) ? "TIMEOUT" : "NETWORK")));
+          },
+        );
+      }
     } catch (error) {
       finish(() => reject(error instanceof Error ? error : new Error("NETWORK")));
     }
   });
 }
 
-export async function jsonRequest(port: number, method: string, path: string, token = "", body?: string, timeout = 15_000) {
+export interface JsonRequestOptions {
+  signal?: AbortSignal;
+  headers?: Record<string, string>;
+}
+
+export async function jsonRequest(
+  port: number,
+  method: string,
+  path: string,
+  token = "",
+  body?: string,
+  timeout = 15_000,
+  extra?: JsonRequestOptions,
+) {
   const started = Date.now();
   const response = await rawRequest({
     method,
     url: `http://127.0.0.1:${port}${path}`,
     headers: {
-      ...(body ? { "Content-Type": "application/json" } : {}),
+      // The loopback bridge decodes request bodies strictly as UTF-8; declare it
+      // explicitly so intermediaries never fall back to a legacy single-byte charset.
+      ...(body !== undefined ? { "Content-Type": "application/json; charset=utf-8" } : {}),
       ...(token ? { "X-Blitzkrieg-Token": token } : {}),
+      ...(extra?.headers || {}),
     },
     data: body,
     timeout,
+    ...(extra?.signal ? { signal: extra.signal } : {}),
   });
   let json: Record<string, any> = {};
-  try { json = JSON.parse(response.responseText || "{}"); } catch { /* status-specific handling below */ }
+  try {
+    const parsed: unknown = JSON.parse(response.responseText || "{}");
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      json = parsed as Record<string, any>;
+    } else {
+      console.warn("PDF Blitzkrieg non-object JSON response ignored", String(response.responseText || "").length);
+    }
+  } catch { /* status-specific handling below */ }
   return { status: response.status, body: json, durationMs: Date.now() - started };
 }
 

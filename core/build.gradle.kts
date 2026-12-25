@@ -1,16 +1,34 @@
+import java.io.FileInputStream
+import java.security.DigestInputStream
 import java.security.MessageDigest
 
 plugins { id("com.android.library"); kotlin("android") }
 
 val verifyVisualTextFont by tasks.registering {
     doLast {
+        val metadataFile = file("tools/visual_text_font_source.json")
+        require(metadataFile.isFile) { "Missing font provenance metadata: $metadataFile" }
+        val metadata = metadataFile.readText(Charsets.UTF_8)
+        val expectedSha = Regex("\"outputSha256\"\\s*:\\s*\"([0-9a-f]{64})\"")
+            .find(metadata)?.groupValues?.get(1)
+            ?: throw IllegalStateException("Missing outputSha256 in $metadataFile")
+        val expectedBytes = Regex("\"outputBytes\"\\s*:\\s*(\\d+)")
+            .find(metadata)?.groupValues?.get(1)?.toLong()
+            ?: throw IllegalStateException("Missing outputBytes in $metadataFile")
         val font = file("src/main/assets/blitzkrieg_text.otf")
         require(font.isFile) {
             "Missing generated visual-text font. Run core/tools/build_visual_text_font.py first."
         }
-        val digest = MessageDigest.getInstance("SHA-256").digest(font.readBytes())
-        val actual = digest.joinToString("") { byte -> "%02x".format(byte) }
-        require(actual == "226f23081eba18a9ed9ba1b2833216234dda0ee5e82fd4c821817b45cdc4805b") {
+        require(font.length() == expectedBytes) {
+            "Unexpected visual-text font byte size: ${font.length()} != $expectedBytes"
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        DigestInputStream(FileInputStream(font).buffered(), digest).use { input ->
+            val buffer = ByteArray(8 * 1024)
+            while (input.read(buffer) != -1) { /* digest update */ }
+        }
+        val actual = digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+        require(actual == expectedSha) {
             "Unexpected visual-text font SHA-256: $actual"
         }
     }

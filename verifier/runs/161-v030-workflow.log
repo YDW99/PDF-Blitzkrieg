@@ -1,0 +1,15 @@
+$ python3 -m http.server 8765 --bind 127.0.0.1
+$ playwright-cli -s=pdfb-v030 open http://127.0.0.1:8765/userscript/test/fixtures/06-portal-visual.html
+### Browser `pdfb-v030` opened with pid 15839.
+### Ran Playwright code
+```js
+await page.goto('http://127.0.0.1:8765/userscript/test/fixtures/06-portal-visual.html');
+```
+### Page
+- Page URL: http://127.0.0.1:8765/userscript/test/fixtures/06-portal-visual.html
+- Page Title: 门户视觉布局回归
+### Snapshot
+- [Snapshot](.playwright-cli/page-2026-12-13T22-39-06-885Z.yml)
+$ playwright-cli -s=pdfb-v030 run-code --filename=scripts/verify-workflow.js
+### Error
+Error: ENOENT: no such file or directory, open 'dist/Blitzkrieg-Extractor.user.js'

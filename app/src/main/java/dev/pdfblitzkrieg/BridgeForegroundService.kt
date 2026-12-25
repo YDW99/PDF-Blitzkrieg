@@ -1,5 +1,6 @@
 package dev.pdfblitzkrieg
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,11 +10,22 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import android.widget.Toast
 import dev.pdfblitzkrieg.bridge.BridgeServer
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class BridgeForegroundService : Service() {
     private var server: BridgeServer? = null
+    private val serviceExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "blitzkrieg-bridge-service").apply { isDaemon = true }
+    }
+    private val generation = AtomicInteger(0)
+    private val stateLock = Any()
 
     override fun onCreate() {
         super.onCreate()
@@ -22,36 +34,100 @@ class BridgeForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Always promote to foreground before any file IO, port probing or MediaStore queries.
+        promoteToForeground("正在启动本地桥…")
+
         if (intent?.action == ACTION_STOP) {
             manuallyStopped = true
+            generation.incrementAndGet()
             stopSelf()
             return START_NOT_STICKY
         }
-        if (server?.isRunning == true) return START_STICKY
-        manuallyStopped = false
+
+        val manual = intent?.getBooleanExtra(EXTRA_MANUAL, false) == true
+        if (manual) manuallyStopped = false
+        if (!manual && manuallyStopped) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        synchronized(stateLock) {
+            if (server?.isRunning == true) {
+                updateNotification("运行中 · 127.0.0.1:${server!!.boundPort}")
+                return START_STICKY
+            }
+            if (startInFlight) return START_STICKY
+            startInFlight = true
+        }
         lastError = null
-        return try {
-            OutputStore.cleanupOrphans(applicationContext)
-            val tokens = TokenStore(this)
-            val bridge = BridgeServer(
-                BuildConfig.VERSION_NAME, tokens::token, OutputStore(applicationContext),
-                visualTextAssets = applicationContext.assets,
-                linkContext = applicationContext,
-                temporaryDirectory = cacheDir,
-            )
-            bridge.start()
-            server = bridge
-            activeServer = bridge
-            val notification = notification("运行中 · 127.0.0.1:${bridge.boundPort}")
+        val expectedGen = generation.get()
+
+        serviceExecutor.execute {
+            try {
+                try { OutputStore.cleanupOrphans(applicationContext) } catch (_: Throwable) { }
+                if (generation.get() != expectedGen || manuallyStopped) {
+                    synchronized(stateLock) { startInFlight = false }
+                    return@execute
+                }
+                val tokens = TokenStore(applicationContext)
+                val bridge = BridgeServer(
+                    BuildConfig.VERSION_NAME, tokens::token, OutputStore(applicationContext),
+                    visualTextAssets = applicationContext.assets,
+                    linkContext = applicationContext,
+                    temporaryDirectory = cacheDir,
+                )
+                try {
+                    bridge.start()
+                } catch (error: Throwable) {
+                    try { bridge.stop() } catch (_: Throwable) { }
+                    throw error
+                }
+                synchronized(stateLock) {
+                    startInFlight = false
+                    if (generation.get() != expectedGen || manuallyStopped) {
+                        serviceExecutor.execute { try { bridge.stop() } catch (_: Throwable) { } }
+                        return@execute
+                    }
+                    server = bridge
+                    activeServer = bridge
+                    lastError = null
+                }
+                updateNotification("运行中 · 127.0.0.1:${bridge.boundPort}")
+            } catch (error: Throwable) {
+                synchronized(stateLock) {
+                    startInFlight = false
+                    lastError = error.message ?: error.javaClass.simpleName
+                    if (activeServer === server) activeServer = null
+                    server = null
+                }
+                updateNotification("启动失败：$lastError")
+                Handler(Looper.getMainLooper()).post { if (!isDestroyedCompat) stopSelf() }
+            }
+        }
+        return START_STICKY
+    }
+
+    @Volatile private var isDestroyedCompat: Boolean = false
+
+    private fun promoteToForeground(text: String) {
+        val notification = notification(text)
+        try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else startForeground(ID, notification)
-            START_STICKY
-        } catch (error: Throwable) {
+            } else {
+                startForeground(ID, notification)
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "startForeground failed", error)
             lastError = error.message ?: error.javaClass.simpleName
-            server?.stop(); server = null; activeServer = null
-            stopSelf()
-            START_NOT_STICKY
+        }
+    }
+
+    private fun updateNotification(text: String) {
+        try {
+            getSystemService(NotificationManager::class.java).notify(ID, notification(text))
+        } catch (error: Throwable) {
+            Log.w(TAG, "notification update failed", error)
         }
     }
 
@@ -68,28 +144,64 @@ class BridgeForegroundService : Service() {
             .build()
     }
 
+    @SuppressLint("Override")
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        lastError = "达到系统 6 小时运行配额，请点按重启本地桥"
+        manuallyStopped = true
+        generation.incrementAndGet()
+        try {
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+        } catch (_: Throwable) { }
+        stopSelf()
+        super.onTimeout(startId, fgsType)
+    }
+
     override fun onDestroy() {
-        server?.stop()
-        server = null
-        activeServer = null
+        isDestroyedCompat = true
+        generation.incrementAndGet()
+        val oldServer: BridgeServer?
+        synchronized(stateLock) {
+            oldServer = server
+            server = null
+            startInFlight = false
+            if (activeServer === oldServer) activeServer = null
+        }
+        // Socket/thread shutdown can wait up to ~1.5s inside JobStore; never block main onDestroy.
+        val exec = serviceExecutor
+        exec.execute { try { oldServer?.stop() } catch (_: Throwable) { } }
+        exec.shutdown()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val TAG = "BridgeForegroundService"
         const val ACTION_STOP = "dev.pdfblitzkrieg.action.STOP_BRIDGE"
+        private const val EXTRA_MANUAL = "dev.pdfblitzkrieg.extra.MANUAL_START"
         private const val CHANNEL = "local-bridge"
         private const val ID = 47001
+
         @Volatile var activeServer: BridgeServer? = null; private set
         @Volatile var lastError: String? = null; private set
         @Volatile var manuallyStopped: Boolean = false; private set
+        @Volatile private var startInFlight: Boolean = false
         val port: Int? get() = activeServer?.boundPort
         val running: Boolean get() = activeServer?.isRunning == true
 
-        fun start(context: Context) {
-            val intent = Intent(context, BridgeForegroundService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+        fun start(context: Context, manual: Boolean = true) {
+            val intent = Intent(context, BridgeForegroundService::class.java).putExtra(EXTRA_MANUAL, manual)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            } catch (error: Exception) {
+                lastError = "系统限制了后台启动，请打开 App 后点击「启动本地桥」（${error.javaClass.simpleName}）"
+                Log.w(TAG, "startForegroundService rejected: ${error.javaClass.simpleName}: ${error.message}")
+                Handler(Looper.getMainLooper()).post {
+                    try {
+                        Toast.makeText(context.applicationContext, lastError, Toast.LENGTH_LONG).show()
+                    } catch (_: Throwable) { }
+                }
+            }
         }
     }
 }

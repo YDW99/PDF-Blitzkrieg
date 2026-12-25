@@ -201,7 +201,7 @@ class DirectLinkValidationTest {
         }
     }
 
-    @Test fun v1V2WithoutLinksPassesValidation() {
+    @Test fun v2LayoutWithoutLinksPassesValidation() {
         val contract = PageContentContract(
             meta = Meta("Direct"),
             pages = listOf(PageContent(listOf(
@@ -212,6 +212,22 @@ class DirectLinkValidationTest {
         )
         // Should not throw
         validateContractLinks(contract)
+        validateContract(contract)
+    }
+
+    @Test fun v1LayoutIsRejectedEvenWithoutLinks() {
+        val contract = PageContentContract(
+            meta = Meta("Direct"),
+            pages = listOf(PageContent(listOf(
+                Block.Layout(390f, 800f, listOf(LayoutElement.Text("text", 10f, 10f, 100f, 20f, 14f)))
+            ))),
+            resources = emptyMap(),
+            version = 1,
+        )
+        try {
+            validateContract(contract)
+            fail("v1 must reject Block.Layout even without links")
+        } catch (_: ContractException) { }
     }
 
     @Test fun v3WithEmptyLinksAndDestinationsPasses() {

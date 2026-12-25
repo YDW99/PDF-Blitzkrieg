@@ -1,0 +1,6 @@
+UTC start: 2026-12-14T06:15:43Z
+COMMAND: timeout -k 5 50 python3 - /mnt/agents/.tools/fuse-copy-probe-200 (8 sequential + 32 parallel content copies with SHA-256)
+SEQUENTIAL_FILES=8 ELAPSED_SECONDS=0.748 ALL_HASH_MATCH=True
+PARALLEL_FILES=32 WORKERS=16 ELAPSED_SECONDS=0.742 ALL_HASH_MATCH=True
+UTC end: 2026-12-14T06:15:45Z
+EXIT_CODE=0

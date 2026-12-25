@@ -13,19 +13,38 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class OutputStoreInstrumentedTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
+    @Before fun clearStalePendingTestRows() {
+        // Remove rows left over from previously interrupted test runs so prefix queries never confuse them.
+        if (Build.VERSION.SDK_INT >= 29) {
+            val selection = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 1"
+            context.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
+                selection, arrayOf(context.packageName), null,
+            )?.use { cursor ->
+                val uris = mutableListOf<Uri>()
+                while (cursor.moveToNext()) {
+                    uris.add(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0)))
+                }
+                uris.forEach { uri -> try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) { } }
+            }
+        }
+    }
+
     @Test fun abortedPendingOutputIsDeleted() {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
         val transaction = OutputStore(context).create("cleanup-abort")
         transaction.outputStream.use { it.write(byteArrayOf(1, 2, 3)) }
-        val uri = latestTestEntry("cleanup-abort")
+        val uri = newestOwnedDownloadEntry()
         assertNotNull(uri)
         transaction.abort()
         assertEquals(0, queryUri(uri!!))
@@ -62,7 +81,7 @@ class OutputStoreInstrumentedTest {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
         val active = OutputStore(context).create("cleanup-active")
         active.outputStream.use { it.write(byteArrayOf(7, 8, 9, 10)) }
-        val uri = latestTestEntry("cleanup-active")!!
+        val uri = newestOwnedDownloadEntry()!!
         try {
             OutputStore.cleanupOrphans(context, System.currentTimeMillis() + 60 * 60_000L)
             assertEquals(1, queryUri(uri))
@@ -73,6 +92,35 @@ class OutputStoreInstrumentedTest {
             active.abort()
         }
         assertEquals(0, queryUri(uri))
+    }
+
+    /** Exercises the API 26–28 app-private .partial fallback logic on ANY host API level. */
+    @Test fun appPrivatePartialFallbackWorksAcrossApiLevels() {
+        val store = OutputStore(context, useMediaStore = false)
+        val uniqueTitle = "private-fallback-" + UUID.randomUUID().toString().take(8)
+        val aborted = store.create(uniqueTitle)
+        aborted.outputStream.use { it.write(byteArrayOf(1, 2, 3)) }
+        aborted.abort()
+        // Also verify the private partial cleanup path never touches committed files.
+        val committed = store.create(uniqueTitle + "-commit")
+        committed.outputStream.use { it.write(byteArrayOf(9, 8, 7, 6)) }
+        val result = try {
+            committed.commit(dev.pdfblitzkrieg.core.GenerationStats(1, 4, 1, "partial-test"))
+        } catch (error: Throwable) {
+            committed.abort()
+            throw error
+        }
+        assertTrue(result.uri.startsWith("content://"))
+        OutputStore.cleanupPrivatePartialsForTest(context)
+        val committedFile = context.getExternalFilesDir("Download")?.let { parent ->
+            File(File(parent, "PDF Blitzkrieg"), File(Uri.parse(result.uri).lastPathSegment ?: "").name)
+        }
+        try {
+            // File must still exist on disk (not renamed or deleted by cleanup of dot .partial files).
+            assertTrue(committedFile?.exists() != false)
+        } finally {
+            committedFile?.delete()
+        }
     }
 
     @Test fun manualCleanupRemovesOnlyPrivateCacheContents() {
@@ -98,7 +146,7 @@ class OutputStoreInstrumentedTest {
     private fun insertOrphan(prefix: String, bytes: ByteArray): Uri {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "$prefix-${System.nanoTime()}.pdf")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "$prefix-${UUID.randomUUID().toString().take(8)}.pdf")
             put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
             put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/PDF Blitzkrieg")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -108,17 +156,20 @@ class OutputStoreInstrumentedTest {
         return uri
     }
 
-    private fun latestTestEntry(prefix: String): Uri? {
+    private fun newestOwnedDownloadEntry(): Uri? {
         val resolver = context.contentResolver
-        val selection = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
+        val selection = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 1"
+        var maxId: Long? = null
         resolver.query(
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.MediaColumns._ID),
-            selection,
-            arrayOf(context.packageName, "$prefix-%"),
-            "${MediaStore.MediaColumns.DATE_ADDED} DESC",
-        )?.use { cursor -> if (cursor.moveToFirst()) return ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0)) }
-        return null
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
+            selection, arrayOf(context.packageName), null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                if (maxId == null || id > maxId!!) maxId = id
+            }
+        }
+        return maxId?.let { ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, it) }
     }
 
     private fun queryUri(uri: Uri): Int = context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { cursor ->

@@ -1,0 +1,111 @@
+UTC start: 2026-12-14T05:18:54Z
+COMMAND: yes | /mnt/agents/.tools/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/tmp/android-sdk-reference platforms;android-35
+
+14.7 The License Agreement, and your relationship with Google under the License Agreement, shall be governed by the laws of the State of California without regard to its conflict of laws provisions. You and Google agree to submit to the exclusive jurisdiction of the courts located within the county of Santa Clara, California to resolve any legal matter arising from the License Agreement. Notwithstanding this, you agree that Google shall still be allowed to apply for injunctive remedies (or an equivalent type of urgent legal relief) in any jurisdiction.
+
+
+January 16, 2019
+---------------------------------------
+Accept? (y/N): [===                                    ] 10% Installing Android SDK Platform 35
+[===                                    ] 10% Downloading platform-35_r02.zip...
+[====                                   ] 10% Downloading platform-35_r02.zip...
+[====                                   ] 11% Downloading platform-35_r02.zip...
+[====                                   ] 12% Downloading platform-35_r02.zip...
+[=====                                  ] 13% Downloading platform-35_r02.zip...
+[=====                                  ] 14% Downloading platform-35_r02.zip...
+[=====                                  ] 15% Downloading platform-35_r02.zip...
+[======                                 ] 15% Downloading platform-35_r02.zip...
+[======                                 ] 16% Downloading platform-35_r02.zip...
+[======                                 ] 17% Downloading platform-35_r02.zip...
+[=======                                ] 18% Downloading platform-35_r02.zip...
+[=======                                ] 19% Downloading platform-35_r02.zip...
+[=======                                ] 20% Downloading platform-35_r02.zip...
+[========                               ] 20% Downloading platform-35_r02.zip...
+[========                               ] 21% Downloading platform-35_r02.zip...
+[========                               ] 22% Downloading platform-35_r02.zip...
+[=========                              ] 23% Downloading platform-35_r02.zip...
+[=========                              ] 24% Downloading platform-35_r02.zip...
+[=========                              ] 25% Downloading platform-35_r02.zip...
+[==========                             ] 25% Downloading platform-35_r02.zip...
+[==========                             ] 26% Downloading platform-35_r02.zip...
+[==========                             ] 27% Downloading platform-35_r02.zip...
+[===========                            ] 28% Downloading platform-35_r02.zip...
+[===========                            ] 29% Downloading platform-35_r02.zip...
+[===========                            ] 30% Downloading platform-35_r02.zip...
+[============                           ] 30% Downloading platform-35_r02.zip...
+[============                           ] 31% Downloading platform-35_r02.zip...
+[============                           ] 32% Downloading platform-35_r02.zip...
+[============                           ] 33% Downloading platform-35_r02.zip...
+[============                           ] 33% Unzipping...                      
+[============                           ] 33% Unzipping... android-35/android-st
+[=============                          ] 33% Unzipping... android-35/android-st
+[=============                          ] 34% Unzipping... android-35/android-st
+[=============                          ] 35% Unzipping... android-35/android-st
+[==============                         ] 35% Unzipping... android-35/android-st
+[==============                         ] 35% Unzipping... android-35/android.ja
+[==============                         ] 36% Unzipping... android-35/android.ja
+[==============                         ] 37% Unzipping... android-35/android.ja
+[===============                        ] 38% Unzipping... android-35/android.ja
+[===============                        ] 39% Unzipping... android-35/android.ja
+[===============                        ] 40% Unzipping... android-35/android.ja
+[================                       ] 40% Unzipping... android-35/android.ja
+[================                       ] 41% Unzipping... android-35/android.ja
+[================                       ] 42% Unzipping... android-35/android.ja
+[=================                      ] 43% Unzipping... android-35/android.ja
+[=================                      ] 44% Unzipping... android-35/android.ja
+[=================                      ] 44% Unzipping... android-35/build.prop
+[=================                      ] 44% Unzipping... android-35/core-for-s
+[=================                      ] 44% Unzipping... android-35/framework.
+[=================                      ] 44% Unzipping... android-35/sdk.proper
+[=================                      ] 44% Unzipping... android-35/source.pro
+[=================                      ] 44% Unzipping... android-35/uiautomato
+[=================                      ] 44% Unzipping... android-35/data/NOTIC
+[=================                      ] 44% Unzipping... android-35/data/activ
+[=================                      ] 44% Unzipping... android-35/data/annot
+[=================                      ] 44% Unzipping... android-35/data/api-v
+[=================                      ] 45% Unzipping... android-35/data/api-v
+[=================                      ] 45% Unzipping... android-35/data/broad
+[=================                      ] 45% Unzipping... android-35/data/categ
+[=================                      ] 45% Unzipping... android-35/data/featu
+[=================                      ] 45% Unzipping... android-35/data/servi
+[=================                      ] 45% Unzipping... android-35/data/widge
+[=================                      ] 45% Unzipping... android-35/data/res/a
+[=================                      ] 45% Unzipping... android-35/data/res/c
+[=================                      ] 45% Unzipping... android-35/data/res/d
+[==================                     ] 45% Unzipping... android-35/data/res/d
+[==================                     ] 46% Unzipping... android-35/data/res/d
+[==================                     ] 47% Unzipping... android-35/data/res/d
+[===================                    ] 48% Unzipping... android-35/data/res/d
+[===================                    ] 49% Unzipping... android-35/data/res/d
+[===================                    ] 50% Unzipping... android-35/data/res/d
+[====================                   ] 50% Unzipping... android-35/data/res/d
+[====================                   ] 50% Unzipping... android-35/data/res/i
+[====================                   ] 50% Unzipping... android-35/data/res/l
+[====================                   ] 50% Unzipping... android-35/data/res/m
+[====================                   ] 50% Unzipping... android-35/data/res/r
+[====================                   ] 50% Unzipping... android-35/data/res/t
+[====================                   ] 50% Unzipping... android-35/data/res/v
+[====================                   ] 51% Unzipping... android-35/data/res/v
+[====================                   ] 52% Unzipping... android-35/data/res/v
+[=====================                  ] 53% Unzipping... android-35/data/res/v
+[=====================                  ] 54% Unzipping... android-35/data/res/v
+[=====================                  ] 54% Unzipping... android-35/data/res/x
+[=====================                  ] 54% Unzipping... android-35/optional/a
+[=====================                  ] 54% Unzipping... android-35/optional/o
+[=====================                  ] 54% Unzipping... android-35/optional/l
+[=====================                  ] 54% Unzipping... android-35/skins/NOTI
+[=====================                  ] 54% Unzipping... android-35/skins/HVGA
+[=====================                  ] 54% Unzipping... android-35/skins/QVGA
+[=====================                  ] 54% Unzipping... android-35/skins/WQVG
+[=====================                  ] 54% Unzipping... android-35/skins/WSVG
+[=====================                  ] 54% Unzipping... android-35/skins/WVGA
+[=====================                  ] 54% Unzipping... android-35/skins/WXGA
+[=====================                  ] 54% Unzipping... android-35/templates/
+[=====================                  ] 55% Unzipping... android-35/templates/
+[=======================================] 100% Unzipping... android-35/templates
+
+
+YES_EXIT=141
+SDKMANAGER_EXIT=0
+2026-12-14T05:19:21Z
+EXIT_CODE=0
