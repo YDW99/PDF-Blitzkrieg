@@ -49,7 +49,6 @@ internal class PagePreparer(
         private var pageLinks = listOf<PreparedLink>()
         private var pageDestinations = listOf<PreparedDestination>()
         private var y = geometry.contentTop
-        private var estimatedBytes = 0L
         private val fullHeight = geometry.contentHeight
         private val decodedBitmaps = LinkedHashMap<String, Bitmap>()
 
@@ -154,7 +153,6 @@ internal class PagePreparer(
                     iterator.remove()
                 }
                 decodedBitmaps[key] = bitmap
-                estimatedBytes += decodedBytes
             } catch (error: Throwable) {
                 bitmap.recycle()
                 throw error
@@ -189,7 +187,6 @@ internal class PagePreparer(
         }
 
         private fun addLayout(layout: Block.Layout) {
-            validateLayout(layout)
             if (ops.isNotEmpty() || y != geometry.contentTop ||
                 pageLinks.isNotEmpty() || pageDestinations.isNotEmpty()) {
                 newPage()
@@ -302,11 +299,10 @@ internal class PagePreparer(
             pageLinks = emptyList()
             pageDestinations = emptyList()
             y = geometry.contentTop
-            estimatedBytes = 0
         }
 
         fun close() {
-            PreparedPage(ops, estimatedBytes, pageLinks, pageDestinations).close()
+            PreparedPage(ops, 0L, pageLinks, pageDestinations).close()
             pages.forEach { it.close() }
             decodedBitmaps.values.forEach { if (!it.isRecycled) it.recycle() }
             decodedBitmaps.clear()

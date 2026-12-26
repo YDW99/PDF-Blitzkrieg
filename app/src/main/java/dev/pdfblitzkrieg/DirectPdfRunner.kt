@@ -33,6 +33,7 @@ object DirectPdfRunner {
         Thread(runnable, "blitzkrieg-direct-watchdog").apply { isDaemon = true }
     }
     private var activeTask: RenderTask? = null
+    private var committedTask: RenderTask? = null
     private var timeoutFuture: ScheduledFuture<*>? = null
     private val listeners = CopyOnWriteArrayList<(State) -> Unit>()
 
@@ -50,10 +51,17 @@ object DirectPdfRunner {
     }
 
     fun cancelCurrent(): Boolean {
-        val task = synchronized(lock) { activeTask } ?: return false
-        task.cancel()
-        val next = synchronized(lock) { state.copy(statusText = "正在取消，清理未完成文件…").also { state = it } }
-        notifyListeners(next)
+        val next: State?
+        synchronized(lock) {
+            val task = activeTask ?: return false
+            // A committed output is final: late cancellation must not claim it was rolled back.
+            if (committedTask === task) return false
+            task.cancel()
+            next = if (state.running) {
+                state.copy(statusText = "正在取消，清理未完成文件…").also { state = it }
+            } else null
+        }
+        next?.let { emit(it) }
         return true
     }
 
@@ -67,6 +75,7 @@ object DirectPdfRunner {
         val started = synchronized(lock) {
             if (activeTask != null) false else {
                 activeTask = task
+                committedTask = null
                 true
             }
         }
@@ -75,18 +84,20 @@ object DirectPdfRunner {
         val runningState = synchronized(lock) {
             state.copy(running = true, statusText = "正在准备页面并串行写入…").also { state = it }
         }
-        notifyListeners(runningState)
+        emit(runningState)
 
         val future = watchdog.schedule({
-            val cancelIt = synchronized(lock) { if (activeTask === task) task else null }
+            val cancelIt = synchronized(lock) {
+                if (activeTask === task && committedTask !== task) task else null
+            }
             if (cancelIt != null) {
                 cancelIt.cancel()
                 val cancelling = synchronized(lock) {
-                    if (activeTask === task) {
+                    if (activeTask === task && committedTask !== task && state.running) {
                         state.copy(statusText = "生成超过 6 分钟看门狗时限，正在取消并清理…").also { state = it }
                     } else null
                 }
-                if (cancelling != null) notifyListeners(cancelling)
+                cancelling?.let { emit(it) }
             }
         }, WATCHDOG_TIMEOUT_MS, TimeUnit.MILLISECONDS)
 
@@ -116,8 +127,15 @@ object DirectPdfRunner {
                     )
                 }
                 task.cancellation.throwIfCancelled()
-                val result = activeTransaction.commit(stats)
-                committed = true
+                // Cancellation and commit are linearized under the same lock as cancelCurrent():
+                // whichever wins is final, mirroring the bridge JobStore contract.
+                val result = synchronized(lock) {
+                    if (task.isCancellationRequested) throw java.util.concurrent.CancellationException("PDF generation cancelled")
+                    activeTransaction.commit(stats).also {
+                        committed = true
+                        committedTask = task
+                    }
+                }
                 outcome = State(false, "已生成 ${result.pages} 页 · ${(result.sizeBytes / 1024.0).roundToInt()} KiB · ${result.durationMs} ms", result.uri, true)
             } catch (error: Throwable) {
                 val message = when {
@@ -134,23 +152,20 @@ object DirectPdfRunner {
                     timeoutFuture?.cancel(false)
                     timeoutFuture = null
                     if (activeTask === task) activeTask = null
+                    if (committedTask === task) committedTask = null
                     settled = outcome ?: State(false, "生成中断，未完成文件已清理", state.lastUri, state.openVisible)
                     outcome = settled
                     state = settled
                 }
             }
             // Active task is already cleared under lock; UI callbacks run outside the lock.
-            outcome?.let { notifyListeners(it) }
+            outcome?.let { emit(it) }
             if (committed) onCommitted()
         }
         return true
     }
 
-    private fun notifyListeners(value: State) {
-        val snapshot = synchronized(lock) {
-            state = value
-            state
-        }
-        listeners.forEach { listener -> try { listener(snapshot) } catch (_: Throwable) { } }
+    private fun emit(value: State) {
+        listeners.forEach { listener -> try { listener(value) } catch (_: Throwable) { } }
     }
 }

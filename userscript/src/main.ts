@@ -451,10 +451,14 @@ export class Workflow {
           }
           throwForTerminalJob(job);
           this.status(job.totalPages > 0 ? `生成 PDF ${job.completedPages}/${job.totalPages} 页…` : "正在生成 PDF…");
+        } else if (response.status === 401) {
+          throw new Error("TOKEN_MISMATCH");
         } else if (response.status === 404) {
           throw new Error("JOB_LOST");
+        } else if (response.status >= 400 && response.status < 500) {
+          throw new Error(typeof response.body?.error === "string" && response.body.error ? response.body.error : `HTTP_${response.status}`);
         } else {
-          retryable = true; // Includes 200 with null/array/missing state body.
+          retryable = true; // Includes 200 with null/array/missing state body and 5xx.
         }
       } catch (error) {
         if ((error as Error & { terminalJob?: boolean })?.terminalJob) throw error;

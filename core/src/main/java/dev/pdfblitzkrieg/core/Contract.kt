@@ -756,7 +756,7 @@ object ContractParser {
                         }
                     } ?: emptyList()
                     budget.addVisualRuns(runCount, runChars)
-                    Block.Image(ref, width, sourceWidth, sourceHeight, textRuns).also { validateVisualText(it) }
+                    Block.Image(ref, width, sourceWidth, sourceHeight, textRuns)
                 }
             }
             "table" -> {
@@ -832,12 +832,11 @@ object ContractParser {
                     strictNumber(json, "sourceWidth", Double.NaN),
                     strictNumber(json, "sourceHeight", Double.NaN),
                     elements, links, destinations,
-                ).also { validateLayout(it) }
+                )
             }
             else -> throw ContractException("Unknown block type: $type")
         }
-        // Also enforce direct-model invariants (e.g. layout image resources) on parsed blocks.
-        validateBlock(block, resources, version)
+        // Semantic validation (layout geometry, image resources, links) runs once in validateContract.
         return block
     }
 }

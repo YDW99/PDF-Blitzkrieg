@@ -43,6 +43,33 @@ test("v0.3.8: verticalFadeMask bails out on stacked mask layers", () => {
   assert.equal(verticalFadeMask(imgEl, win), null);
 });
 
+test("v0.3.8: verticalFadeMask treats 180deg/-180deg as to-bottom and rejects 0deg upward fades", () => {
+  const dom = new JSDOM(`<body><div id="mask"><div id="img"></div></div></body>`, { pretendToBeVisual: true });
+  const win = dom.window;
+  const maskEl = win.document.getElementById("mask");
+  const imgEl = win.document.getElementById("img");
+  maskEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300 });
+  imgEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300 });
+  const stops = "rgb(0, 0, 0) 0%, rgb(0, 0, 0) 60%, rgba(0, 0, 0, 0) 100%";
+  const maskFor = (direction) => {
+    win.getComputedStyle = (node) => ({
+      maskImage: node === maskEl ? `linear-gradient(${direction}, ${stops})` : "none",
+      webkitMaskImage: "",
+      maskSize: "100% 100%",
+      maskRepeat: "no-repeat",
+      maskPosition: "0% 0%",
+      maskMode: "match-source",
+    });
+    return verticalFadeMask(imgEl, win);
+  };
+  const expected = { top: 0, bottom: 300, fadeStart: 180, fadeEnd: 300 };
+  assert.deepEqual(maskFor("to bottom"), expected);
+  assert.deepEqual(maskFor("180deg"), expected);
+  assert.deepEqual(maskFor("-180deg"), expected);
+  assert.equal(maskFor("0deg"), null, "0deg fades upward and must not be modelled as top-to-bottom");
+  assert.equal(maskFor("90deg"), null, "horizontal gradients are not vertical fades");
+});
+
 test("v0.3.8: final slice absorbs a footer within 8% overflow instead of spawning a phantom page", () => {
   const plan = planStructuredSlices(1040, 998, []);
   assert.equal(plan.slices.length, 1);

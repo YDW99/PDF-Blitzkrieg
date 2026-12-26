@@ -112,7 +112,7 @@ async page => {
       if (!response.ok) throw new Error(`userscript fetch failed HTTP ${response.status}`);
       userscriptSource = await response.text();
     } else {
-      const handle = await target.addScriptTag({ path: config.userscriptPath || "/mnt/agents/output/app/userscript/dist/Blitzkrieg-Extractor.user.js" });
+      const handle = await target.addScriptTag({ path: config.userscriptPath || (typeof process !== "undefined" && process.env?.BK_USERSCRIPT_PATH) || "dist/Blitzkrieg-Extractor.user.js" });
       void handle;
       const menusAfterPathLoad = await target.evaluate(() => window.__pdfTestMenus.length);
       if (menusAfterPathLoad === 0) throw new Error("userscript did not install menus from path");

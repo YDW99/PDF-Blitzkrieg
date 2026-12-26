@@ -9,8 +9,7 @@ import visual from "./.build/visual.cjs";
 import structured from "./.build/structured.cjs";
 import po from "./.build/print-options.cjs";
 
-const { rawRequest, jsonRequest, imageRequestCleanup } = bridge;
-void imageRequestCleanup;
+const { rawRequest, jsonRequest } = bridge;
 const { imageResource, imageSource, extractDocument } = extractor;
 const { promoteLazyImages, preparePage } = readiness;
 const { textNodeLines, visibleTextParent } = visual;

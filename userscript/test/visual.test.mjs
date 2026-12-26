@@ -89,6 +89,17 @@ test("visual text layout enforces per-slice and per-run budgets with a warning s
   assert.equal(laidOut.truncated, true);
 });
 
+test("visual text per-slice budget does not drop text from later slices", () => {
+  const runs = Array.from({ length: 2002 }, (_, index) => ({
+    text: `行${index}`, x: 0, y: index === 2001 ? 150 : 0, width: 50, height: 10, fontSize: 10, bold: false,
+  }));
+  const laidOut = layoutVisualTextRuns(runs, [{ top: 0, height: 100 }, { top: 100, height: 100 }], 390);
+  assert.equal(laidOut.slices[0].length, 2000);
+  assert.equal(laidOut.slices[1].length, 1);
+  assert.equal(laidOut.slices[1][0].text, "行2001");
+  assert.equal(laidOut.truncated, true);
+});
+
 test("visual text layout rejects non-finite geometry instead of emitting invalid PDF operations", () => {
   const laidOut = layoutVisualTextRuns([
     { text: "bad", x: Number.NaN, y: 1, width: 20, height: 10, fontSize: 10, bold: false },

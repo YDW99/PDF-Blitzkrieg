@@ -313,10 +313,11 @@ class BenchmarkInstrumentedTest {
         val verifyStarted = System.nanoTime()
         verifyPdfWithRenderer(target, pages)
         val readbackMs = (System.nanoTime() - verifyStarted) / 1_000_000
+        val sizeBytes = target.length()
         if (!retainPdf) target.delete()
         return Outcome(
             durationMs = durationMs, setupMs = setupMs, writeMs = writeMs, readbackMs = readbackMs,
-            totalMs = (System.nanoTime() - totalStart) / 1_000_000, sizeBytes = target.length(),
+            totalMs = (System.nanoTime() - totalStart) / 1_000_000, sizeBytes = sizeBytes,
             gcDurationMs = gcMs, pdfRetained = retainPdf, pdfFileName = target.name,
         )
     }

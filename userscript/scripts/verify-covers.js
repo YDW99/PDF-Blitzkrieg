@@ -5,7 +5,7 @@ async page => {
   const config = { ...injected, ...pageConfig };
   const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const output = config.outputDir || `/tmp/pdf-blitzkrieg-verify/${nonce}-covers`;
-  const bundlePath = config.bundlePath || "/mnt/agents/output/app/userscript/test/.build/visual-browser.js";
+  const bundlePath = config.bundlePath || (typeof process !== "undefined" && process.env?.BK_BUNDLE_PATH) || "test/.build/visual-browser.js";
   const webp = "UklGRlwAAABXRUJQVlA4IFAAAADwAgCdASoIAAgAAQAcJbACdHIA/ACu/9wA3gAFcK9mKAD+y//qlZ3wEF2ngxpGvz//rUTfgYa8sFS/Rj0E+oXWIf/89u+UGX84+DgL/8JgAA==";
   const avif = "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAoQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAQAAAACQAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAqW1kYXQSAAoJGBV/jaICGg0IMpEBRXHh4ZlQooovlAAAAtmU62zbNBK3nqOlECeS4T1yEG9jv81RCYVE3hbpklLlUYbco/7imKgKLQ5K9VXMFeXu1GyKy1bAjk0h7XH1GrdfKY9l9lsoYzFXsfxkQTH3HpdaorNsMd5QJadtIP31hs8wVvQh1dsgPNg+w3mjI3sDQFP/lIoJ3ak+PczI4+HRfTo/WA==";
   const counts = { cover: 0, avif: 0, retry: 0, missing: 0 };

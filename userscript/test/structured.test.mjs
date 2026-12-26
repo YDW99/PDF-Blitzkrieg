@@ -364,6 +364,100 @@ test("collectStructuredLinks drops contained duplicate line fragments for one an
   dom.window.close();
 });
 
+test("structured capture paints body background on canvas or body box depending on html background", async () => {
+  const setup = (html) => {
+    const dom = new JSDOM(html, { url: "https://example.test/", pretendToBeVisual: true });
+    const { document, window: view } = dom.window;
+    Object.defineProperty(document.documentElement, "scrollWidth", { configurable: true, get: () => 390 });
+    Object.defineProperty(document.body, "scrollWidth", { configurable: true, get: () => 390 });
+    Object.defineProperty(document.body, "scrollHeight", { configurable: true, get: () => 200 });
+    Object.defineProperty(view, "innerWidth", { configurable: true, get: () => 390 });
+    Object.defineProperty(view, "innerHeight", { configurable: true, get: () => 200 });
+    document.body.getBoundingClientRect = () => rect(0, 0, 390, 120);
+    document.querySelector("p").getBoundingClientRect = () => rect(10, 20, 300, 24);
+    document.createRange = () => ({
+      selectNodeContents() {}, setStart() {}, setEnd() {},
+      getClientRects() { return [rect(10, 20, 300, 24)]; },
+      getBoundingClientRect() { return rect(10, 20, 300, 24); },
+    });
+    return dom;
+  };
+  {
+    const dom = setup(`<body style="margin:0;background:#123456"><p style="font-size:16px">深色正文</p></body>`);
+    const result = await captureStructuredDocument(dom.window.document);
+    const elements = result.contract.pages[0].blocks[0].elements;
+    const background = elements.find(element => element.type === "rect" && element.fill === "#123456");
+    assert.ok(background, JSON.stringify(elements));
+    assert.equal(background.width, 390);
+    assert.equal(background.height, 200, "transparent html propagates the body background to the full canvas");
+    assert.ok(elements.findIndex(element => element.fill === "#123456") < elements.findIndex(element => element.type === "text"));
+    dom.window.close();
+  }
+  {
+    const dom = setup(`<html style="background:#ffffff"><body style="margin:0;background:#123456"><p style="font-size:16px">白底正文</p></body></html>`);
+    const result = await captureStructuredDocument(dom.window.document);
+    const elements = result.contract.pages[0].blocks[0].elements;
+    const bodyBackground = elements.find(element => element.type === "rect" && element.fill === "#123456");
+    const htmlBackground = elements.find(element => element.type === "rect" && element.fill === "#FFFFFF");
+    assert.ok(bodyBackground, JSON.stringify(elements));
+    assert.ok(htmlBackground, JSON.stringify(elements));
+    assert.equal(bodyBackground.height, 120, "an explicit html background keeps body background on the body box");
+    assert.equal(htmlBackground.height, 200);
+    dom.window.close();
+  }
+});
+
+test("structured capture rasterizes body background-image as a bounded full-canvas fallback", async () => {
+  const previousSerializer = globalThis.XMLSerializer;
+  const dom = new JSDOM(`<html><body style="margin:0;background-image:linear-gradient(180deg,#ff0000,#0000ff)"><p style="font-size:16px;color:#fff">渐变正文</p></body></html>`, { url: "https://example.test/", pretendToBeVisual: true });
+  const { document, window: view } = dom.window;
+  const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+  Object.defineProperty(document.documentElement, "scrollWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(document.body, "scrollWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(document.body, "scrollHeight", { configurable: true, get: () => 200 });
+  Object.defineProperty(view, "innerWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(view, "innerHeight", { configurable: true, get: () => 200 });
+  document.body.getBoundingClientRect = () => rect(0, 0, 390, 200);
+  document.querySelector("p").getBoundingClientRect = () => rect(10, 20, 300, 24);
+  document.createRange = () => ({
+    selectNodeContents() {}, setStart() {}, setEnd() {},
+    getClientRects() { return [rect(10, 20, 300, 24)]; },
+    getBoundingClientRect() { return rect(10, 20, 300, 24); },
+  });
+  globalThis.XMLSerializer = view.XMLSerializer;
+  view.Image = class {
+    set src(_value) { queueMicrotask(() => this.onload && this.onload()); }
+    get naturalWidth() { return 390; }
+    get naturalHeight() { return 200; }
+  };
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
+  view.HTMLCanvasElement.prototype.getContext = function () {
+    return {
+      fillStyle: "#000", font: "", fillRect() {}, clearRect() {}, drawImage() {}, scale() {},
+      measureText(text) { return { width: text.length * 8 }; },
+      getImageData(_x, _y, width, height) {
+        const data = new Uint8Array(Math.max(4, (width || 1) * (height || 1) * 4));
+        for (let index = 0; index < data.length; index += 4) { data[index] = 10; data[index + 1] = 20; data[index + 2] = 30; data[index + 3] = 255; }
+        return { data };
+      },
+    };
+  };
+  view.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64," + png;
+  try {
+    const result = await captureStructuredDocument(document);
+    const elements = result.contract.pages.flatMap(page => page.blocks.flatMap(block => block.elements || []));
+    const fallback = elements.find(element => element.type === "image" && element.role === "fallback");
+    assert.ok(fallback, JSON.stringify(elements));
+    assert.equal(fallback.width, 390);
+    assert.equal(fallback.height, 200);
+    assert.equal(result.contract.resources[fallback.ref]?.mime, "image/png");
+  } finally {
+    if (previousSerializer) globalThis.XMLSerializer = previousSerializer;
+    else delete globalThis.XMLSerializer;
+    dom.window.close();
+  }
+});
+
 test("planStructuredSlices never cuts through protected text lines even when card boundaries do", () => {
   // Line A spans 285..310; a coarse card bottom at 290 lies inside line A and inside the
   // 0.72..1.0 window [216, 300]. Earlier line bottoms inside the window are 180 and 262.
