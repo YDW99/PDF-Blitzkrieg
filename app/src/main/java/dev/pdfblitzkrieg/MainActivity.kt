@@ -79,7 +79,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(8, 15, 28)
         setContentView(buildContent())
         DirectPdfRunner.addListener(directStateListener)
-        handleIntent(intent)
+        if (savedInstanceState == null) handleIntent(intent) else restoreSharedPayload(savedInstanceState)
         if (!BridgeForegroundService.running && !BridgeForegroundService.manuallyStopped) {
             BridgeForegroundService.start(this, manual = false)
         }
@@ -104,6 +104,15 @@ class MainActivity : Activity() {
     override fun onPause() {
         handler.removeCallbacks(refresh)
         super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        sharedPayload?.let { payload ->
+            outState.putString(STATE_SHARED_TITLE, payload.title)
+            outState.putString(STATE_SHARED_TEXT, payload.text)
+            outState.putBoolean(STATE_SHARED_TRUNCATED, payload.truncatedInput)
+        }
     }
 
     override fun onDestroy() {
@@ -213,13 +222,29 @@ class MainActivity : Activity() {
         return scroll
     }
 
-    private fun handleIntent(intent: Intent) {
-        ShareInlet.extract(intent)?.let { payload ->
-            sharedPayload = payload
-            sharedSection.visibility = View.VISIBLE
-            sharedPreview.text = payload.text.take(1_200)
+    private fun showSharedPayload(payload: SharedPayload, notify: Boolean) {
+        sharedPayload = payload
+        sharedSection.visibility = View.VISIBLE
+        sharedPreview.text = payload.text.take(1_200)
+        if (notify) {
             toast(if (payload.truncatedInput) "已接收内容（超长部分已按预算截断），请确认后生成" else "已接收内容，请确认后生成")
         }
+    }
+
+    private fun restoreSharedPayload(savedInstanceState: Bundle) {
+        val text = savedInstanceState.getString(STATE_SHARED_TEXT) ?: return
+        showSharedPayload(
+            SharedPayload(
+                savedInstanceState.getString(STATE_SHARED_TITLE) ?: "Shared page",
+                text,
+                savedInstanceState.getBoolean(STATE_SHARED_TRUNCATED),
+            ),
+            notify = false,
+        )
+    }
+
+    private fun handleIntent(intent: Intent) {
+        ShareInlet.extract(intent)?.let { payload -> showSharedPayload(payload, notify = true) }
         if (DeepLinkInlet.isGenerate(intent)) {
             val currentToken = tokens.token()
             val decision = decideBridgePairing(currentToken, DeepLinkInlet.rawToken(intent))
@@ -453,6 +478,9 @@ class MainActivity : Activity() {
         private val MUTED = Color.rgb(174, 190, 211)
         private val ACCENT = Color.rgb(251, 191, 36)
         private val BUTTON = Color.rgb(25, 40, 63)
+        private const val STATE_SHARED_TITLE = "shared_title"
+        private const val STATE_SHARED_TEXT = "shared_text"
+        private const val STATE_SHARED_TRUNCATED = "shared_truncated"
     }
 }
 

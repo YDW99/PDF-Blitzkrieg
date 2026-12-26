@@ -8,6 +8,7 @@ class BridgeAuth(private val tokenProvider: () -> String) {
         val supplied = session.headers.entries.firstOrNull { it.key.equals(HEADER, ignoreCase = true) }?.value
             ?: return false
         val expected = tokenProvider()
+        if (supplied.isEmpty() || expected.isEmpty()) return false
         return MessageDigest.isEqual(
             supplied.toByteArray(Charsets.UTF_8),
             expected.toByteArray(Charsets.UTF_8),

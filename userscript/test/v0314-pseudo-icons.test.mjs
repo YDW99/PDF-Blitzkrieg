@@ -5,6 +5,69 @@ import structured from "./.build/structured.cjs";
 
 const { captureStructuredDocument } = structured;
 
+test("v0.3.14: oversized pseudo-element hosts and icon PNGs are skipped with a warning", async () => {
+  const setup = (html, toDataUrl) => {
+    const dom = new JSDOM(html, { url: "https://example.test/", pretendToBeVisual: true });
+    const { document, window: view } = dom.window;
+    const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+    Object.defineProperty(document.documentElement, "scrollWidth", { configurable: true, get: () => 3000 });
+    Object.defineProperty(document.body, "scrollWidth", { configurable: true, get: () => 3000 });
+    Object.defineProperty(document.body, "scrollHeight", { configurable: true, get: () => 3000 });
+    Object.defineProperty(view, "innerWidth", { configurable: true, get: () => 3000 });
+    Object.defineProperty(view, "innerHeight", { configurable: true, get: () => 3000 });
+    document.body.getBoundingClientRect = () => rect(0, 0, 3000, 3000);
+    const host = document.getElementById("host");
+    host.getBoundingClientRect = () => rect(0, 0, Number(host.getAttribute("data-w")), Number(host.getAttribute("data-h")));
+    document.createRange = () => ({ selectNodeContents() {}, setStart() {}, setEnd() {}, getClientRects() { return []; }, getBoundingClientRect() { return rect(0, 0, 0, 0); } });
+    document.fonts = { check: () => true };
+    view.HTMLCanvasElement.prototype.getContext = function () {
+      return { scale() {}, clearRect() {}, fillText() {}, measureText(text) { return { width: text.length * 10 }; } };
+    };
+    view.HTMLCanvasElement.prototype.toDataURL = toDataUrl;
+    const original = view.getComputedStyle.bind(view);
+    view.getComputedStyle = (node, pseudo) => {
+      const base = original(node, pseudo);
+      if (pseudo === "::before" && node === host) {
+        return new Proxy(base, {
+          get(target, prop) {
+            if (prop === "content") return '"' + String.fromCodePoint(0xF0A6C) + '"';
+            if (prop === "fontFamily") return "pc_home";
+            if (prop === "fontSize") return "23px";
+            if (prop === "color") return "rgb(0, 0, 0)";
+            if (prop === "display") return "flex";
+            if (prop === "visibility") return "visible";
+            const value = target[prop];
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+      }
+      return base;
+    };
+    return { dom, document };
+  };
+  {
+    const { dom, document } = setup(
+      `<html><body style="margin:0"><div id="host" data-w="3000" data-h="3000" style="background:#fff"></div></body></html>`,
+      () => "data:image/png;base64,iVBORw0KGgo=",
+    );
+    const result = await captureStructuredDocument(document, {});
+    assert.equal(Object.keys(result.contract.resources).some(key => key.startsWith("img://pseudo-icon-")), false);
+    assert.ok(result.warnings.some(warning => warning.includes("无法栅格化")), JSON.stringify(result.warnings));
+    dom.window.close();
+  }
+  {
+    const big = "A".repeat(7 * 1024 * 1024);
+    const { dom, document } = setup(
+      `<html><body style="margin:0"><div id="host" data-w="44.8" data-h="27.2" style="background:#0086F6"></div></body></html>`,
+      () => "data:image/png;base64," + big,
+    );
+    const result = await captureStructuredDocument(document, {});
+    assert.equal(Object.keys(result.contract.resources).some(key => key.startsWith("img://pseudo-icon-")), false);
+    assert.ok(result.warnings.some(warning => warning.includes("无法栅格化")), JSON.stringify(result.warnings));
+    dom.window.close();
+  }
+});
+
 test("v0.3.14: icon-font pseudo elements are rasterized with the page's own font", async () => {
   const dom = new JSDOM(`<html><body style="margin:0;font-size:16px">
     <a id="search" style="width:44.8px;height:27.2px;background:#0086F6"></a>

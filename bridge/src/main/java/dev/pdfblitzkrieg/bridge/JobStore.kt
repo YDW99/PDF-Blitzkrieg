@@ -144,7 +144,7 @@ class JobStore(
     }
 
     private fun settleCancelled(job: Job, reason: String) {
-        job.reason = reason
+        if (job.reason == null) job.reason = reason
         job.state = State.CANCELLED
         job.contract.set(null)
         job.timeout?.cancel(false)

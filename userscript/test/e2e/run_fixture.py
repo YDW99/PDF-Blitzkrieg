@@ -18,11 +18,12 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-ROOT = "/mnt/agents/output/app/userscript"
+ROOT = str(Path(__file__).resolve().parents[2])
 FIXTURE = f"{ROOT}/test/e2e/fixture.html"
 ENTRY = f"{ROOT}/test/e2e/entry.ts"
 

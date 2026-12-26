@@ -130,7 +130,8 @@ def check_junit_results(
                 errs.append(f"module {module} JUnit summary {actual} != expected {want}")
     if expected_modules:
         unexpected_modules = set(module_xmls) - set(expected_modules)
-        # modules without expected entry allowed only if explicitly ignored in profile (none by default)
+        if unexpected_modules:
+            errs.append(f"unexpected JUnit modules not in profile: {sorted(unexpected_modules)}")
 
     all_skipped = sorted(cid for cid, lst in all_cases.items() if any(c["skipped"] for c in lst))
     extra_skips = sorted(set(all_skipped) - allowed_skipped)
@@ -274,6 +275,18 @@ def main() -> int:
     repo = args.repo.resolve()
     profile_path = (args.profile or (repo / "verifier" / "releases" / "v0.3.4.json")).resolve()
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    required_profile_keys = (
+        "paths", "tools", "cleanBuild", "unitTests", "scriptTests", "protectedEvidence", "toolSelfTests", "apk", "script",
+    )
+    missing_profile_keys = [key for key in required_profile_keys if key not in profile]
+    if profile.get("profileKind") == "record-only" or missing_profile_keys:
+        print(json.dumps({
+            "error": "profile is not a runnable verification profile",
+            "profile": str(profile_path),
+            "profileKind": profile.get("profileKind"),
+            "missingKeys": missing_profile_keys,
+        }, ensure_ascii=False, indent=2), file=sys.stderr)
+        return 2
 
     build_result_path = (args.build_result or Path(profile["paths"]["buildResult"])).resolve()
     apk_path = (args.apk or Path(profile["paths"]["apk"])).resolve()

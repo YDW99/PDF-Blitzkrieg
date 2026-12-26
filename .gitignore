@@ -29,6 +29,10 @@ node_modules/
 **/.playwright-cli/
 userscript/test/.build/
 
+# Python bytecode caches
+__pycache__/
+*.pyc
+
 # Benchmark PDFs are reproducible; retain JSON/CSV measurements
 benchmark/results/**/*.pdf
 

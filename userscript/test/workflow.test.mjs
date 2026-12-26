@@ -43,6 +43,22 @@ test("BUG-10: throwForTerminalJob maps CANCELLED to code CANCELLED and FAILED to
   assert.throws(() => throwForTerminalJob({ state: "FAILED", error: "boom" }), /boom/);
 });
 
+test("pollJob fails fast with TOKEN_MISMATCH on 401 instead of polling until timeout", async () => {
+  const { button } = makeButton();
+  let polls = 0;
+  const transport = {
+    jsonRequest: async (_port, _method, path) => {
+      if (path === "/v1/jobs/j1") { polls++; return { status: 401, body: { error: "Invalid or missing token" } }; }
+      return { status: 200, body: {} };
+    },
+    findBridge: async () => 47500,
+  };
+  const wf = new Workflow(button, { transport, sleep: async () => {} });
+  wf.port = 47500;
+  await assert.rejects(wf.pollJob("j1"), /TOKEN_MISMATCH/);
+  assert.equal(polls, 1);
+});
+
 test("BUG-10: pollJob throws CANCELLED for state CANCELLED regardless of reason text", async () => {
   const { button } = makeButton();
   const transport = {

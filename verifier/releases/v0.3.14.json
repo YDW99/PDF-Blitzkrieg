@@ -1,5 +1,6 @@
 {
   "release": "v0.3.14",
+  "profileKind": "record-only",
   "appVersion": "0.3.14",
   "versionCode": 23,
   "packageName": "dev.pdfblitzkrieg",

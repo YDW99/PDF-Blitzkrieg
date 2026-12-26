@@ -18,7 +18,6 @@ from fontTools.ttLib import TTFont
 # Debian fonts-noto-cjk 1:20220127+repack1-1 and the matching upstream Noto TTC.
 EXPECTED_SOURCE_SHA256 = "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
 LOCKED_FONT_NUMBER = 2
-LOCKED_FONTTOOLS_VERSION = "4.58.0"
 SOURCE_LOGICAL_NAME = "NotoSansCJK-Regular.ttc"
 
 RANGES = (
