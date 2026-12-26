@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import structured from "./.build/structured.cjs";
+
+const { planStructuredSlices, verticalFadeMask } = structured;
+
+test("v0.3.8: verticalFadeMask parses calc() stop from real site markup", () => {
+  const dom = new JSDOM(`<body><div id="mask"><div id="img"></div></div></body>`, { pretendToBeVisual: true });
+  const win = dom.window;
+  const maskEl = win.document.getElementById("mask");
+  const imgEl = win.document.getElementById("img");
+  maskEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 668, height: 1460, right: 668, bottom: 1460 });
+  imgEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 668, height: 2442, right: 668, bottom: 2442 });
+  const raw = "linear-gradient(rgb(0, 0, 0) 0px, rgb(0, 0, 0) calc(100% - 140px), rgba(0, 0, 0, 0))";
+  win.getComputedStyle = (node) => ({
+    maskImage: node === maskEl ? raw : "none",
+    webkitMaskImage: "",
+    maskSize: "100% 100%",
+    maskRepeat: "no-repeat",
+    maskPosition: "0% 0%",
+    maskMode: "match-source",
+  });
+  const mask = verticalFadeMask(imgEl, win);
+  assert.deepEqual(mask, { top: 0, bottom: 1460, fadeStart: 1320, fadeEnd: 1460 });
+});
+
+test("v0.3.8: verticalFadeMask bails out on stacked mask layers", () => {
+  const dom = new JSDOM(`<body><div id="mask"><div id="img"></div></div></body>`, { pretendToBeVisual: true });
+  const win = dom.window;
+  const maskEl = win.document.getElementById("mask");
+  const imgEl = win.document.getElementById("img");
+  maskEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 668, height: 1460, right: 668, bottom: 1460 });
+  imgEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 668, height: 2442, right: 668, bottom: 2442 });
+  win.getComputedStyle = (node) => ({
+    maskImage: node === maskEl ? "linear-gradient(rgb(0,0,0), transparent), linear-gradient(red, blue)" : "none",
+    webkitMaskImage: "",
+    maskSize: "100% 100%",
+    maskRepeat: "no-repeat",
+    maskPosition: "0% 0%",
+    maskMode: "match-source",
+  });
+  assert.equal(verticalFadeMask(imgEl, win), null);
+});
+
+test("v0.3.8: final slice absorbs a footer within 8% overflow instead of spawning a phantom page", () => {
+  const plan = planStructuredSlices(1040, 998, []);
+  assert.equal(plan.slices.length, 1);
+  assert.equal(plan.slices[0].height, 1040);
+  const over = planStructuredSlices(998 * 1.2, 998, []);
+  assert.equal(over.slices.length, 2);
+  assert.equal(over.slices.reduce((n, s) => n + s.height, 0), 998 * 1.2);
+});

@@ -13,7 +13,7 @@ export interface ExtractionResult {
   contract: {
     contract: "pdf-blitzkrieg/page-content";
     version: 1 | 2 | 3;
-    meta: { title: string; sourceUrl: string; createdAt: string; layout?: "structured" | "visual" | "article"; print?: PrintMeta };
+    meta: { title: string; sourceUrl: string; createdAt: string; layout?: "structured" | "visual" | "article"; print?: PrintMeta; scriptVersion?: string };
     pages: { blocks: Record<string, unknown>[] }[];
     resources: Record<string, { mime: string; data: string }>;
   };
@@ -252,6 +252,72 @@ function mimeOf(bytes: Uint8Array, _declared: string): string {
 
 export interface ImageResourceOptions { allowBrowserFormats?: boolean; signal?: AbortSignal }
 
+/** The native PDF contract only accepts raster bytes; logos and article illustrations are often SVG. */
+function looksLikeSvg(bytes: Uint8Array): boolean {
+  const limit = Math.min(bytes.length, 1024);
+  let head = "";
+  for (let index = 0; index < limit; index++) head += String.fromCharCode(bytes[index]);
+  return /<svg[\s>]/i.test(head) || /<!doctype\s+svg/i.test(head);
+}
+
+function encodeCanvasPng(canvas: HTMLCanvasElement): string {
+  return canvas.toDataURL("image/png").split(",", 2)[1] || "";
+}
+
+/**
+ * Rasterize SVG bytes with the page's own decoder (correct gradients, masks, embedded fonts) so
+ * vector logos survive: the Android core rejects an SVG MIME with UNSUPPORTED_IMAGE, which is why
+ * the MiniMax hero title and every "Latest Research" illustration disappeared from the PDF.
+ */
+async function rasterizeSvg(bytes: Uint8Array, widthHint: number): Promise<{ mime: string; data: string }> {
+  if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
+  const doc = (globalThis as { document?: Document }).document;
+  if (!doc || typeof doc.createElement !== "function" || typeof URL.createObjectURL !== "function") {
+    throw new Error("UNSUPPORTED_IMAGE");
+  }
+  // Without a real 2D canvas (Node/jsdom tests) rasterization is impossible: fail fast instead
+  // of waiting forever for an <img> load event that jsdom never fires for SVG.
+  let canRasterize = false;
+  try { canRasterize = Boolean(doc.createElement("canvas").getContext("2d")); } catch { canRasterize = false; }
+  if (!canRasterize) throw new Error("UNSUPPORTED_IMAGE");
+  const blob = new Blob([bytes as unknown as BlobPart], { type: "image/svg+xml" });
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const image = doc.createElement("img");
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("UNSUPPORTED_IMAGE"));
+      image.src = objectUrl;
+    });
+    const naturalWidth = image.naturalWidth || widthHint || 0;
+    const naturalHeight = image.naturalHeight || 0;
+    if (!(naturalWidth > 0 && naturalHeight > 0)) throw new Error("UNSUPPORTED_IMAGE");
+    const longest = Math.max(naturalWidth, naturalHeight);
+    let scale = Math.min(3, 2048 / longest);
+    if (!(scale > 0.05)) throw new Error("ELEMENT_TOO_LARGE");
+    let canvas = doc.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("UNSUPPORTED_IMAGE");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const data = encodeCanvasPng(canvas);
+      if (data && data.length * 3 / 4 <= 5 * 1024 * 1024) return { mime: "image/png", data };
+      const next = doc.createElement("canvas");
+      next.width = Math.max(1, Math.round(canvas.width * 0.6));
+      next.height = Math.max(1, Math.round(canvas.height * 0.6));
+      const nextContext = next.getContext("2d");
+      if (!nextContext) break;
+      nextContext.drawImage(canvas, 0, 0, next.width, next.height);
+      canvas = next;
+    }
+    throw new Error("IMAGE_TOO_LARGE");
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 function validateImage(bytes: Uint8Array, declared: string, allowBrowserFormats = false): { mime: string; data: string } {
   if (bytes.length === 0) throw new Error("EMPTY_IMAGE");
   if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
@@ -276,6 +342,7 @@ export async function imageResource(image: PendingImage, options: ImageResourceO
       const binary = atob(match[3]);
       bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     } else bytes = new TextEncoder().encode(decodeURIComponent(match[3]));
+    if (looksLikeSvg(bytes) || /image\/svg\+xml/i.test(match[1] || "")) return rasterizeSvg(bytes, image.widthHint || 0);
     return validateImage(bytes, match[1] || "", options.allowBrowserFormats === true);
   }
   if (!/^https?:\/\//i.test(image.url)) throw new Error("UNSUPPORTED_IMAGE_URL");
@@ -308,6 +375,7 @@ export async function imageResource(image: PendingImage, options: ImageResourceO
       }
       const headers = String((response as RawResponseWithHeaders).responseHeaders || "");
       const declared = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() || "";
+      if (looksLikeSvg(bytes) || /image\/svg\+xml/i.test(declared)) return rasterizeSvg(bytes, image.widthHint || 0);
       return validateImage(bytes, declared, options.allowBrowserFormats === true);
     } catch (error) {
       throwIfAborted(options.signal);

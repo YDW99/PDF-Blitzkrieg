@@ -22,6 +22,8 @@ data class Meta(
     val createdAt: String = "",
     val layout: String = "",
     val print: PrintOptions = PrintOptions(),
+    /** Userscript build that produced this contract; empty for scripts older than v0.3.6. */
+    val scriptVersion: String = "",
 )
 data class PageContent(val blocks: List<Block>)
 data class ImageResource(val mime: String, val data: String)
@@ -81,6 +83,8 @@ sealed interface LayoutElement {
         val bold: Boolean = false,
         val italic: Boolean = false,
         val color: String = "#111111",
+        /** True (legacy default) = browser clipped this line horizontally; false = let the wider bundled font overhang. */
+        val clipX: Boolean = true,
     ) : LayoutElement
 
     data class Image(
@@ -92,6 +96,17 @@ sealed interface LayoutElement {
         val role: String = "image",
         val fit: String = "fill",
         val radius: Float = 0f,
+        /** Optional vertical CSS mask (page/slice-space): clipped to [maskTop, maskBottom]. */
+        val maskTop: Float? = null,
+        val maskBottom: Float? = null,
+        /** Alpha 1 above fadeStart, linear to 0 at fadeEnd, 0 below fadeEnd. */
+        val fadeStart: Float? = null,
+        val fadeEnd: Float? = null,
+        /** Optional ancestor-overflow/viewport clip box (page/slice-space); keeps aspect when clipped. */
+        val clipLeft: Float? = null,
+        val clipTop: Float? = null,
+        val clipRight: Float? = null,
+        val clipBottom: Float? = null,
     ) : LayoutElement
 
     data class Rect(
@@ -292,6 +307,30 @@ internal fun validateLayout(layout: Block.Layout) {
                     element.fit !in setOf("fill", "cover", "contain") ||
                     !element.radius.isFinite() || element.radius < 0f || element.radius > 2_000_000f) {
                     throw ContractException("Invalid structured image element")
+                }
+                val maskValues = listOf(element.maskTop, element.maskBottom, element.fadeStart, element.fadeEnd)
+                if (maskValues.any { it != null }) {
+                    val top = element.maskTop
+                    val bottom = element.maskBottom
+                    val from = element.fadeStart
+                    val to = element.fadeEnd
+                    if (top == null || bottom == null || from == null || to == null ||
+                        maskValues.any { it == null || !it.isFinite() || Math.abs(it) > 2_000_000f } ||
+                        bottom <= top || to < from || from < top || to > bottom) {
+                        throw ContractException("Invalid structured image mask")
+                    }
+                }
+                val clipValues = listOf(element.clipLeft, element.clipTop, element.clipRight, element.clipBottom)
+                if (clipValues.any { it != null }) {
+                    val left = element.clipLeft
+                    val top = element.clipTop
+                    val right = element.clipRight
+                    val bottom = element.clipBottom
+                    if (left == null || top == null || right == null || bottom == null ||
+                        clipValues.any { it == null || !it.isFinite() || Math.abs(it) > 2_000_000f } ||
+                        right <= left || bottom <= top) {
+                        throw ContractException("Invalid structured image clip")
+                    }
                 }
             }
             is LayoutElement.Rect -> {
@@ -497,6 +536,7 @@ object ContractParser {
                 stringField(metaJson, "createdAt", ""),
                 stringField(metaJson, "layout", ""),
                 parsePrintOptions(metaJson),
+                stringField(metaJson, "scriptVersion", "").take(32),
             )
 
             val resourcesJson = if (root.has("resources") && !root.isNull("resources")) {
@@ -755,15 +795,26 @@ object ContractParser {
                                 strictNumber(item, "fontSize", Double.NaN),
                                 item.optBoolean("bold"), item.optBoolean("italic"),
                                 stringField(item, "color", "#111111"),
+                                item.optBoolean("clipX", true),
                             )
                         }
                         "image" -> {
                             val ref = stringField(item, "ref", "")
                             if (ref !in resources) throw ContractException("Missing image resource: $ref")
+                            val hasMask = item.has("maskTop") || item.has("maskBottom") || item.has("fadeStart") || item.has("fadeEnd")
+                            val hasClip = item.has("clipLeft") || item.has("clipTop") || item.has("clipRight") || item.has("clipBottom")
                             LayoutElement.Image(
                                 ref, x, y, width, height,
                                 stringField(item, "role", "image"), stringField(item, "fit", "fill"),
                                 strictNumber(item, "radius", 0.0),
+                                if (hasMask) strictNumber(item, "maskTop", Double.NaN).toFloat() else null,
+                                if (hasMask) strictNumber(item, "maskBottom", Double.NaN).toFloat() else null,
+                                if (hasMask) strictNumber(item, "fadeStart", Double.NaN).toFloat() else null,
+                                if (hasMask) strictNumber(item, "fadeEnd", Double.NaN).toFloat() else null,
+                                if (hasClip) strictNumber(item, "clipLeft", Double.NaN).toFloat() else null,
+                                if (hasClip) strictNumber(item, "clipTop", Double.NaN).toFloat() else null,
+                                if (hasClip) strictNumber(item, "clipRight", Double.NaN).toFloat() else null,
+                                if (hasClip) strictNumber(item, "clipBottom", Double.NaN).toFloat() else null,
                             )
                         }
                         "rect" -> LayoutElement.Rect(

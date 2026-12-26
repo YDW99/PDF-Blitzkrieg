@@ -42,6 +42,7 @@ class JobStore(
         @Volatile var totalPages = 0
         @Volatile var result: OutputResult? = null
         @Volatile var reason: String? = null
+        @Volatile var warnings: List<String> = emptyList()
         @Volatile var createdAt = System.currentTimeMillis()
         internal val settled = CountDownLatch(1)
         internal val contract = AtomicReference<PageContentContract?>()
@@ -79,6 +80,7 @@ class JobStore(
             }
             val job = Job(UUID.randomUUID().toString())
             job.contract.set(contract)
+            job.warnings = scriptVersionWarnings(contract.meta.scriptVersion)
             job.totalPages = contract.pages.size
             jobs[job.id] = job
             active.set(job.id)
@@ -198,7 +200,7 @@ class JobStore(
                 json.put("reason", it)
                 json.put("error", it)
             }
-            json.put("warnings", org.json.JSONArray())
+            json.put("warnings", org.json.JSONArray(job.warnings))
         }
 
     private fun prune() {
@@ -225,5 +227,17 @@ class JobStore(
 
     private companion object {
         const val PRUNE_RETENTION_MS = 10 * 60_000L
+        const val EXPECTED_SCRIPT_VERSION = "0.3.14"
+
+        /** A bridge cannot tell which userscript build a browser tab runs; this catches stale installs. */
+        fun scriptVersionWarnings(version: String): List<String> = when {
+            version.isBlank() -> listOf(
+                "浏览器里的油猴脚本缺少版本号（应为 v$EXPECTED_SCRIPT_VERSION，当前仍是 v0.3.5 或更早），请卸载旧脚本并安装 v$EXPECTED_SCRIPT_VERSION 后重新生成"
+            )
+            version != EXPECTED_SCRIPT_VERSION -> listOf(
+                "油猴脚本版本 v$version 与 App 需要的 v$EXPECTED_SCRIPT_VERSION 不一致，请安装 v$EXPECTED_SCRIPT_VERSION 脚本后重新生成"
+            )
+            else -> emptyList()
+        }
     }
 }

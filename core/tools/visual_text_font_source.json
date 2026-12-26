@@ -3,7 +3,7 @@
   "sourceSha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a",
   "sourceFaceIndex": 2,
   "sourceFamily": "Noto Sans CJK SC",
-  "fontToolsVersion": "4.58.0",
+  "fontToolsVersion": "4.69.1",
   "outputFamily": "Blitzkrieg Text",
   "license": "SIL Open Font License 1.1",
   "unicodeRanges": [
@@ -77,6 +77,16 @@
     ]
   ],
   "excludedAliases": "Kangxi radicals and CJK compatibility ideographs are outside the subset; 20 non-canonical shared-glyph cmap aliases removed for 1:1 glyph reverse lookup",
-  "outputBytes": 13253688,
-  "outputSha256": "10e864310a8b552777c3e8fca84487899a4545a130af64a69520db937183d23a"
+  "disabledGsubFeatures": [
+    "liga",
+    "locl"
+  ],
+  "proportionalQuoteGlyphs": {
+    "U+2018": "cid63129",
+    "U+2019": "cid63130",
+    "U+201C": "cid63132",
+    "U+201D": "cid63133"
+  },
+  "outputBytes": 13253900,
+  "outputSha256": "c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93"
 }

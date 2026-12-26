@@ -16,6 +16,7 @@ import {
   validatePrintOptions,
 } from "./print-options";
 
+const SCRIPT_VERSION = "0.3.14";
 const BUTTON_ID = "pdf-blitzkrieg-generate";
 const STYLE_ID = "pdf-blitzkrieg-style";
 const IMAGE_CONCURRENCY = 4;
@@ -185,7 +186,7 @@ export function install(): void {
   const button = document.createElement("button");
   button.id = BUTTON_ID;
   button.type = "button";
-  button.textContent = "生成 PDF";
+  button.textContent = `生成 PDF · v${SCRIPT_VERSION}`;
   document.documentElement.append(button);
   const workflow = new Workflow(button);
   button.addEventListener("click", () => {
@@ -316,6 +317,8 @@ export class Workflow {
               margins: { ...print.margins },
               pageRange: print.pageRange,
             };
+            // Lets the bridge/App detect an outdated userscript in the browser.
+            extracted.contract.meta.scriptVersion = SCRIPT_VERSION;
             return extracted;
           };
           if (layoutMode() === "article") {
@@ -593,7 +596,7 @@ export class Workflow {
       this.button.disabled = false;
       const resetTimer = setTimeout(() => {
         if (!this.running) {
-          this.button.textContent = "生成 PDF";
+          this.button.textContent = `生成 PDF · v${SCRIPT_VERSION}`;
           this.button.style.background = "#17243b";
         }
       }, 6000);

@@ -85,6 +85,58 @@ def deduplicate_cmap(font: TTFont) -> list[int]:
     return removed
 
 
+# Proportional (Latin-width) forms of the curly quotes. Upstream Noto Sans CJK SC maps
+# U+2018..U+201D to full-width 1000-unit glyphs and reaches the proportional forms only
+# through GSUB substitutions. Those substituted glyphs have no cmap entry, so Skia's PDF
+# Type3 ToUnicode fallback turns them into empty/garbage code points and full-width quotes
+# leave visible gaps in Latin text. Map them to the proportional glyphs directly.
+PROPORTIONAL_QUOTES = {
+    0x2018: "cid63129",
+    0x2019: "cid63130",
+    0x201C: "cid63132",
+    0x201D: "cid63133",
+}
+
+# Layout substitutions whose output glyphs have no Unicode cmap entry. Android applies
+# them while shaping (ASCII apostrophe -> proportional quote, fi/ff/fl ligatures, digit
+# variants under locl), and Skia's PDF Type3 reverse-cmap ToUnicode then emits wrong text
+# layer characters (e.g. "Infinite" -> "In\u00b0nite", "MiniMax's" -> "MiniMax:s").
+# Disable these substitution features so every drawn glyph is a cmap glyph.
+UNSAFE_SUBSTITUTION_FEATURES = ("liga", "clig", "dlig", "calt", "locl")
+
+
+def apply_proportional_quotes(font: TTFont) -> None:
+    order = set(font.getGlyphOrder())
+    for glyph_name in PROPORTIONAL_QUOTES.values():
+        if glyph_name not in order:
+            raise RuntimeError(f"Proportional quote glyph {glyph_name} missing after subsetting")
+    for table in font["cmap"].tables:
+        if not table.isUnicode():
+            continue
+        for codepoint, glyph_name in PROPORTIONAL_QUOTES.items():
+            table.cmap[codepoint] = glyph_name
+    # A proportional glyph must not also serve another code point.
+    cmap = font.getBestCmap() or {}
+    seen: dict[str, int] = {}
+    for codepoint, glyph_name in cmap.items():
+        if glyph_name in seen:
+            raise RuntimeError(
+                f"Proportional quote {glyph_name} shared by U+{seen[glyph_name]:04X} and U+{codepoint:04X}"
+            )
+        seen[glyph_name] = codepoint
+
+
+def disable_unsafe_substitutions(font: TTFont) -> list[str]:
+    if "GSUB" not in font:
+        return []
+    disabled: list[str] = []
+    for record in font["GSUB"].table.FeatureList.FeatureRecord:
+        if record.FeatureTag in UNSAFE_SUBSTITUTION_FEATURES:
+            record.Feature.LookupListIndex = []
+            disabled.append(record.FeatureTag)
+    return sorted(set(disabled))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("input", type=Path)
@@ -134,6 +186,8 @@ def main() -> None:
             record.string = replacement.encode(record.getEncoding(), errors="strict")
 
     removed_aliases = deduplicate_cmap(font)
+    disabled_features = disable_unsafe_substitutions(font)
+    apply_proportional_quotes(font)
     cmap = font.getBestCmap()
     if cmap.get(0x6587) is None or 0x2F42 in cmap:
         raise RuntimeError("CJK glyph alias removal failed")
@@ -174,6 +228,8 @@ def main() -> None:
             "Kangxi radicals and CJK compatibility ideographs are outside the subset; "
             f"{len(removed_aliases)} non-canonical shared-glyph cmap aliases removed for 1:1 glyph reverse lookup"
         ),
+        "disabledGsubFeatures": disabled_features,
+        "proportionalQuoteGlyphs": {f"U+{cp:04X}": name for cp, name in PROPORTIONAL_QUOTES.items()},
         "outputBytes": args.output.stat().st_size,
         "outputSha256": sha256(args.output),
     }

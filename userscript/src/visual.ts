@@ -56,7 +56,7 @@ export interface VisualTextRun {
 }
 
 export interface LineRect { x: number; y: number; left: number; right: number; top: number; bottom: number; width: number; height: number }
-export interface TextLine { text: string; rect: LineRect }
+export interface TextLine { text: string; rect: LineRect; clipX?: boolean }
 interface VisualTextCollection { runs: VisualTextRun[]; truncated: boolean; hasVisibleText: boolean }
 export interface VisualTextLayout { slices: VisualTextRun[][]; truncated: boolean }
 
@@ -127,7 +127,7 @@ function clipPathHidesAll(style: CSSStyleDeclaration, current: Element): boolean
   return false;
 }
 
-export function visibleTextParent(element: Element, view: Window): boolean {
+function visibleParent(element: Element, view: Window, allowAriaHidden: boolean): boolean {
   // closest() includes the element itself; run these once instead of at every ancestor level.
   if (element.closest(OWN_UI) || element.closest(HIDDEN_SELECTOR)) return false;
   const inSvg = element.namespaceURI === SVG_NS || Boolean(element.closest("svg"));
@@ -138,7 +138,7 @@ export function visibleTextParent(element: Element, view: Window): boolean {
       style.contentVisibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
     // Decorative SVGs use aria-hidden while remaining visually rendered, so keep them;
     // plain HTML spans marked aria-hidden (duplicate/animation-only labels) stay excluded.
-    if (current.getAttribute("aria-hidden") === "true" && !inSvg) return false;
+    if (!allowAriaHidden && current.getAttribute("aria-hidden") === "true" && !inSvg) return false;
     if (clipPathHidesAll(style, current)) return false;
     if ((style.position === "absolute" || style.position === "fixed") &&
       (style.overflowX === "hidden" || style.overflowX === "clip" || style.overflowY === "hidden" || style.overflowY === "clip")) {
@@ -149,6 +149,36 @@ export function visibleTextParent(element: Element, view: Window): boolean {
     current = current.parentElement;
   }
   return true;
+}
+
+export function visibleTextParent(element: Element, view: Window): boolean {
+  return visibleParent(element, view, false);
+}
+
+/**
+ * Decoration-only layers (hero scrims, background posters, duplicated artwork) are
+ * frequently marked aria-hidden while still painting on screen. They must contribute pixels to a
+ * printed page, but never contribute text: text nodes keep using visibleTextParent.
+ */
+export function visibleDecorationParent(element: Element, view: Window): boolean {
+  return visibleParent(element, view, true);
+}
+
+/**
+ * getBoundingClientRect() reports visual pixels, while clientWidth/clientHeight/offsetWidth
+ * stay in layout pixels. Pages such as Ctrip apply CSS `zoom` (e.g. body zoom:0.8), so mixing
+ * the two coordinate systems would loosen every overflow clip by 1/zoom. Derive the axis scale
+ * from the element's own border box instead of assuming 1.
+ */
+function layoutScale(element: Element): { x: number; y: number } {
+  const rect = element.getBoundingClientRect();
+  const size = element as HTMLElement;
+  const offsetWidth = size.offsetWidth || 0;
+  const offsetHeight = size.offsetHeight || 0;
+  return {
+    x: offsetWidth > 0 && rect.width > 0 ? rect.width / offsetWidth : 1,
+    y: offsetHeight > 0 && rect.height > 0 ? rect.height / offsetHeight : 1,
+  };
 }
 
 function ancestorOverflowClipBox(document: Document, parent: Element): { left: number; right: number; top: number; bottom: number } {
@@ -165,11 +195,18 @@ function ancestorOverflowClipBox(document: Document, parent: Element): { left: n
         const bounds = ancestor.getBoundingClientRect();
         if (bounds.width > 0 && bounds.height > 0) {
           // CSS overflow clips to the padding box (border box inset by clientLeft/clientTop).
-          const padLeft = bounds.left + (ancestor.clientLeft || 0);
-          const padTop = bounds.top + (ancestor.clientTop || 0);
-          const clientW = ancestor.clientWidth > 0 ? ancestor.clientWidth : bounds.width;
-          const clientH = ancestor.clientHeight > 0 ? ancestor.clientHeight : bounds.height;
-          if (overflowX && overflowX !== "visible") {
+          const scale = layoutScale(ancestor);
+          const padLeft = bounds.left + (ancestor.clientLeft || 0) * scale.x;
+          const padTop = bounds.top + (ancestor.clientTop || 0) * scale.y;
+          const clientW = ancestor.clientWidth > 0 ? ancestor.clientWidth * scale.x : bounds.width;
+          const clientH = ancestor.clientHeight > 0 ? ancestor.clientHeight * scale.y : bounds.height;
+          // The printable canvas is the whole page width, so the root box never narrows it
+          // horizontally. A page-level vertical scroll shell (native overflow:auto, or one we
+          // expanded and pinned) exposes horizontally scrollable layout that must stay visible;
+          // inner card carousels are not page shells and keep their horizontal clip.
+          const expandsPage = ancestor === document.body || ancestor === document.documentElement ||
+            ancestor.getAttribute(EXPAND_ATTR) !== null || isPageScrollContainer(view, ancestor);
+          if (overflowX && overflowX !== "visible" && !expandsPage) {
             left = Math.max(left, padLeft);
             right = Math.min(right, padLeft + clientW);
           }
@@ -184,6 +221,207 @@ function ancestorOverflowClipBox(document: Document, parent: Element): { left: n
     }
   }
   return { left, right, top, bottom };
+}
+
+/** Intersection of every clipping ancestor's padding box (no own-rect or viewport intersection). */
+export function visibleAncestorClipBox(document: Document, element: Element): ElementClipBox {
+  // ancestorOverflowClipBox starts walking at the element it is handed, so skip the subject itself:
+  // an element's own overflow must clip its children, not its outer box-shadow.
+  return ancestorOverflowClipBox(document, element.parentElement ?? element);
+}
+
+export interface ElementClipBox { left: number; top: number; right: number; bottom: number }
+
+/**
+ * Visible slice of an element's border box after every clipping ancestor has been applied.
+ * Viewport limits are intentionally ignored: full-page capture prints content beyond both the
+ * vertical fold and the horizontal scrollport. Returns null when the element is fully clipped.
+ */
+export function visibleElementClipBox(document: Document, element: Element): ElementClipBox | null {
+  const view = document.defaultView;
+  if (!view) return null;
+  const rect = element.getBoundingClientRect();
+  const box = ancestorOverflowClipBox(document, element);
+  const left = Math.max(rect.left, box.left);
+  const right = Math.min(rect.right, box.right);
+  const top = Math.max(rect.top, box.top);
+  const bottom = Math.min(rect.bottom, box.bottom);
+  if (!(right - left > 0.5) || !(bottom - top > 0.5)) return null;
+  return { left, top, right, bottom };
+}
+
+export function captureViewportWidth(document: Document): number {
+  const view = document.defaultView;
+  const root = document.documentElement;
+  const viewport = Math.max(view?.innerWidth || 0, root?.clientWidth || 0);
+  if (viewport >= 16) return Math.ceil(viewport);
+  return Math.ceil(Math.max(root?.scrollWidth || 0, document.body?.scrollWidth || 0, 0));
+}
+
+/**
+ * Full printable width of the page: the viewport widened by every horizontally reachable
+ * layout box. Desktop sites often keep a fixed minimum canvas (Ctrip: 864px content inside a
+ * vertically scrolling shell, plus CSS zoom:0.8); clipping at innerWidth would silently drop
+ * the right half of the booking form, cards and footer on portrait phones. scrollWidth values
+ * are layout pixels, so convert them with each element's own visual scale before expanding.
+ */
+export function capturePageWidth(document: Document): number {
+  const view = document.defaultView;
+  const root = document.documentElement;
+  const body = document.body;
+  const viewport = Math.max(view?.innerWidth || 0, root?.clientWidth || 0);
+  if (!view || !root || !body || viewport < 16) {
+    return Math.ceil(Math.max(root?.scrollWidth || 0, body?.scrollWidth || 0, 0));
+  }
+  let width = viewport;
+  width = Math.max(
+    width,
+    (root.scrollWidth || 0) * layoutScale(root).x,
+    (body.scrollWidth || 0) * layoutScale(body).x,
+  );
+  for (const element of findExpandableScrollContainers(document)) {
+    const box = element.getBoundingClientRect();
+    const scale = layoutScale(element).x;
+    const extent = ((element.clientLeft || 0) + (element.scrollWidth || 0)) * scale;
+    width = Math.max(width, box.left + extent);
+  }
+  return Math.ceil(width);
+}
+
+const EXPAND_ATTR = "data-pdf-blitzkrieg-expand";
+const EXPAND_STYLE_ID = "pdf-blitzkrieg-expand-style";
+const EXPAND_WIDTH_VAR = "--pdf-blitzkrieg-expand-width";
+const EXPAND_CSS = [
+  `[${EXPAND_ATTR}="pin"]{height:auto!important;max-height:none!important;overflow-x:clip!important;overflow-y:visible!important;width:var(${EXPAND_WIDTH_VAR})!important}`,
+  `html[${EXPAND_ATTR}="root"],body[${EXPAND_ATTR}="root"]{height:auto!important;max-height:none!important;overflow-x:clip!important;overflow-y:visible!important}`,
+].join("\n");
+
+export interface ScrollExpansion { count: number; restore: () => void }
+
+function isFixedPositioned(view: Window, element: Element): boolean {
+  const root = view.document.documentElement;
+  for (let node: Element | null = element; node && node !== root; node = node.parentElement) {
+    if (view.getComputedStyle(node).position === "fixed") return true;
+  }
+  return false;
+}
+
+/**
+ * Sites that scroll inside an app shell (html/body overflow:hidden plus an inner overflow:auto
+ * container) otherwise expose only one viewport of content to full-page capture. Temporarily
+ * relax those page-level scrollers so the whole document lays out, restoring afterwards.
+ */
+function isPageScrollContainer(view: Window, element: Element): boolean {
+  if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas")) return false;
+  const style = view.getComputedStyle(element);
+  if (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
+  const overflowY = style.overflowY || style.overflow || "";
+  if (!/(auto|scroll|overlay)/.test(overflowY)) return false;
+  const root = view.document.documentElement;
+  const viewportWidth = Math.max(view.innerWidth || 0, root?.clientWidth || 0);
+  const box = element.getBoundingClientRect();
+  if (box.width < 160 || box.height < 160) return false;
+  if (viewportWidth >= 160 && box.width < viewportWidth * 0.5) return false;
+  const clientHeight = element.clientHeight || 0;
+  const scrollHeight = element.scrollHeight || 0;
+  if (clientHeight <= 0 || scrollHeight <= clientHeight + 40 || scrollHeight < clientHeight * 1.08) return false;
+  if (isFixedPositioned(view, element)) return false;
+  return true;
+}
+
+function findExpandableScrollContainers(document: Document): Element[] {
+  const view = document.defaultView;
+  const root = document.documentElement;
+  if (!view || !document.body || !root) return [];
+  const candidates: Element[] = [];
+  for (const element of Array.from(document.body.querySelectorAll("*"))) {
+    if (isPageScrollContainer(view, element)) candidates.push(element);
+  }
+  return candidates;
+}
+
+export function expandScrollContainers(document: Document): ScrollExpansion {
+  const view = document.defaultView;
+  const root = document.documentElement;
+  if (!view || !document.body || !root) return { count: 0, restore: () => {} };
+  const candidates = findExpandableScrollContainers(document);
+  if (!candidates.length) return { count: 0, restore: () => {} };
+  const saved: Array<{ element: Element; previous: string | null; previousWidth: string }> = [];
+  const mark = (element: Element, value: string, pinnedWidth?: number): void => {
+    const htmlElement = element as HTMLElement;
+    saved.push({
+      element,
+      previous: element.getAttribute(EXPAND_ATTR),
+      previousWidth: htmlElement.style?.getPropertyValue(EXPAND_WIDTH_VAR) || "",
+    });
+    if (pinnedWidth !== undefined) htmlElement.style.setProperty(EXPAND_WIDTH_VAR, `${pinnedWidth}px`);
+    element.setAttribute(EXPAND_ATTR, value);
+  };
+  const pinWidthFor = (element: Element): number => {
+    const box = element.getBoundingClientRect();
+    const style = view.getComputedStyle(element);
+    const px = (value: string): number => Number.parseFloat(value) || 0;
+    // Authored widths are resolved in visual pixels even under CSS zoom, so only padding and
+    // border (computed in layout pixels) need converting when box-sizing is content-box.
+    if (style.boxSizing === "border-box") return box.width;
+    const scale = layoutScale(element).x;
+    return Math.max(1, box.width - (px(style.paddingLeft) + px(style.paddingRight) + px(style.borderLeftWidth) + px(style.borderRightWidth)) * scale);
+  };
+  const styleElement = document.createElement("style");
+  styleElement.id = EXPAND_STYLE_ID;
+  styleElement.textContent = EXPAND_CSS;
+  (document.head || root).appendChild(styleElement);
+  for (const element of candidates) mark(element, "pin", Math.round(pinWidthFor(element) * 100) / 100);
+  mark(root, "root");
+  if (document.body !== root) mark(document.body, "root");
+  void root.getBoundingClientRect();
+  return {
+    count: candidates.length,
+    restore: () => {
+      for (const item of saved) {
+        const htmlElement = item.element as HTMLElement;
+        if (item.previous === null) item.element.removeAttribute(EXPAND_ATTR);
+        else item.element.setAttribute(EXPAND_ATTR, item.previous);
+        if (htmlElement.style) {
+          if (item.previousWidth) htmlElement.style.setProperty(EXPAND_WIDTH_VAR, item.previousWidth);
+          else htmlElement.style.removeProperty(EXPAND_WIDTH_VAR);
+        }
+      }
+      styleElement.remove();
+    },
+  };
+}
+
+async function settleExpandedPage(document: Document): Promise<void> {
+  const view = document.defaultView;
+  const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+  if (view && typeof view.requestAnimationFrame === "function") {
+    await new Promise<void>(resolve => view.requestAnimationFrame(() => resolve()));
+    await new Promise<void>(resolve => view.requestAnimationFrame(() => resolve()));
+  } else {
+    await wait(16);
+  }
+  const deadline = Date.now() + 900;
+  let lastHeight = -1;
+  let stableTicks = 0;
+  while (Date.now() < deadline) {
+    const height = document.body?.scrollHeight || 0;
+    if (height > 0 && height === lastHeight) stableTicks++;
+    else stableTicks = 0;
+    lastHeight = height;
+    if (stableTicks >= 2) break;
+    await wait(60);
+  }
+}
+
+export async function withExpandedPage<T>(document: Document, run: (expanded: boolean) => Promise<T>): Promise<T> {
+  const expansion = expandScrollContainers(document);
+  try {
+    if (expansion.count > 0) await settleExpandedPage(document);
+    return await run(expansion.count > 0);
+  } finally {
+    expansion.restore();
+  }
 }
 
 function unionClippedLineRect(document: Document, parent: Element, rects: Array<{ left: number; right: number; top: number; bottom: number }>): LineRect | null {
@@ -295,6 +533,7 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
     }
     if (!body || spanWidth(spanStart, endIdx) + cssFontSize > maxW) return;
     last.text = `${body}…`;
+    last.clipX = true;
     const needed = spanWidth(spanStart, endIdx) + cssFontSize;
     const newWidth = Math.min(maxW, Math.max(last.rect.width, needed));
     last.rect.width = newWidth;
@@ -373,6 +612,7 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
             x: lineLeft, y: rect.top, width: lineRight - lineLeft, height: rect.height,
             left: lineLeft, right: lineRight, top: rect.top, bottom: rect.bottom,
           },
+          clipX: true,
         });
         lineIndexSpans.push([firstKept, lastKept + 1]);
         overflowHiddenText = true;
@@ -1304,11 +1544,17 @@ function mostlyBlank(document: Document, canvas: HTMLCanvasElement, transparent 
 }
 
 export async function captureVisualDocument(document: Document, options: CaptureOptions = {}): Promise<ExtractionResult> {
+  const width = capturePageWidth(document);
+  return withExpandedPage(document, (expanded) => captureVisualDocumentExpanded(document, options, expanded, width));
+}
+
+async function captureVisualDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document)): Promise<ExtractionResult> {
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
-  const width = Math.ceil(Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, view.innerWidth));
   const bodyRect = document.body.getBoundingClientRect();
-  const bodyHeight = Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY);
+  const bodyHeight = expanded
+    ? Math.max(document.documentElement.scrollHeight, bodyRect.bottom + view.scrollY)
+    : Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY);
   const height = Math.ceil(bodyHeight >= 1 ? bodyHeight : document.documentElement.scrollHeight);
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");

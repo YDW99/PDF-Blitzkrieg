@@ -2,9 +2,14 @@ import { imageSource } from "./extractor";
 import type { ExtractionResult, PendingImage } from "./extractor";
 import {
   boundariesOf,
+  capturePageWidth,
   rasterizeIndependentElement,
   textNodeLines,
+  visibleAncestorClipBox,
+  visibleDecorationParent,
+  visibleElementClipBox,
   visibleTextParent,
+  withExpandedPage,
 } from "./visual";
 import type { CaptureOptions, VisualSlice } from "./visual";
 
@@ -43,6 +48,9 @@ function truncateUtf16(value: string, max: number): string {
 }
 
 export interface SlicePlanOptions { shouldCancel?: () => boolean }
+
+/** Final slice may overflow one page by up to this fraction; native renderer shrinks it to fit. */
+const FINAL_SLICE_OVERFLOW_RATIO = 0.08;
 
 /**
  * Protected spans are merged into disjoint intervals first so overlapping em-boxes cannot
@@ -111,7 +119,10 @@ export function planStructuredSlices(
     const remaining = sourceHeight - top;
     const height = Math.min(idealHeight, remaining);
     const minimum = Math.min(idealHeight * 0.72, remaining);
-    if (remaining <= idealHeight) {
+    // A tail that exceeds one page by only a few percent (e.g. a 1040px footer on a 998px
+    // page) should not be cut into "998px + a 42px phantom page". The native renderer scales
+    // an overflowing final slice down uniformly so the last section stays on one page.
+    if (remaining <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
       slices.push({ top, height: remaining });
       top = sourceHeight;
       break;
@@ -162,6 +173,20 @@ export function planStructuredSlices(
       end = Math.min(sourceHeight, top + Math.min(idealHeight, Math.max(1, idealHeight)));
       if (end - top <= 1e-6) break;
     }
+    // Avoid a tiny trailing slice after this cut: if the leftover would be under 22% of a
+    // page, split the remaining two pages evenly at a safe boundary near the midpoint.
+    const leftover = sourceHeight - end;
+    if (leftover > 0 && leftover < idealHeight * 0.22 && remaining >= idealHeight * 1.5) {
+      const midpoint = top + remaining / 2;
+      let balanced: number | null = null;
+      for (const candidate of sorted) {
+        if (candidate <= top + idealHeight * 0.5 || candidate >= sourceHeight - 8) continue;
+        if (cutsTextLine(candidate)) continue;
+        if (Math.abs(candidate - midpoint) > idealHeight * 0.12) continue;
+        if (balanced === null || Math.abs(candidate - midpoint) < Math.abs(balanced - midpoint)) balanced = candidate;
+      }
+      if (balanced !== null) end = balanced;
+    }
     const cutSpans = countCutSpans(end);
     if (cutSpans > 0) linesCut += cutSpans;
     slices.push({ top, height: end - top });
@@ -182,6 +207,12 @@ export interface StructuredText {
   bold: boolean;
   italic: boolean;
   color: string;
+  /**
+   * True when the browser clipped this line horizontally (CSS overflow / line-clamp). Native draw
+   * then clips at the browser line box; otherwise the wider bundled fallback font may overhang the
+   * browser-measured box and must not be cut (e.g. -0.04em tracking wordmarks).
+   */
+  clipX: boolean;
 }
 export interface StructuredImage {
   type: "image";
@@ -193,6 +224,17 @@ export interface StructuredImage {
   role: "image" | "icon" | "fallback";
   fit: "fill" | "cover" | "contain";
   radius: number;
+  /** Optional vertical CSS mask on an ancestor (page-space CSS px): clipped to [maskTop, maskBottom]. */
+  maskTop?: number;
+  maskBottom?: number;
+  /** Alpha is 1 above fadeStart, ramps linearly to 0 at fadeEnd, and is 0 below fadeEnd. */
+  fadeStart?: number;
+  fadeEnd?: number;
+  /** Optional ancestor-overflow/viewport clip box in source coordinates (slice-space after layout). */
+  clipLeft?: number;
+  clipTop?: number;
+  clipRight?: number;
+  clipBottom?: number;
 }
 export interface StructuredRect {
   type: "rect";
@@ -227,7 +269,7 @@ export interface StructuredLinkPages {
   truncated: boolean;
 }
 
-interface OrderedElement { order: number; element: StructuredElement }
+interface OrderedElement { order: number; key: number[]; element: StructuredElement }
 interface FallbackTask {
   element: Element;
   ref: string;
@@ -236,6 +278,21 @@ interface FallbackTask {
 }
 
 function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
+
+interface VisibleBox { x: number; y: number; right: number; bottom: number }
+
+function clampStructuredRect(rect: StructuredRect, clip: VisibleBox): StructuredRect | null {
+  const left = Math.max(rect.x, clip.x);
+  const top = Math.max(rect.y, clip.y);
+  const right = Math.min(rect.x + rect.width, clip.right);
+  const bottom = Math.min(rect.y + rect.height, clip.bottom);
+  if (right - left < 0.5 || bottom - top < 0.5) return null;
+  const width = rounded(right - left);
+  const height = rounded(bottom - top);
+  const radius = Math.min(rect.radius || 0, Math.min(width, height) / 2);
+  return { ...rect, x: rounded(left), y: rounded(top), width, height, radius };
+}
+
 function checkpoint(options: CaptureOptions): void {
   if (options.shouldCancel?.()) throw new Error("CANCELLED");
 }
@@ -282,12 +339,24 @@ export function layoutStructuredElements(
     if (![element.x, element.y, element.width, element.height].every(Number.isFinite) ||
       element.width <= 0 || element.height <= 0) { truncated = true; continue; }
     // Horizontal canvas intersection applies to every element type and precedes all quotas.
-    const left = Math.max(0, element.x);
-    const right = Math.min(sourceWidth, element.x + element.width);
-    if (right - left < 0.01) continue; // Fully off-canvas: not visible and never consumes budget.
-    const baseX = rounded(left);
-    const baseWidth = rounded(right - left);
-    if (baseWidth <= 0 || baseX >= sourceWidth) continue;
+    // Images keep their full source rect: native rendering clips them at the page box, so a
+    // partially off-canvas image is cropped instead of being squashed into the visible sliver.
+    const rawLeft = element.x;
+    const rawRight = element.x + element.width;
+    if (rawRight <= 0.01 || rawLeft >= sourceWidth - 0.01) continue; // Fully off-canvas: never consumes budget.
+    let baseX: number;
+    let baseWidth: number;
+    if (element.type === "image") {
+      baseX = rounded(rawLeft);
+      baseWidth = rounded(element.width);
+    } else {
+      const left = Math.max(0, rawLeft);
+      const right = Math.min(sourceWidth, rawRight);
+      if (right - left < 0.01) continue;
+      baseX = rounded(left);
+      baseWidth = rounded(right - left);
+      if (baseWidth <= 0 || baseX >= sourceWidth) continue;
+    }
 
     const isText = element.type === "text";
     let textValue = "";
@@ -323,14 +392,37 @@ export function layoutStructuredElements(
       if (element.type === "image" && indices.length > 1) {
         // Never paint a hair-thin cross-page image remnant (a few pixels of scrim/edge) as a stray
         // bar at the top or bottom of an adjacent slice.
-        const visibleH = Math.min(element.y + element.height, slice.top + slice.height) - Math.max(element.y, slice.top);
-        if (visibleH < Math.max(2, Math.min(16, element.height * 0.08))) continue;
+        const effTop = element.clipTop !== undefined ? Math.max(element.y, element.clipTop) : element.y;
+        const effBottom = element.clipBottom !== undefined ? Math.min(element.y + element.height, element.clipBottom) : element.y + element.height;
+        const effHeight = effBottom - effTop;
+        const visibleH = Math.min(effBottom, slice.top + slice.height) - Math.max(effTop, slice.top);
+        if (visibleH <= 0 || visibleH < Math.max(2, Math.min(16, effHeight * 0.08))) continue;
       }
       if (pages[index].length >= MAX_STRUCTURED_ELEMENTS_PER_PAGE) { truncated = true; continue; }
       if (total >= MAX_STRUCTURED_ELEMENTS || characters >= MAX_STRUCTURED_TEXT_CHARS) {
         truncated = true; budgetExhausted = true; break;
       }
       const placed = { ...template, y: rounded(element.y - slice.top) } as StructuredElement;
+      if (placed.type === "image" && placed.maskTop !== undefined) {
+        placed.maskTop = rounded(placed.maskTop - slice.top);
+        placed.maskBottom = rounded((placed.maskBottom as number) - slice.top);
+        placed.fadeStart = rounded((placed.fadeStart as number) - slice.top);
+        placed.fadeEnd = rounded((placed.fadeEnd as number) - slice.top);
+        const clipTop = Math.max(0, placed.y, placed.maskTop);
+        const clipBottom = Math.min(slice.height, placed.y + placed.height, placed.maskBottom as number);
+        if (clipBottom - clipTop < 0.5) continue;
+      }
+      if (placed.type === "image" && placed.clipTop !== undefined) {
+        const clipTop = rounded((placed.clipTop as number) - slice.top);
+        const clipBottom = rounded((placed.clipBottom as number) - slice.top);
+        placed.clipTop = clipTop;
+        placed.clipBottom = clipBottom;
+        const top = Math.max(0, placed.y, clipTop);
+        const bottom = Math.min(slice.height, placed.y + placed.height, clipBottom);
+        const clipLeft = Math.max(0, placed.x, placed.clipLeft as number);
+        const clipRight = Math.min(sourceWidth, placed.x + placed.width, placed.clipRight as number);
+        if (bottom - top < 0.5 || clipRight - clipLeft < 0.5) continue;
+      }
       const textLen = placed.type === "text" ? placed.text.length : 0;
       const bytes = templateBytes - 1 + String(placed.y).length;
       if ((placed.type === "text" && characters + textLen > MAX_STRUCTURED_TEXT_CHARS) ||
@@ -727,6 +819,114 @@ export function androidColor(value: string): string | null {
   return alpha === 255 ? `#${color}`.toUpperCase() : `#${hexChannel(alpha)}${color}`.toUpperCase();
 }
 
+function splitTopLevelCss(value: string, separator: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    else if (ch === separator && depth === 0) {
+      parts.push(value.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(value.slice(start).trim());
+  return parts.filter(Boolean);
+}
+
+/** Upper tail probability P(Z > z) of a standard normal, used to shape blurred box-shadow rings. */
+function normalTail(z: number): number {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  const cdf = 0.5 * (1 + erf);
+  return z >= 0 ? 1 - cdf : cdf;
+}
+
+const SHADOW_RGB = (colorText: string): [number, number, number] | null => {
+  const rgbMatch = /^rgba?\(\s*([^)]*)\)$/i.exec(colorText.trim());
+  if (rgbMatch) {
+    const parts = rgbMatch[1].split(/[\s,\/]+/).filter(Boolean);
+    if (parts.length < 3) return null;
+    const channels = parts.slice(0, 3).map(part => Math.max(0, Math.min(255, Math.round(Number.parseFloat(part)))));
+    return channels.every(Number.isFinite) ? channels as [number, number, number] : null;
+  }
+  const hex = androidColor(colorText);
+  if (hex && /^#[0-9a-f]{6}$/i.test(hex)) {
+    return [Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16)];
+  }
+  if (hex && /^#[0-9a-f]{8}$/i.test(hex)) {
+    return [Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16), Number.parseInt(hex.slice(7, 9), 16)];
+  }
+  return null;
+};
+
+/**
+ * Approximate CSS outer box-shadows with concentric translucent stroked rounded rects
+ * (the native renderer has solid/stroked rects but no blur). Real pages rely on faint card
+ * shadows (e.g. Ctrip hotel cards: rgba(0,0,0,0.06) 0 4px 16px 1px) to define card boundaries;
+ * dropping them makes prices look detached from their cards.
+ */
+function boxShadowRects(style: CSSStyleDeclaration, rect: DOMRect, radius: number, view: Window): StructuredRect[] {
+  const raw = (style.boxShadow || "").trim();
+  if (!raw || raw === "none") return [];
+  const output: StructuredRect[] = [];
+  let count = 0;
+  for (const shadow of splitTopLevelCss(raw, ",")) {
+    if (count >= 4) break;
+    if (/\binset\b/i.test(shadow)) continue;
+    const colorMatch = /(rgba?\([^)]*\)|#[0-9a-f]{3,8})/i.exec(shadow);
+    if (!colorMatch) continue;
+    const colorText = colorMatch[1];
+    const alpha = colorAlpha(colorText);
+    if (!alpha || alpha <= 0) continue;
+    const rgb = SHADOW_RGB(colorText);
+    if (!rgb) continue;
+    const numbers = (shadow.replace(colorText, " ").match(/-?(?:\d+\.?\d*|\.\d+)(?:px)?/g) || [])
+      .map(value => Number.parseFloat(value)).filter(Number.isFinite);
+    if (numbers.length < 2) continue;
+    const offsetX = numbers[0] || 0;
+    const offsetY = numbers[1] || 0;
+    const blur = Math.max(0, Math.min(40, numbers[2] || 0));
+    const spread = Math.max(-20, Math.min(24, numbers[3] || 0));
+    if (Math.abs(offsetX) > 240 || Math.abs(offsetY) > 240) continue;
+    count++;
+    const baseX = rect.left + view.scrollX + offsetX;
+    const baseY = rect.top + view.scrollY + offsetY;
+    const sharp = blur < 0.5;
+    if (sharp) {
+      const fill = androidColor(`rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`);
+      if (!fill) continue;
+      output.push({
+        type: "rect", x: rounded(baseX - spread), y: rounded(baseY - spread),
+        width: rounded(rect.width + 2 * spread), height: rounded(rect.height + 2 * spread),
+        fill, radius: Math.max(0, radius + spread),
+      });
+      continue;
+    }
+    const sigma = blur / 2;
+    const extent = Math.max(0, spread) + blur * 0.9;
+    const bands = Math.max(2, Math.min(8, Math.ceil(extent / 3)));
+    const band = extent / bands;
+    for (let k = 0; k < bands; k++) {
+      const distance = (k + 0.5) * band;
+      const tail = normalTail((distance - spread) / sigma);
+      const alphaByte = Math.round(alpha * tail * 255);
+      if (alphaByte < 1) continue;
+      const stroke = androidColor(`rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alphaByte / 255})`);
+      if (!stroke) continue;
+      output.push({
+        type: "rect", x: rounded(baseX - distance), y: rounded(baseY - distance),
+        width: rounded(rect.width + 2 * distance), height: rounded(rect.height + 2 * distance),
+        stroke, strokeWidth: rounded(band), radius: Math.max(0, radius + distance),
+      });
+    }
+  }
+  return output;
+}
+
 function decoration(element: Element, style: CSSStyleDeclaration, rect: DOMRect, view: Window): StructuredRect[] {
   const x = rect.left + view.scrollX;
   const y = rect.top + view.scrollY;
@@ -817,10 +1017,10 @@ export function collectCardKeepSpans(
 }
 
 /**
- * Small `position: fixed` pills/bars anchored in the lower half of the viewport (such as an
- * "Open in App" download nag) permanently cover in-flow cards/paragraphs in a static PDF.
- * Identify only narrow, non-navigation, non-form floating overlays that visibly overlap flow
- * content; top headers, nav bars and toolbars are never removed.
+ * `position: fixed` overlays anchored in the lower part of the viewport — small "Open in App"
+ * pills as well as viewport-wide consent / bottom-sheet panels with buttons — permanently cover
+ * in-flow cards/paragraphs in a static PDF. Identify only non-navigation, non-form floating
+ * overlays that visibly overlap flow content; top headers, nav bars and toolbars are never removed.
  */
 export function findOverlappingFixedOverlays(
   document: Document,
@@ -877,22 +1077,142 @@ export function findOverlappingFixedOverlays(
 
   for (const el of fixedRoots.slice(0, Math.max(0, maxCandidates))) {
     const rect = el.getBoundingClientRect();
-    if (!(rect.width > 0 && rect.height > 0 && rect.height <= Math.min(96, vh * 0.16) &&
-      rect.top >= vh * 0.5 && rect.width <= vw * 0.95)) continue;
+    if (!(rect.width > 0 && rect.height > 0 && rect.top >= vh * 0.4 && rect.top < vh)) continue;
     if (el.matches("nav,header,footer,[role='navigation'],[role='search'],[role='toolbar'],form") ||
       el.querySelector("nav,[role='navigation'],form,input,textarea,select")) continue;
+    // (a) small floating pill/bar anchored in the lower half, or
+    // (b) consent / bottom-sheet panel: a viewport-wide fixed box carrying its own buttons
+    //     (cookie banners, app-install sheets) — previously only height <= 96px qualified, so a
+    //     145px translated consent panel was baked over the cards underneath.
+    const compactBar = rect.height <= Math.min(96, vh * 0.16) && rect.top >= vh * 0.5 && rect.width <= vw * 0.95;
+    const hasControls = el.matches("button,[role='button']") || Boolean(el.querySelector("button,[role='button']"));
+    const actionPanel = hasControls && rect.height <= vh * 0.6 && rect.width >= vw * 0.25 && rect.width <= vw;
+    if (!compactBar && !actionPanel) continue;
     if (overlapsFlowContent(el, rect)) found.push(el);
   }
   return found;
 }
 
+interface VerticalFadeMask { top: number; bottom: number; fadeStart: number; fadeEnd: number }
+
+/** Parse rgb()/rgba() stop colour to alpha 0..1. */
+function colorAlpha(color: string): number | null {
+  const m = /^rgba?\(([^)]+)\)$/.exec(color.trim());
+  if (!m) {
+    if (/^transparent$/i.test(color.trim())) return 0;
+    return null;
+  }
+  const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+  if (parts.length >= 4) {
+    const a = parts[3].endsWith("%") ? Number.parseFloat(parts[3]) / 100 : Number.parseFloat(parts[3]);
+    return Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : null;
+  }
+  return 1;
+}
+
+/** Resolve one CSS gradient stop position (px / % / calc(100% ± Npx)) against box height. */
+function stopPosition(token: string | undefined, boxHeight: number): number | null {
+  if (!token) return null;
+  const t = token.trim();
+  let m = /^calc\(\s*100%\s*([+-])\s*([\d.]+)px\s*\)$/.exec(t);
+  if (m) return boxHeight + (m[1] === "-" ? -1 : 1) * Number.parseFloat(m[2]);
+  m = /^([\d.]+)%$/.exec(t);
+  if (m) return boxHeight * Number.parseFloat(m[1]) / 100;
+  m = /^([\d.]+)px$/.exec(t);
+  if (m) return Number.parseFloat(m[1]);
+  if (Math.abs(Number.parseFloat(t)) < 1e-9 && Number.parseFloat(t) === 0) return 0;
+  return null;
+}
+
+/**
+ * Resolve an effective vertical fade mask applied by an ancestor (or the element itself):
+ * `mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 140px), transparent 100%)`.
+ * The extractor paints pictures as plain rectangles, so without this the hero stage art keeps
+ * its full opacity far below the hero (a solid blue slab behind the cards/research sections).
+ * Only simple top-to-bottom alpha fades are modelled; anything else returns null.
+ */
+export function verticalFadeMask(element: Element, view: Window): VerticalFadeMask | null {
+  for (let node: Element | null = element; node && node !== view.document.body; node = node.parentElement) {
+    const style = view.getComputedStyle(node) as CSSStyleDeclaration & { webkitMaskImage?: string };
+    const raw = style.maskImage && style.maskImage !== "none" ? style.maskImage : style.webkitMaskImage;
+    if (!raw || raw === "none") continue;
+    if (!raw.startsWith("linear-gradient(")) return null;
+    // Extract the first gradient function with balanced parentheses; stacked layers bail out.
+    let parenDepth = 0, closeAt = -1;
+    for (let i = raw.indexOf("("); i < raw.length; i++) {
+      if (raw[i] === "(") parenDepth++;
+      else if (raw[i] === ")") { parenDepth--; if (parenDepth === 0) { closeAt = i; break; } }
+    }
+    if (closeAt < 0 || raw.slice(closeAt + 1).trim() !== "") return null;
+    const inner = raw.slice(raw.indexOf("(") + 1, closeAt);
+    const parts: string[] = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < inner.length; i++) {
+      const ch = inner[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (ch === "," && depth === 0) { parts.push(inner.slice(start, i).trim()); start = i + 1; }
+    }
+    parts.push(inner.slice(start).trim());
+    let body = parts;
+    const first = parts[0];
+    if (/^to\s|^-?[\d.]+deg$/.test(first)) {
+      const horizontal = /to\s+(left|right)/.test(first) || /^-?(45|90|135|225|270|315)deg$/.test(first);
+      const upward = /to\s+top/.test(first) || /^-?180deg$/.test(first);
+      // Only top-to-bottom fades are supported; horizontal gradients affect single images too rarely.
+      if (horizontal && !/to\s+(bottom|top)/.test(first)) return null;
+      if (upward) return null;
+      body = parts.slice(1);
+    }
+    const rect = node.getBoundingClientRect();
+    const boxHeight = rect.height;
+    if (!(boxHeight > 0)) continue;
+    const stops: Array<{ pos: number; alpha: number }> = [];
+    body.forEach((part, index) => {
+      // stop = <color> [position]; colour may be rgb()/rgba()/transparent
+      const colorMatch = /^(rgba?\([^)]*\)|transparent)\s*(.*)$/i.exec(part);
+      if (!colorMatch) return;
+      const alpha = colorAlpha(colorMatch[1]);
+      if (alpha === null) return;
+      const rest = colorMatch[2].trim();
+      let pos = rest ? stopPosition(rest, boxHeight) : null;
+      if (pos === null && !rest) pos = index === 0 ? 0 : (index === body.length - 1 ? boxHeight : null);
+      if (pos === null) return;
+      stops.push({ pos, alpha });
+    });
+    if (stops.length < 2) return null;
+    // Fill missing intermediate positions by even spacing.
+    for (let i = 0; i < stops.length; i++) {
+      if (!Number.isFinite(stops[i].pos)) return null;
+    }
+    const ascending = stops.every((stop, i) => i === 0 || stop.pos >= stops[i - 1].pos);
+    const monotonic = stops.every((stop, i) => i === 0 || stop.alpha <= stops[i - 1].alpha + 1e-6);
+    if (!ascending || !monotonic || stops[0].alpha < 1 - 1e-6 || stops[stops.length - 1].alpha > 1e-6) return null;
+    let fadeStart = boxHeight, fadeEnd = boxHeight;
+    for (let i = 1; i < stops.length; i++) {
+      if (stops[i].alpha < 1 - 1e-6) { fadeStart = stops[i - 1].pos; break; }
+    }
+    for (const stop of stops) { if (stop.alpha <= 1e-6) { fadeEnd = stop.pos; break; } }
+    if (!(fadeEnd > fadeStart)) fadeEnd = boxHeight;
+    const top = rect.top + view.scrollY;
+    return { top: rounded(top), bottom: rounded(top + boxHeight), fadeStart: rounded(top + fadeStart), fadeEnd: rounded(top + fadeEnd) };
+  }
+  return null;
+}
+
 export async function captureStructuredDocument(document: Document, options: CaptureOptions = {}): Promise<ExtractionResult> {
+  const width = capturePageWidth(document);
+  return withExpandedPage(document, (expanded) => captureStructuredDocumentExpanded(document, options, expanded, width));
+}
+
+async function captureStructuredDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document)): Promise<ExtractionResult> {
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
   checkpoint(options);
-  const width = Math.ceil(Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, view.innerWidth));
   const bodyRect = document.body.getBoundingClientRect();
-  const height = Math.ceil(Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY));
+  const height = Math.ceil(expanded
+    ? Math.max(document.documentElement.scrollHeight, bodyRect.bottom + view.scrollY)
+    : Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY));
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");
   const idealHeight = width * (options.contentRatio || 746 / 499);
@@ -909,15 +1229,71 @@ export async function captureStructuredDocument(document: Document, options: Cap
   let truncatedText = false;
   let unsupported = 0;
   let fallbackOverflow = 0;
-  const record = (element: StructuredElement): void => { records.push({ order: order++, element }); };
+  // CSS paints positioned / stacked elements above in-flow siblings regardless of DOM order
+  // (e.g. an absolutely positioned placeholder label before a white input).  Tag every record
+  // with the flattened CSS paint path of its source node so the final order matches the browser.
+  const paintKeys = new WeakMap<Node, number[]>();
+  const paintKeyFor = (node: Node): number[] => {
+    const cached = paintKeys.get(node);
+    if (cached) return cached;
+    const parent = node.parentElement;
+    let key: number[] = [];
+    if (parent) {
+      let index = 0;
+      for (let sibling = node.previousSibling; sibling; sibling = sibling.previousSibling) index++;
+      let layer = 0;
+      let z = 0;
+      if (node.nodeType === 1) {
+        const style = view.getComputedStyle(node as Element);
+        const opacity = Number.parseFloat(style.opacity);
+        const positioned = Boolean(style.position && style.position !== "static") ||
+          (Number.isFinite(opacity) && opacity < 1) ||
+          Boolean((style.transform && style.transform !== "none") || (style.filter && style.filter !== "none") ||
+            (style.perspective && style.perspective !== "none")) ||
+          style.isolation === "isolate" || Boolean(style.mixBlendMode && style.mixBlendMode !== "normal") ||
+          Boolean(style.contain && /\b(paint|layout|strict|content)\b/.test(style.contain));
+        if (positioned) {
+          const parsed = Number.parseInt(style.zIndex, 10);
+          z = Number.isFinite(parsed) ? parsed : 0;
+          layer = z < 0 ? -1 : 1;
+        }
+      }
+      key = paintKeyFor(parent).concat(layer, z, index);
+    }
+    paintKeys.set(node, key);
+    return key;
+  };
+  const record = (element: StructuredElement, source?: Node): void => {
+    records.push({ order: order++, key: source ? paintKeyFor(source) : [], element });
+  };
   const sourceUrl = document.location?.href || document.baseURI || "";
 
   const htmlFill = androidColor(view.getComputedStyle(document.documentElement).backgroundColor);
-  if (htmlFill) record({ type: "rect", x: 0, y: 0, width, height, fill: htmlFill, radius: 0 });
+  if (htmlFill) record({ type: "rect", x: 0, y: 0, width, height, fill: htmlFill, radius: 0 }, document.documentElement);
+
+  const elementVisibleBox = (element: Element): VisibleBox | null => {
+    const visible = visibleElementClipBox(document, element);
+    if (!visible) return null;
+    const x = Math.max(0, visible.left + view.scrollX);
+    const y = Math.max(0, visible.top + view.scrollY);
+    const right = Math.min(width, visible.right + view.scrollX);
+    const bottom = Math.min(height, visible.bottom + view.scrollY);
+    if (right - x < 2.5 || bottom - y < 2.5) return null;
+    return { x, y, right, bottom };
+  };
+  const clipFieldsFor = (rect: DOMRect, visible: VisibleBox): Partial<StructuredImage> => {
+    const fx = rect.left + view.scrollX, fy = rect.top + view.scrollY;
+    const fr = fx + rect.width, fb = fy + rect.height;
+    if (Math.abs(visible.x - fx) <= 0.5 && Math.abs(visible.y - fy) <= 0.5 &&
+      Math.abs(visible.right - fr) <= 0.5 && Math.abs(visible.bottom - fb) <= 0.5) return {};
+    return { clipLeft: rounded(visible.x), clipTop: rounded(visible.y), clipRight: rounded(visible.right), clipBottom: rounded(visible.bottom) };
+  };
 
   const addImage = (element: Element, url: string, role: "image" | "icon" | "fallback", style: CSSStyleDeclaration): void => {
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
+    const visible = elementVisibleBox(element);
+    if (!visible) return;
     let ref = refsByUrl.get(url);
     if (!ref) {
       ref = `img://structured-${images.length}`;
@@ -925,16 +1301,21 @@ export async function captureStructuredDocument(document: Document, options: Cap
       const natural = element instanceof view.HTMLImageElement ? element.naturalWidth : rect.width;
       images.push({ ref, url, widthHint: Math.min(8192, Math.max(16, Math.round(natural || rect.width || 800))) });
     }
+    const fade = role === "image" ? verticalFadeMask(element, view) : null;
     record({
       type: "image", ref, x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
       width: rounded(rect.width), height: rounded(rect.height), role, fit: imageFit(style),
       radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0),
-    });
+      ...clipFieldsFor(rect, visible),
+      ...(fade ? { maskTop: fade.top, maskBottom: fade.bottom, fadeStart: fade.fadeStart, fadeEnd: fade.fadeEnd } : {}),
+    }, element);
   };
 
   const addFallback = (element: Element, role: "icon" | "fallback", decorationOnly: boolean, complex: boolean): void => {
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
+    const visible = elementVisibleBox(element);
+    if (!visible) return;
     if (fallbackTasks.length >= MAX_LOCAL_FALLBACKS) { fallbackOverflow++; return; }
     const style = view.getComputedStyle(element);
     const ref = `img://${role}-${fallbackTasks.length}`;
@@ -943,7 +1324,192 @@ export async function captureStructuredDocument(document: Document, options: Cap
       type: "image", ref, x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
       width: rounded(rect.width), height: rounded(rect.height), role, fit: "fill",
       radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0),
-    });
+      ...clipFieldsFor(rect, visible),
+    }, element);
+  };
+
+  // Native form controls paint their value/placeholder on a canvas, not in DOM text nodes.
+  // Capture the visible text (input value or placeholder, textarea lines, selected option)
+  // with control-derived geometry so search boxes and filters do not print blank.
+  const measureCanvas = document.createElement("canvas");
+  const measureContext = typeof measureCanvas.getContext === "function" ? measureCanvas.getContext("2d") : null;
+  const estimateControlTextWidth = (text: string, fontSize: number, fontFamily: string, bold: boolean, italic: boolean): number => {
+    if (measureContext) {
+      try {
+        measureContext.font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontSize}px ${fontFamily || "sans-serif"}`;
+        const measured = measureContext.measureText(text).width;
+        if (Number.isFinite(measured) && measured > 0) return measured;
+      } catch { /* fall through to the glyph-width estimate */ }
+    }
+    let units = 0;
+    for (const character of text) units += (character.codePointAt(0) || 0) > 0x2e7f ? 1 : 0.56;
+    return units * fontSize;
+  };
+  // Icon fonts (e.g. Ctrip's `pc_home`) paint private-use glyphs through ::before/::after.
+  // Those glyphs are not DOM text and the bundled PDF font has no PUA coverage, so rasterize
+  // just the glyph with the page's own loaded icon font into a small transparent PNG.
+  let pseudoIcons = 0;
+  let pseudoIconFailures = 0;
+  const elementZoom = (element: Element): number => {
+    let zoom = 1;
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      const raw = (view.getComputedStyle(node) as CSSStyleDeclaration & { zoom?: string }).zoom;
+      const value = raw ? Number.parseFloat(raw) : 1;
+      if (Number.isFinite(value) && value > 0 && value < 1) zoom *= value;
+    }
+    return zoom;
+  };
+  type FontChecker = { check?: (font: string, text?: string) => boolean };
+  const drawPseudoIcons = (element: Element, rect: DOMRect, visible: VisibleBox): void => {
+    if (pseudoIcons >= 64) return;
+    const tag = element.tagName.toUpperCase();
+    if (["IMG", "VIDEO", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED"].includes(tag)) return;
+    for (const pseudo of ["::before", "::after"] as const) {
+      if (pseudoIcons >= 64) return;
+      const ps = view.getComputedStyle(element, pseudo);
+      if (!ps) continue;
+      const content = (ps.content || "").trim();
+      const quoted = /^"(.*)"$/.exec(content) || /^'(.*)'$/.exec(content);
+      if (!quoted) continue;
+      const glyphs = Array.from(quoted[1]);
+      if (glyphs.length !== 1) continue;
+      const cp = glyphs[0].codePointAt(0) || 0;
+      const isPrivateUse = (cp >= 0xe000 && cp <= 0xf8ff) || (cp >= 0xf0000 && cp <= 0x10ffff);
+      if (!isPrivateUse) continue;
+      if (ps.visibility === "hidden" || ps.display === "none") continue;
+      if (ps.color && colorAlpha(ps.color) === 0) continue;
+      const width = rect.width;
+      const height = rect.height;
+      if (!(width >= 2 && height >= 2)) continue;
+      const canvas = document.createElement("canvas");
+      const scale = 2;
+      canvas.width = Math.max(1, Math.ceil(width * scale));
+      canvas.height = Math.max(1, Math.ceil(height * scale));
+      const context = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+      if (!context || typeof context.fillText !== "function") continue;
+      const rawSize = Number.parseFloat(ps.fontSize) || Math.min(width, height);
+      const fontPx = Math.round(Math.max(1, Math.min(rawSize * elementZoom(element), Math.max(width, height) * 1.25)) * 100) / 100;
+      const families = ps.fontFamily || "sans-serif";
+      const fontSpec = `${ps.fontStyle || "normal"} ${ps.fontWeight || "400"} ${fontPx}px ${families}`;
+      const fonts = (document as unknown as { fonts?: FontChecker }).fonts;
+      if (fonts && typeof fonts.check === "function") {
+        let loaded = true;
+        try { loaded = fonts.check(`${fontPx}px ${families}`, glyphs[0]); } catch { loaded = true; }
+        if (!loaded) { pseudoIconFailures++; continue; }
+      }
+      try {
+        if (typeof context.scale === "function") context.scale(scale, scale);
+        if (typeof context.clearRect === "function") context.clearRect(0, 0, width, height);
+        context.font = fontSpec;
+        context.fillStyle = ps.color || "#000000";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText(glyphs[0], width / 2, height / 2 + fontPx * 0.02);
+      } catch { pseudoIconFailures++; continue; }
+      let dataUrl = "";
+      try { dataUrl = typeof canvas.toDataURL === "function" ? canvas.toDataURL("image/png") : ""; } catch { dataUrl = ""; }
+      if (!dataUrl.startsWith("data:image/png;base64,")) { pseudoIconFailures++; continue; }
+      const ref = `img://pseudo-icon-${pseudoIcons++}`;
+      resources[ref] = { mime: "image/png", data: dataUrl.slice(dataUrl.indexOf(",") + 1) };
+      record({
+        type: "image", ref, x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
+        width: rounded(width), height: rounded(height), role: "icon", fit: "fill",
+        radius: Math.max(0, Number.parseFloat(ps.borderTopLeftRadius) || 0),
+        ...clipFieldsFor(rect, visible),
+      }, element);
+    }
+  };
+  const addControlText = (element: Element, tag: string, style: CSSStyleDeclaration, rect: DOMRect, textVisible: boolean): void => {
+    if (!textVisible || rect.width < 2 || rect.height < 2) return;
+    let raw = "";
+    let placeholder = false;
+    if (tag === "INPUT") {
+      const input = element as HTMLInputElement;
+      const type = (input.type || "text").toLowerCase();
+      if (!["text", "search", "email", "url", "tel", "number", "button", "submit", "reset"].includes(type)) return;
+      raw = input.value || "";
+      if (!raw && input.placeholder && !["button", "submit", "reset"].includes(type)) {
+        raw = input.placeholder;
+        placeholder = true;
+      }
+    } else if (tag === "TEXTAREA") {
+      const area = element as HTMLTextAreaElement;
+      raw = area.value || area.placeholder || "";
+      placeholder = !area.value && Boolean(raw);
+    } else if (tag === "SELECT") {
+      const select = element as HTMLSelectElement;
+      raw = select.options[select.selectedIndex]?.textContent || "";
+    } else return;
+    raw = raw.replace(/\u00a0/g, " ");
+    const lines = (tag === "TEXTAREA" ? raw.split(/\r?\n/) : [raw.replace(/\s+/g, " ")])
+      .map(line => line.trim()).filter(Boolean);
+    if (!lines.length) return;
+    const px = (value: string): number => { const n = Number.parseFloat(value); return Number.isFinite(n) ? n : 0; };
+    const left = rect.left + px(style.borderLeftWidth) + px(style.paddingLeft);
+    const right = rect.right - px(style.borderRightWidth) - px(style.paddingRight);
+    const top = rect.top + px(style.borderTopWidth) + px(style.paddingTop);
+    const bottom = rect.bottom - px(style.borderBottomWidth) - px(style.paddingBottom);
+    if (right - left < 2 || bottom - top < 2) return;
+    let fontSize = Number.parseFloat(style.fontSize);
+    if (!Number.isFinite(fontSize) || fontSize < 1 || fontSize > 512) return;
+    let fontWeight = style.fontWeight;
+    let fontStyleValue = style.fontStyle;
+    const baseAlpha = style.color ? colorAlpha(style.color) : 1;
+    let color: string | null = baseAlpha === 0 ? null : (androidColor(style.color) || "#111111");
+    let placeholderOpacity = 1;
+    if (placeholder) {
+      let ps: CSSStyleDeclaration | null = null;
+      try { ps = view.getComputedStyle(element, "::placeholder"); } catch { ps = null; }
+      const psColor = ps?.color || "";
+      if (psColor) {
+        const alpha = colorAlpha(psColor);
+        if (alpha === 0) return;
+        const parsedColor = androidColor(psColor);
+        if (parsedColor) color = parsedColor;
+      }
+      const psSize = ps ? Number.parseFloat(ps.fontSize) : Number.NaN;
+      if (Number.isFinite(psSize) && psSize >= 1 && psSize <= 512) fontSize = psSize;
+      if (ps?.fontWeight) fontWeight = ps.fontWeight;
+      if (ps?.fontStyle) fontStyleValue = ps.fontStyle;
+      if (ps?.opacity) {
+        placeholderOpacity = Number.parseFloat(ps.opacity);
+        if (Number.isFinite(placeholderOpacity) && placeholderOpacity <= 0) return;
+      }
+      if (!color) color = "#757575";
+    } else if (!color) return;
+    const weight = Number.parseInt(fontWeight, 10);
+    const bold = /bold/i.test(fontWeight) || (Number.isFinite(weight) && weight >= 600);
+    const italic = /italic|oblique/i.test(fontStyleValue || "");
+    const lineHeightCss = Number.parseFloat(style.lineHeight);
+    const lineHeight = Number.isFinite(lineHeightCss) && lineHeightCss > 0
+      ? lineHeightCss
+      : fontSize * 1.25;
+    const contentWidth = right - left;
+    const contentHeight = bottom - top;
+    // Single-line controls center their text inside the content box; textarea lines start at the top.
+    const startY = tag === "TEXTAREA" ? top : top + Math.max(0, (contentHeight - lineHeight) / 2);
+    let align = style.textAlign || "left";
+    if (align === "start") align = style.direction === "rtl" ? "right" : "left";
+    for (let index = 0; index < lines.length && index < 20; index++) {
+      const lineText = truncateUtf16(lines[index], MAX_STRUCTURED_TEXT_LINE_CHARS);
+      if (!lineText.trim()) continue;
+      const measured = estimateControlTextWidth(lineText, fontSize, style.fontFamily, bold, italic);
+      const width = Math.min(contentWidth, Math.max(fontSize, measured + fontSize * 0.12));
+      // CSS text-indent shifts the first line (e.g. Ctrip's header search input uses 15px).
+      const indent = index === 0 ? Math.max(0, px(style.textIndent)) : 0;
+      let x = left + indent;
+      if (align === "center") x = left + (contentWidth - width) / 2 + indent;
+      else if (align === "right" || align === "end") x = right - width;
+      if (x + width > right + 0.5) x = Math.max(left, right - width);
+      const y = startY + index * lineHeight;
+      if (y >= bottom) break;
+      record({
+        type: "text", text: lineText,
+        x: rounded(x + view.scrollX), y: rounded(y + view.scrollY),
+        width: rounded(Math.min(width, right - x)), height: rounded(Math.min(lineHeight, bottom - y)),
+        fontSize, bold, italic, color, clipX: true,
+      }, element);
+    }
   };
 
   const omittedFixedOverlays = findOverlappingFixedOverlays(document, view);
@@ -985,7 +1551,8 @@ export async function captureStructuredDocument(document: Document, options: Cap
           type: "text", text: lineText, x: rounded(line.rect.left + view.scrollX),
           y: rounded(line.rect.top + view.scrollY), width: rounded(line.rect.width), height: rounded(line.rect.height),
           fontSize, bold, italic: /italic|oblique/i.test(style.fontStyle), color,
-        });
+          clipX: line.clipX === true,
+        }, text);
       }
       current = walker.nextNode();
       continue;
@@ -993,9 +1560,13 @@ export async function captureStructuredDocument(document: Document, options: Cap
 
     const element = current as Element;
     const tag = element.tagName.toUpperCase();
+    // aria-hidden suppresses text only: decorative layers (hero gradients, background posters,
+    // scrims) are still painted on screen and must reach the printed page as pixels.
+    const textVisible = visibleTextParent(element, view);
+    const decorationOnly = !textVisible && visibleDecorationParent(element, view);
     if (omittedNodes.has(element) || element.matches(OWN_UI) || element.closest(OWN_UI) || element.parentElement?.closest("svg,canvas") ||
       element.closest("[hidden],[inert],script,style,noscript,iframe,object,embed") ||
-      !visibleTextParent(element, view)) { current = walker.nextNode(); continue; }
+      (!textVisible && !decorationOnly)) { current = walker.nextNode(); continue; }
     const rect = element.getBoundingClientRect();
     const style = view.getComputedStyle(element);
     if (tag === "IMG") {
@@ -1018,7 +1589,32 @@ export async function captureStructuredDocument(document: Document, options: Cap
       const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none") ||
         (style.clipPath && style.clipPath !== "none") || (style.maskImage && style.maskImage !== "none"));
       if (complex) addFallback(element, "fallback", true, true);
-      else decoration(element, style, rect, view).forEach(record);
+      else {
+        const visible = elementVisibleBox(element);
+        if (visible) {
+          // Shadows extend beyond the element's own border box, so clip them to ancestor overflow
+          // and the printable canvas instead of the element's visible box.
+          const ancestorClip = visibleAncestorClipBox(document, element);
+          const shadowClip = {
+            x: Math.max(0, ancestorClip.left + view.scrollX),
+            y: Math.max(0, ancestorClip.top + view.scrollY),
+            right: Math.min(width, ancestorClip.right + view.scrollX),
+            bottom: Math.min(height, ancestorClip.bottom + view.scrollY),
+          };
+          for (const item of boxShadowRects(style, rect, Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0), view)) {
+            const clipped = clampStructuredRect(item, shadowClip);
+            if (clipped) record(clipped, element);
+          }
+          for (const item of decoration(element, style, rect, view)) {
+            const clipped = clampStructuredRect(item, visible);
+            if (clipped) record(clipped, element);
+          }
+          drawPseudoIcons(element, rect, visible);
+        }
+      }
+    }
+    if (textVisible && (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT")) {
+      addControlText(element, tag, style, rect, textVisible);
     }
     current = walker.nextNode();
   }
@@ -1064,8 +1660,43 @@ export async function captureStructuredDocument(document: Document, options: Cap
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, fallbackTasks.length) }, worker));
-  const finalElements = records.filter(item => !(item.element.type === "image" && failedRefs.has(item.element.ref)))
-    .sort((a, b) => a.order - b.order).map(item => item.element);
+  const comparePaintOrder = (a: OrderedElement, b: OrderedElement): number => {
+    const shared = Math.min(a.key.length, b.key.length);
+    for (let i = 0; i < shared; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i];
+    if (a.key.length !== b.key.length) return a.key.length - b.key.length;
+    return a.order - b.order;
+  };
+  // Keep DOM order (it matches reading order) and only hoist a record past a later-DOM
+  // record when CSS paint order says it sits above it AND the two actually overlap on screen.
+  // This repairs positioned content covered by a later white input/background (e.g. an
+  // absolutely positioned placeholder label before its <input>) without reshuffling whole
+  // positioned sections that never overlap anything.
+  const overlapFraction = (a: StructuredElement, b: StructuredElement): number => {
+    const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    if (w <= 0 || h <= 0) return 0;
+    const smaller = Math.min(a.width * a.height, b.width * b.height);
+    return smaller > 0 ? (w * h) / smaller : 0;
+  };
+  const domOrdered = records.filter(item => !(item.element.type === "image" && failedRefs.has(item.element.ref)))
+    .sort((a, b) => a.order - b.order);
+  const paintOrdered: OrderedElement[] = [];
+  for (let i = domOrdered.length - 1; i >= 0; i--) {
+    const item = domOrdered[i];
+    let insertAt = 0;
+    for (let j = paintOrdered.length - 1; j >= 0; j--) {
+      const later = paintOrdered[j];
+      if (later.element.type !== "rect" && later.element.type !== "image") continue;
+      const overlap = overlapFraction(item.element, later.element);
+      const threshold = item.element.type === "text" ? 0.15 : 0.3;
+      if (overlap < threshold) continue;
+      if (comparePaintOrder(item, later) <= 0) continue;
+      insertAt = j + 1;
+      break;
+    }
+    paintOrdered.splice(insertAt, 0, item);
+  }
+  const finalElements = paintOrdered.map(item => item.element);
   if (!finalElements.length) throw new Error("EMPTY_PAGE");
   const textLineSpans = finalElements
     .filter((element): element is StructuredText => element.type === "text")
@@ -1076,8 +1707,9 @@ export async function captureStructuredDocument(document: Document, options: Cap
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
   if (plan.truncated) warnings.push("页面过长，结构化元素已达到页数上限");
   if (plan.linesCut) warnings.push(`${plan.linesCut} 处受保护文本行或卡片区间因缺少安全分页间隙被切分`);
-  if (omittedFixedOverlays.length) warnings.push("已省略遮挡正文的悬浮固定引导条（如 App 下载悬浮按钮）");
+  if (omittedFixedOverlays.length) warnings.push("已省略遮挡正文的悬浮固定引导条或弹窗（如 App 下载悬浮按钮、Cookie 同意弹窗）");
   if (budgetStopped) warnings.push("局部图像资源达到总预算上限，已保留文本与已完成图像并跳过后续局部降级图");
+  if (pseudoIconFailures) warnings.push(`${pseudoIconFailures} 个图标字体伪元素无法栅格化，已跳过`);
   for (const warning of fallbackWarnings) warnings.push(warning);
   const laidOut = layoutStructuredElements(finalElements, plan.slices, width);
   const collectedLinks = collectStructuredLinks(document, view, width, height, { ...options, omitElements: omittedNodes });
