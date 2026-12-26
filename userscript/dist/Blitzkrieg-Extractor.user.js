@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.3.14
+// @version      0.3.15
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -4559,7 +4559,7 @@ ${JSON.stringify(items)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.3.14";
+  var SCRIPT_VERSION = "0.3.15";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
   var STYLE_ID = "pdf-blitzkrieg-style";
   var IMAGE_CONCURRENCY = 4;

@@ -1,7 +1,7 @@
 {
   "name": "blitzkrieg-extractor",
   "private": true,
-  "version": "0.3.14",
+  "version": "0.3.15",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
