@@ -1,0 +1,119 @@
+name: Cleanup and align v0.3.14 repo
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cleanup-v0314.yml'
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Apply v0.3.14 alignment patches
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          # 1) Fix two stale v0.3.5 assertions in the historical userscript test suite
+          p = Path('userscript/test/regressions.test.mjs')
+          s = p.read_text(encoding='utf-8')
+          old_tail = '''  const tail = planStructuredSlices(306, 300, [], 10, []);
+  assert.ok(tail.slices.every(s => s.height <= 300));
+  assert.deepEqual(tail.slices.map(s => s.height), [300, 6]);'''
+          new_tail = '''  const absorbedTail = planStructuredSlices(306, 300, [], 10, []);
+          assert.equal(absorbedTail.slices.length, 1, "tail within 8% overflow is absorbed into one slice");
+          assert.equal(absorbedTail.slices[0].height, 306);
+          const tail = planStructuredSlices(400, 300, [], 10, []);
+          assert.ok(tail.slices.every(s => s.height <= 300));
+          assert.deepEqual(tail.slices.map(s => s.height), [300, 100]);'''
+          assert old_tail in s, 'tail assertion block not found'
+          s = s.replace(old_tail, new_tail)
+          old_ver = 'assert.equal(pkg.version, "0.3.5");'
+          assert old_ver in s, 'version assertion not found'
+          s = s.replace(old_ver, 'assert.equal(pkg.version, "0.3.14");')
+          p.write_text(s, encoding='utf-8')
+
+          # 2) Remove v0.3.5 test bundles accidentally left in dist
+          stale_dist = ['bridge.cjs', 'extractor.cjs', 'print-options.cjs', 'readiness.cjs',
+                        'structured-browser.js', 'structured.cjs', 'visual-browser.js', 'visual.cjs']
+          for name in stale_dist:
+              Path('userscript/dist', name).unlink(missing_ok=True)
+
+          # 3) Version banner on historical docs / verifier / benchmark README
+          banner = ('> **版本说明（v0.3.14，2026-12-26）**：当前版本为 App `0.3.14`（versionCode 23）与油猴脚本 `0.3.14`。'
+                    '本文档正文主体写于 v0.3.5，作为架构与流程基线保留；v0.3.6–v0.3.14 的增量与修复清单以根目录 `README.md` 的'
+                    '「v0.3.14 范围与当前改进」为准。文中如出现 `0.3.5` 版本号、旧哈希、旧版 verifier release profile 或旧签名证书 '
+                    '`e1758d37…`，均属 v0.3.5 历史记录，不适用于当前版本（当前 debug 证书 `f4454d9c…92ba`）。\n\n')
+          for f in ['docs/发布检查.md', 'docs/契约与桥接口.md', 'docs/支持矩阵与LNA.md', 'docs/ADR-001-测试基建.md',
+                    'verifier/README.md', 'benchmark/README.md']:
+              p = Path(f)
+              if p.exists() and not p.read_text(encoding='utf-8').startswith('> **版本说明（v0.3.14'):
+                  p.write_text(banner + p.read_text(encoding='utf-8'), encoding='utf-8')
+
+          # 4) Add v0.3.14 release profile (facts recorded in this round's reports)
+          profile = {
+              'release': 'v0.3.14', 'appVersion': '0.3.14', 'versionCode': 23,
+              'packageName': 'dev.pdfblitzkrieg', 'minSdk': '26', 'targetSdk': '35',
+              'deviceInstrumentationRequired': False,
+              'script': {'version': '0.3.14', 'sha256': '2faa3aecd49a3107750f54fbebe2466456f43dba38a6030dc3986af3301f0a66', 'bytes': 232346,
+                         'gitBlob': 'f31e17feb1bba72070707d33ac9bc8f6808759d8'},
+              'apk': {'sha256': '0cbd89179d687ad4a5afc07a14e44c0326ba4cc3a5ae8269f6ad2cf37da0ab4b', 'bytes': 22583725,
+                      'certSha256': 'f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba',
+                      'packageName': 'dev.pdfblitzkrieg', 'versionCode': '23', 'appVersion': '0.3.14', 'minSdk': '26', 'targetSdk': '35'},
+              'font': {'sha256': 'c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93', 'bytes': 13253900},
+              'scriptTestsInRepo': {'tests': 156, 'pass': 154, 'failBeforeAlignment': 2, 'note': 'two stale v0.3.5 assertions updated for v0.3.14 behavior'},
+              'deviceVerification': 'NOT_RUN (no Android device/emulator in build environment)',
+              'performanceBenchmark': 'NOT_RUN (no Android Edge baseline in build environment)',
+              'historicalBaseline': 'verifier/runs and verifier/releases/v0.3.4.json, v0.3.5.json remain as v0.3.5-era records'
+          }
+          Path('verifier/releases/v0.3.14.json').write_text(json.dumps(profile, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+          # 5) README consistency edits
+          p = Path('README.md')
+          s = p.read_text(encoding='utf-8')
+          s = s.replace('用户脚本 `npm test` **26/26 通过**（含新增 `v0314-pseudo-icons.test.mjs`）；',
+                        '用户脚本 `npm test` **26/26 通过**（含新增 `v0314-pseudo-icons.test.mjs`），仓库全量用户脚本回归（含 v0.3.5 历史用例）已修正两处过时断言（尾页 8% 吸收与版本号 0.3.14）；')
+          old_honest = '未运行历史 v0.3.5 的 `verifier/` 统一验收流程（其 `verifier/releases/`、`docs/` 仍为 v0.3.5 历史基线，未随本版更新）；'
+          new_honest = '也未在 Android 设备上运行 v0.3.5 遗留的 `verifier/` 统一验收流程；`docs/` 与 `verifier/README.md`、`benchmark/README.md` 已加 v0.3.14 版本说明，`verifier/releases/v0.3.14.json` 记录本版产物与哈希，历史 `verifier/runs/` 保留为 v0.3.5 基线；'
+          assert old_honest in s
+          s = s.replace(old_honest, new_honest)
+          old_sync = '仓库中 v0.3.5 遗留的 `docs/`、`verifier/`、`benchmark/` 脚本与旧测试文件原样保留未删未改；APK 二进制与 OTF 字体按 `.gitignore` 不入库。'
+          new_sync = '仓库中 v0.3.5 遗留的 `docs/`、`verifier/README.md`、`benchmark/README.md` 已附 v0.3.14 版本说明，新增 `verifier/releases/v0.3.14.json`，`userscript/dist` 中旧的 v0.3.5 测试 bundle 已删除，历史回归用例中两处过时断言已按 v0.3.14 行为修正；历史 `verifier/runs/` 保留。APK 二进制与 OTF 字体按 `.gitignore` 不入库。'
+          assert old_sync in s
+          s = s.replace(old_sync, new_sync)
+          s = s.replace('（以上文档为 v0.3.5 基线，尚未同步 v0.3.6–v0.3.14 增量）。',
+                        '（正文主体写于 v0.3.5，页首均已附 v0.3.14 版本说明；增量以本 README 为准）。')
+          p.write_text(s, encoding='utf-8')
+
+          # 6) Remove temporary diagnostics and one-shot workflows
+          for f in ['repo-manifest.txt', 'test-report.txt', 'npm-ci-tail.txt', 'diag-summary.txt',
+                    '.github/workflows/diag-v0314.yml', '.github/workflows/diag-summary.yml',
+                    '.github/workflows/cleanup-v0314.yml']:
+              Path(f).unlink(missing_ok=True)
+          PY
+
+      - name: Run full userscript test suite and summarize
+        run: |
+          set +e
+          cd userscript
+          npm ci --no-audit --no-fund > /tmp/npm-ci.log 2>&1
+          npm test > /tmp/test.log 2>&1
+          code=$?
+          cd ..
+          { grep -nE '^not ok|^# (tests|pass|fail|skipped)|^EXIT' /tmp/test.log | head -40; echo "EXIT=$code"; } > cleanup-test-summary.txt
+
+      - name: Commit aligned v0.3.14 repository state
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: align docs, verifier profile, tests and userscript dist with v0.3.14"
+          git push
