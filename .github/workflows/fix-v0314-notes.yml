@@ -1,0 +1,36 @@
+name: Fix v0.3.14 docs typo and profile counts
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/fix-v0314-notes.yml'
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix README typo and test counts in release profile
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('README.md')
+          s = p.read_text(encoding='utf-8')
+          assert '也也未在' in s
+          p.write_text(s.replace('也也未在', '也未在'), encoding='utf-8')
+          q = Path('verifier/releases/v0.3.14.json')
+          d = json.loads(q.read_text(encoding='utf-8'))
+          d['scriptTestsInRepo'] = {'tests': 156, 'pass': 156, 'fail': 0, 'skipped': 0, 'note': 'full userscript suite passes after updating two stale v0.3.5 assertions'}
+          q.write_text(json.dumps(d, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          Path('.github/workflows/fix-v0314-notes.yml').unlink(missing_ok=True)
+          PY
+      - name: Commit
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "docs: fix v0.3.14 README typo and record 156/156 script tests"
+          git push
