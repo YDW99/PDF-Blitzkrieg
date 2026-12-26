@@ -1,0 +1,1611 @@
+
+> blitzkrieg-extractor@0.3.14 test
+> node scripts/build-test.mjs && node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: fetch fallback discovers the bridge without any GM API
+ok 1 - fetch fallback discovers the bridge without any GM API
+  ---
+  duration_ms: 26.706868
+  ...
+# Subtest: fallback storage is memory-only rather than page localStorage
+ok 2 - fallback storage is memory-only rather than page localStorage
+  ---
+  duration_ms: 0.225065
+  ...
+# Subtest: legacy GM lexical binding works without a globalThis property
+ok 3 - legacy GM lexical binding works without a globalThis property
+  ---
+  duration_ms: 15.739719
+  ...
+# Subtest: fetch fallback returns binary image bodies and response headers
+ok 4 - fetch fallback returns binary image bodies and response headers
+  ---
+  duration_ms: 1.88203
+  ...
+# Subtest: legacy GM API accepts a healthy cached port
+ok 5 - legacy GM API accepts a healthy cached port
+  ---
+  duration_ms: 2.885874
+  ...
+# Subtest: a legacy v1-only App is not mistaken for the structured bridge
+ok 6 - a legacy v1-only App is not mistaken for the structured bridge
+  ---
+  duration_ms: 1.05516
+  ...
+# Subtest: modern GM API probes all candidates together and persists the lowest healthy port
+ok 7 - modern GM API probes all candidates together and persists the lowest healthy port
+  ---
+  duration_ms: 3.234343
+  ...
+# Subtest: all unavailable ports return null after exactly eleven probes
+ok 8 - all unavailable ports return null after exactly eleven probes
+  ---
+  duration_ms: 1.058475
+  ...
+# Subtest: a request host that ignores timeout is aborted by the local watchdog
+ok 9 - a request host that ignores timeout is aborted by the local watchdog
+  ---
+  duration_ms: 20.611238
+  ...
+# Subtest: JSON POST requests explicitly declare UTF-8 charset
+ok 10 - JSON POST requests explicitly declare UTF-8 charset
+  ---
+  duration_ms: 4.951367
+  ...
+# Subtest: fixture 1: article, heading and bold run
+ok 11 - fixture 1: article, heading and bold run
+  ---
+  duration_ms: 130.590761
+  ...
+# Subtest: fixture 2: nested main content excludes script and navigation
+ok 12 - fixture 2: nested main content excludes script and navigation
+  ---
+  duration_ms: 35.872346
+  ...
+# Subtest: fixture 3: rectangular table with header
+ok 13 - fixture 3: rectangular table with header
+  ---
+  duration_ms: 37.101475
+  ...
+# Subtest: fixture 4: image becomes pending resource reference
+ok 14 - fixture 4: image becomes pending resource reference
+  ---
+  duration_ms: 24.828523
+  ...
+# Subtest: fixture 5: density fallback and valid output
+ok 15 - fixture 5: density fallback and valid output
+  ---
+  duration_ms: 15.846088
+  ...
+# Subtest: a successfully decoded currentSrc wins over a stale lazy URL
+ok 16 - a successfully decoded currentSrc wins over a stale lazy URL
+  ---
+  duration_ms: 9.914462
+  ...
+# Subtest: a data-URL placeholder does not hide a real lazy cover
+ok 17 - a data-URL placeholder does not hide a real lazy cover
+  ---
+  duration_ms: 5.837917
+  ...
+# Subtest: image resources retry one transient failure and return binary data
+ok 18 - image resources retry one transient failure and return binary data
+  ---
+  duration_ms: 252.574586
+  ...
+# Subtest: permanent client errors and unsupported contract formats are not retried
+ok 19 - permanent client errors and unsupported contract formats are not retried
+  ---
+  duration_ms: 0.77292
+  ...
+# Subtest: AVIF is available only to the browser visual pipeline and remains size-limited
+ok 20 - AVIF is available only to the browser visual pipeline and remains size-limited
+  ---
+  duration_ms: 0.60504
+  ...
+# Subtest: default A4 portrait content ratio is exactly 746/499
+ok 21 - default A4 portrait content ratio is exactly 746/499
+  ---
+  duration_ms: 1.422617
+  ...
+# Subtest: A4 portrait geometry with default margins
+ok 22 - A4 portrait geometry with default margins
+  ---
+  duration_ms: 0.234759
+  ...
+# Subtest: Letter landscape geometry
+ok 23 - Letter landscape geometry
+  ---
+  duration_ms: 0.184314
+  ...
+# Subtest: zero margins yield larger content area
+ok 24 - zero margins yield larger content area
+  ---
+  duration_ms: 0.184294
+  ...
+# Subtest: custom margins are preserved and validated
+ok 25 - custom margins are preserved and validated
+  ---
+  duration_ms: 0.278014
+  ...
+# Subtest: margin bottom less than 28 still uses 28 for contentBottom
+ok 26 - margin bottom less than 28 still uses 28 for contentBottom
+  ---
+  duration_ms: 0.158736
+  ...
+# Subtest: extreme but valid margins still produce adequate content area
+ok 27 - extreme but valid margins still produce adequate content area
+  ---
+  duration_ms: 0.216532
+  ...
+# Subtest: invalid paper throws
+ok 28 - invalid paper throws
+  ---
+  duration_ms: 1.502486
+  ...
+# Subtest: invalid orientation throws
+ok 29 - invalid orientation throws
+  ---
+  duration_ms: 0.288309
+  ...
+# Subtest: invalid margins throw
+ok 30 - invalid margins throw
+  ---
+  duration_ms: 0.319896
+  ...
+# Subtest: missing fields use defaults
+ok 31 - missing fields use defaults
+  ---
+  duration_ms: 0.731829
+  ...
+# Subtest: page range normalizes all and empty to all
+ok 32 - page range normalizes all and empty to all
+  ---
+  duration_ms: 0.347537
+  ...
+# Subtest: page range parses single pages
+ok 33 - page range parses single pages
+  ---
+  duration_ms: 0.366014
+  ...
+# Subtest: page range parses and normalizes ranges
+ok 34 - page range parses and normalizes ranges
+  ---
+  duration_ms: 0.272626
+  ...
+# Subtest: page range merges overlapping intervals
+ok 35 - page range merges overlapping intervals
+  ---
+  duration_ms: 0.187469
+  ...
+# Subtest: page range rejects invalid input
+ok 36 - page range rejects invalid input
+  ---
+  duration_ms: 0.399795
+  ...
+# Subtest: page range rejects empty segments
+ok 37 - page range rejects empty segments
+  ---
+  duration_ms: 0.234098
+  ...
+# Subtest: page range rejects excessive parts
+ok 38 - page range rejects excessive parts
+  ---
+  duration_ms: 0.364933
+  ...
+# Subtest: page range rejects huge page numbers
+ok 39 - page range rejects huge page numbers
+  ---
+  duration_ms: 0.219647
+  ...
+# Subtest: validatePageRange (formal public entry) returns canonical intervals
+ok 40 - validatePageRange (formal public entry) returns canonical intervals
+  ---
+  duration_ms: 0.230763
+  ...
+# Subtest: validatePageRange rejects invalid and empty segments instead of returning all pages
+ok 41 - validatePageRange rejects invalid and empty segments instead of returning all pages
+  ---
+  duration_ms: 0.230783
+  ...
+# Subtest: printOptionsFromStorage reads saved values exactly
+ok 42 - printOptionsFromStorage reads saved values exactly
+  ---
+  duration_ms: 0.318794
+  ...
+# Subtest: printOptionsFromStorage parses comma margins
+ok 43 - printOptionsFromStorage parses comma margins
+  ---
+  duration_ms: 0.186347
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted paper
+ok 44 - printOptionsFromStorage falls back to defaults on corrupted paper
+  ---
+  duration_ms: 0.137144
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted orientation
+ok 45 - printOptionsFromStorage falls back to defaults on corrupted orientation
+  ---
+  duration_ms: 0.131987
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted margins
+ok 46 - printOptionsFromStorage falls back to defaults on corrupted margins
+  ---
+  duration_ms: 0.145476
+  ...
+# Subtest: printOptionsFromStorage falls back to defaults on corrupted page range
+ok 47 - printOptionsFromStorage falls back to defaults on corrupted page range
+  ---
+  duration_ms: 0.169141
+  ...
+# Subtest: printOptionsFromStorage falls back when margin string has empty segment
+ok 48 - printOptionsFromStorage falls back when margin string has empty segment
+  ---
+  duration_ms: 0.150474
+  ...
+# Subtest: confirmPrintOptions produces concise summary
+ok 49 - confirmPrintOptions produces concise summary
+  ---
+  duration_ms: 0.167419
+  ...
+# Subtest: planVisualSlices uses custom ratio when provided
+ok 50 - planVisualSlices uses custom ratio when provided
+  ---
+  duration_ms: 0.30892
+  ...
+# Subtest: planVisualSlices ratio defaults preserve old behavior
+ok 51 - planVisualSlices ratio defaults preserve old behavior
+  ---
+  duration_ms: 0.137044
+  ...
+# Subtest: Letter landscape ratio changes slice heights
+ok 52 - Letter landscape ratio changes slice heights
+  ---
+  duration_ms: 0.263391
+  ...
+# PDF Blitzkrieg non-object JSON response ignored 4
+# Subtest: BUG-11: timeout settles as TIMEOUT even when abort() fires onabort synchronously
+ok 53 - BUG-11: timeout settles as TIMEOUT even when abort() fires onabort synchronously
+  ---
+  duration_ms: 18.068248
+  ...
+# Subtest: ROB-01 / ROB-39: Promise-only modern GM.xmlHttpRequest and non-object JSON bodies are handled
+ok 54 - ROB-01 / ROB-39: Promise-only modern GM.xmlHttpRequest and non-object JSON bodies are handled
+  ---
+  duration_ms: 11.238228
+  ...
+# Subtest: ROB-38 / BUG-16: image requests omit cookies and reject HTML bodies with image/png header
+ok 55 - ROB-38 / BUG-16: image requests omit cookies and reject HTML bodies with image/png header
+  ---
+  duration_ms: 1.023723
+  ...
+# Subtest: BUG-59: srcset parser preserves commas in URLs and never mixes w/x descriptor units
+ok 56 - BUG-59: srcset parser preserves commas in URLs and never mixes w/x descriptor units
+  ---
+  duration_ms: 50.033251
+  ...
+# Subtest: ROB-43: readiness promotes images whose src is a 1x1 PNG placeholder
+ok 57 - ROB-43: readiness promotes images whose src is a 1x1 PNG placeholder
+  ---
+  duration_ms: 6.014588
+  ...
+# Subtest: ROB-41: waitForImages cleans up listeners and timer when budget expires
+ok 58 - ROB-41: waitForImages cleans up listeners and timer when budget expires
+  ---
+  duration_ms: 34.386295
+  ...
+# Subtest: ROB-42: scrolling uses temporary scroll-behavior:auto and restores inline style
+ok 59 - ROB-42: scrolling uses temporary scroll-behavior:auto and restores inline style
+  ---
+  duration_ms: 9.81457
+  ...
+# Subtest: BUG-15 / BUG-58: article preserves bare text + heading order and collapses non-PRE whitespace
+ok 60 - BUG-15 / BUG-58: article preserves bare text + heading order and collapses non-PRE whitespace
+  ---
+  duration_ms: 40.743411
+  ...
+# Subtest: BUG-14: article chunks oversized tables, paragraphs and total blocks within native Limits
+ok 61 - BUG-14: article chunks oversized tables, paragraphs and total blocks within native Limits
+  ---
+  duration_ms: 2915.92739
+  ...
+# Subtest: PERF-09: selectArticle completes quickly on deep nested divs
+ok 62 - PERF-09: selectArticle completes quickly on deep nested divs
+  ---
+  duration_ms: 112.574699
+  ...
+# Subtest: BUG-03 / PERF-05: layoutStructuredElements clips horizontal geometry, skips offscreen without quota and continues across pages
+ok 63 - BUG-03 / PERF-05: layoutStructuredElements clips horizontal geometry, skips offscreen without quota and continues across pages
+  ---
+  duration_ms: 30.739962
+  ...
+# Subtest: BUG-20: structured text lines are capped at 2000 UTF-16 units without orphan surrogates
+ok 64 - BUG-20: structured text lines are capped at 2000 UTF-16 units without orphan surrogates
+  ---
+  duration_ms: 0.520033
+  ...
+# Subtest: BUG-04: URI actions percent-encode bare %, pipe and braces and reject userinfo
+ok 65 - BUG-04: URI actions percent-encode bare %, pipe and braces and reject userinfo
+  ---
+  duration_ms: 17.046761
+  ...
+# Subtest: BUG-21: link descriptions strip NUL/C0 controls and respect UTF-16 <=500 without orphan surrogates
+ok 66 - BUG-21: link descriptions strip NUL/C0 controls and respect UTF-16 <=500 without orphan surrogates
+  ---
+  duration_ms: 10.29096
+  ...
+# Subtest: BUG-19: link layout enforces per-page 1000 links / 500 destinations and keeps goto closure with O(K) dedup
+ok 67 - BUG-19: link layout enforces per-page 1000 links / 500 destinations and keeps goto closure with O(K) dedup
+  ---
+  duration_ms: 42.393419
+  ...
+# Subtest: BUG-49: tight-line link fragments do not chain-merge into a giant hotspot
+ok 68 - BUG-49: tight-line link fragments do not chain-merge into a giant hotspot
+  ---
+  duration_ms: 2.417947
+  ...
+# Subtest: BUG-50 / PERF-04: planStructuredSlices merges overlapping spans, caps slice heights, normalizes maxPages and cancels
+not ok 69 - BUG-50 / PERF-04: planStructuredSlices merges overlapping spans, caps slice heights, normalizes maxPages and cancels
+  ---
+  duration_ms: 8.704089
+  location: '/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/regressions.test.mjs:304:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+    
+      assert.ok(tail.slices.every(s => s.height <= 300))
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/regressions.test.mjs:306:10)
+    Test.runInAsyncScope (node:async_hooks:206:9)
+    Test.run (node:internal/test_runner/test:796:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:526:18)
+    Test.postRun (node:internal/test_runner/test:889:19)
+    Test.run (node:internal/test_runner/test:835:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: FEA-01: androidColor handles percentage precision and canvas fallback for modern CSS colors
+ok 70 - FEA-01: androidColor handles percentage precision and canvas fallback for modern CSS colors
+  ---
+  duration_ms: 0.778448
+  ...
+# Subtest: BUG-02: textNodeLines splits overlapping em-box lines by character center Y with char rect caching
+ok 71 - BUG-02: textNodeLines splits overlapping em-box lines by character center Y with char rect caching
+  ---
+  duration_ms: 11.600297
+  ...
+# Subtest: FEA-04 / FEA-05: visibleTextParent clip-path boundaries and padding-box vertical clipping
+ok 72 - FEA-04 / FEA-05: visibleTextParent clip-path boundaries and padding-box vertical clipping
+  ---
+  duration_ms: 10.340143
+  ...
+# Subtest: ROB-40: non-string printMargins GM storage falls back to defaults
+ok 73 - ROB-40: non-string printMargins GM storage falls back to defaults
+  ---
+  duration_ms: 0.485913
+  ...
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/regressions.test.mjs:459:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/regressions.test.mjs:459:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/regressions.test.mjs:459:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Subtest: RED-08 / ROB-57: metadata and globals drop notification grant, redundant connect and keep required grants
+not ok 74 - RED-08 / ROB-57: metadata and globals drop notification grant, redundant connect and keep required grants
+  ---
+  duration_ms: 13.097615
+  location: '/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/regressions.test.mjs:432:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + '0.3.14'
+    - '0.3.5'
+           ^
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '0.3.5'
+  actual: '0.3.14'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/regressions.test.mjs:436:10)
+    async Test.run (node:internal/test_runner/test:797:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+  ...
+# Subtest: BUG-14 / BUG-20 capture regression: long single-line text warns and truncates safely
+ok 75 - BUG-14 / BUG-20 capture regression: long single-line text warns and truncates safely
+  ---
+  duration_ms: 22.00671
+  ...
+# Subtest: bounded page preparation activates lazy content and restores scroll
+ok 76 - bounded page preparation activates lazy content and restores scroll
+  ---
+  duration_ms: 62.381195
+  ...
+# Subtest: extractor reads common lazy URLs and excludes hidden placeholders
+ok 77 - extractor reads common lazy URLs and excludes hidden placeholders
+  ---
+  duration_ms: 38.995013
+  ...
+# Subtest: preparation remains bounded when a page grows forever
+ok 78 - preparation remains bounded when a page grows forever
+  ---
+  duration_ms: 13.041503
+  ...
+# Subtest: page preparation honors cancellation and still restores scroll
+ok 79 - page preparation honors cancellation and still restores scroll
+  ---
+  duration_ms: 11.612696
+  ...
+# Subtest: a completed broken image can still be promoted from data-src
+ok 80 - a completed broken image can still be promoted from data-src
+  ---
+  duration_ms: 4.645561
+  ...
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:60:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:60:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:60:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:297:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:297:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:297:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:297:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:297:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:326:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:326:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/structured.test.mjs:326:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Subtest: CSS colors retain alpha in Android color order
+ok 81 - CSS colors retain alpha in Android color order
+  ---
+  duration_ms: 1.144863
+  ...
+# Subtest: structured pagination keeps DOM order and assigns each text line once
+ok 82 - structured pagination keeps DOM order and assigns each text line once
+  ---
+  duration_ms: 0.673351
+  ...
+# Subtest: structured capture emits independent text, image and decoration rather than a page image
+ok 83 - structured capture emits independent text, image and decoration rather than a page image
+  ---
+  duration_ms: 92.698458
+  ...
+# Subtest: structured capture propagates cancellation before DOM traversal
+ok 84 - structured capture propagates cancellation before DOM traversal
+  ---
+  duration_ms: 14.999255
+  ...
+# Subtest: collectStructuredLinks resolves relative URLs via document.baseURI
+ok 85 - collectStructuredLinks resolves relative URLs via document.baseURI
+  ---
+  duration_ms: 8.813492
+  ...
+# Subtest: collectStructuredLinks converts same-document \#fragment to goto destination
+ok 86 - collectStructuredLinks converts same-document \#fragment to goto destination
+  ---
+  duration_ms: 10.060587
+  ...
+# Subtest: collectStructuredLinks uses per-line client rects for multi-line anchors
+ok 87 - collectStructuredLinks uses per-line client rects for multi-line anchors
+  ---
+  duration_ms: 10.065594
+  ...
+# Subtest: collectStructuredLinks rejects dangerous URL schemes
+ok 88 - collectStructuredLinks rejects dangerous URL schemes
+  ---
+  duration_ms: 17.556639
+  ...
+# Subtest: collectStructuredLinks rejects control characters in href
+ok 89 - collectStructuredLinks rejects control characters in href
+  ---
+  duration_ms: 9.461075
+  ...
+# Subtest: collectStructuredLinks rejects hidden and zero-area anchors
+ok 90 - collectStructuredLinks rejects hidden and zero-area anchors
+  ---
+  duration_ms: 9.345233
+  ...
+# Subtest: layoutStructuredLinks clips cross-page fragments per slice without giant bounding boxes
+ok 91 - layoutStructuredLinks clips cross-page fragments per slice without giant bounding boxes
+  ---
+  duration_ms: 0.560514
+  ...
+# Subtest: layoutStructuredLinks maps destinations to correct slices
+ok 92 - layoutStructuredLinks maps destinations to correct slices
+  ---
+  duration_ms: 0.223021
+  ...
+# Subtest: collectStructuredLinks deduplicates destinations for duplicate targets
+ok 93 - collectStructuredLinks deduplicates destinations for duplicate targets
+  ---
+  duration_ms: 14.379172
+  ...
+# Subtest: collectStructuredLinks skips missing internal targets
+ok 94 - collectStructuredLinks skips missing internal targets
+  ---
+  duration_ms: 11.42697
+  ...
+# Subtest: collectStructuredLinks reports truncated when link budget exceeded
+ok 95 - collectStructuredLinks reports truncated when link budget exceeded
+  ---
+  duration_ms: 3601.214429
+  ...
+# Subtest: collectStructuredLinks reports truncated when fragment budget exceeded
+ok 96 - collectStructuredLinks reports truncated when fragment budget exceeded
+  ---
+  duration_ms: 1207.905854
+  ...
+# Subtest: collectStructuredLinks reports truncated when destination budget exceeded
+ok 97 - collectStructuredLinks reports truncated when destination budget exceeded
+  ---
+  duration_ms: 2569.519669
+  ...
+# Subtest: structured capture preserves links as block metadata, not draw operations
+ok 98 - structured capture preserves links as block metadata, not draw operations
+  ---
+  duration_ms: 14.456016
+  ...
+# Subtest: visually clipped sr-only headings are excluded even when Range returns full text width
+ok 99 - visually clipped sr-only headings are excluded even when Range returns full text width
+  ---
+  duration_ms: 14.323179
+  ...
+# Subtest: decorative aria-hidden SVG icons are visually rendered and local roots reset offsets
+ok 100 - decorative aria-hidden SVG icons are visually rendered and local roots reset offsets
+  ---
+  duration_ms: 10.945473
+  ...
+# Subtest: collectStructuredLinks drops contained duplicate line fragments for one anchor
+ok 101 - collectStructuredLinks drops contained duplicate line fragments for one anchor
+  ---
+  duration_ms: 5.915461
+  ...
+# Subtest: planStructuredSlices never cuts through protected text lines even when card boundaries do
+ok 102 - planStructuredSlices never cuts through protected text lines even when card boundaries do
+  ---
+  duration_ms: 0.479974
+  ...
+# Subtest: font-size:0 on icon links or UL containers never hides visible links or children
+ok 103 - font-size:0 on icon links or UL containers never hides visible links or children
+  ---
+  duration_ms: 6.670924
+  ...
+# Subtest: collectStructuredLinks clips hotspots to overflow ancestors and drops off-container links
+ok 104 - collectStructuredLinks clips hotspots to overflow ancestors and drops off-container links
+  ---
+  duration_ms: 11.034686
+  ...
+# Subtest: layoutStructuredLinks merges overlapping fragments and drops tiny cross-page slivers
+ok 105 - layoutStructuredLinks merges overlapping fragments and drops tiny cross-page slivers
+  ---
+  duration_ms: 0.318554
+  ...
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at addControlText (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3089:19)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3276:7)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at addControlText (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3089:19)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3276:7)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0312-controls.test.mjs:42:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Subtest: v0.3.12: input values, placeholders, textarea lines and select option are captured as text
+ok 106 - v0.3.12: input values, placeholders, textarea lines and select option are captured as text
+  ---
+  duration_ms: 136.151524
+  ...
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0313-decoration.test.mjs:49:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at view.getComputedStyle (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0313-decoration.test.mjs:35:18)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0313-decoration.test.mjs:49:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at view.getComputedStyle (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0313-decoration.test.mjs:35:18)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0313-decoration.test.mjs:49:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9) undefined
+# Subtest: v0.3.13: CSS box-shadow is approximated by translucent stroked rings behind the card
+ok 107 - v0.3.13: CSS box-shadow is approximated by translucent stroked rings behind the card
+  ---
+  duration_ms: 91.30119
+  ...
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at view.getComputedStyle (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0314-pseudo-icons.test.mjs:34:18)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0314-pseudo-icons.test.mjs:54:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at view.getComputedStyle (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0314-pseudo-icons.test.mjs:34:18)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v0314-pseudo-icons.test.mjs:54:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9) undefined
+# Subtest: v0.3.14: icon-font pseudo elements are rasterized with the page's own font
+ok 108 - v0.3.14: icon-font pseudo elements are rasterized with the page's own font
+  ---
+  duration_ms: 81.525857
+  ...
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v035-layout.test.mjs:245:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Subtest: v0.3.5 F1: card keep-together spans prevent cuts between cover bottom and title, ignoring overlay line bottoms
+ok 109 - v0.3.5 F1: card keep-together spans prevent cuts between cover bottom and title, ignoring overlay line bottoms
+  ---
+  duration_ms: 75.808845
+  ...
+# Subtest: v0.3.5 F1b: realistic multi-row card grid never splits a card row across page slices
+ok 110 - v0.3.5 F1b: realistic multi-row card grid never splits a card row across page slices
+  ---
+  duration_ms: 0.341815
+  ...
+# Subtest: v0.3.5 F1c: layoutStructuredElements drops hair-thin image slivers but keeps genuine cross-page portions
+ok 111 - v0.3.5 F1c: layoutStructuredElements drops hair-thin image slivers but keeps genuine cross-page portions
+  ---
+  duration_ms: 0.488854
+  ...
+# Subtest: v0.3.5 F2: horizontally overflow-clipped text never emits a half-cut trailing glyph
+ok 112 - v0.3.5 F2: horizontally overflow-clipped text never emits a half-cut trailing glyph
+  ---
+  duration_ms: 17.79754
+  ...
+# Subtest: v0.3.5 F2b: left-clipped leading partial character dropped and text starts at true kept position
+ok 113 - v0.3.5 F2b: left-clipped leading partial character dropped and text starts at true kept position
+  ---
+  duration_ms: 8.329282
+  ...
+# Subtest: v0.3.5 F3: CSS line-clamp hidden third row omitted and visible second row ends with ellipsis
+ok 114 - v0.3.5 F3: CSS line-clamp hidden third row omitted and visible second row ends with ellipsis
+  ---
+  duration_ms: 9.813829
+  ...
+# Subtest: v0.3.5 F3b: single-line CSS text-overflow ellipsis label emits visible prefix plus real ellipsis
+ok 115 - v0.3.5 F3b: single-line CSS text-overflow ellipsis label emits visible prefix plus real ellipsis
+  ---
+  duration_ms: 9.449152
+  ...
+# Subtest: v0.3.5 F4: bottom floating fixed promo pill omitted with its links while top fixed header and bottom nav survive
+ok 116 - v0.3.5 F4: bottom floating fixed promo pill omitted with its links while top fixed header and bottom nav survive
+  ---
+  duration_ms: 73.883272
+  ...
+# Subtest: v0.3.5 F4b: collectStructuredLinks honors omitElements WeakSet directly
+ok 117 - v0.3.5 F4b: collectStructuredLinks honors omitElements WeakSet directly
+  ---
+  duration_ms: 10.872711
+  ...
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:135:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:135:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:135:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:135:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:135:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:135:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:135:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:180:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:180:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:180:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:180:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:180:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:180:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:180:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:180:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v036-fixes.test.mjs:180:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Subtest: v0.3.6 D3: unclipped lines carry no hard clipX flag; CSS-clipped lines keep clipX
+ok 118 - v0.3.6 D3: unclipped lines carry no hard clipX flag; CSS-clipped lines keep clipX
+  ---
+  duration_ms: 94.584813
+  ...
+# Subtest: v0.3.6 D1: aria-hidden decorative layer contributes its poster image but never its text
+ok 119 - v0.3.6 D1: aria-hidden decorative layer contributes its poster image but never its text
+  ---
+  duration_ms: 38.750028
+  ...
+# Subtest: v0.3.6 D2: 145px bottom consent panel with buttons is omitted like an overlapping fixed overlay
+ok 120 - v0.3.6 D2: 145px bottom consent panel with buttons is omitted like an overlapping fixed overlay
+  ---
+  duration_ms: 57.832822
+  ...
+# Subtest: v0.3.6 D2b: 976px-wide desktop consent banner is also omitted; a button-less fixed panel is kept
+ok 121 - v0.3.6 D2b: 976px-wide desktop consent banner is also omitted; a button-less fixed panel is kept
+  ---
+  duration_ms: 15.598428
+  ...
+# Subtest: v0.3.6 D4: SVG image resources fail fast (no hang) outside a raster-capable browser
+ok 122 - v0.3.6 D4: SVG image resources fail fast (no hang) outside a raster-capable browser
+  ---
+  duration_ms: 1.356905
+  ...
+# Subtest: v0.3.8: verticalFadeMask parses calc() stop from real site markup
+ok 123 - v0.3.8: verticalFadeMask parses calc() stop from real site markup
+  ---
+  duration_ms: 34.681293
+  ...
+# Subtest: v0.3.8: verticalFadeMask bails out on stacked mask layers
+ok 124 - v0.3.8: verticalFadeMask bails out on stacked mask layers
+  ---
+  duration_ms: 4.242161
+  ...
+# Subtest: v0.3.8: final slice absorbs a footer within 8% overflow instead of spawning a phantom page
+ok 125 - v0.3.8: final slice absorbs a footer within 8% overflow instead of spawning a phantom page
+  ---
+  duration_ms: 0.437471
+  ...
+# Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at HTMLCanvasElementImpl.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+#     at HTMLCanvasElement.getContext (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2939:89)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v039-fixes.test.mjs:152:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v039-fixes.test.mjs:152:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v039-fixes.test.mjs:152:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v039-fixes.test.mjs:152:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v039-fixes.test.mjs:152:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v039-fixes.test.mjs:152:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+#     at module.exports (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+#     at window.getComputedStyle (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+#     at drawPseudoIcons (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2970:23)
+#     at captureStructuredDocumentExpanded (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:3271:11)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:51
+#     at withExpandedPage (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:739:18)
+#     at captureStructuredDocument (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/structured.cjs:2817:10)
+#     at TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/v039-fixes.test.mjs:152:24)
+#     at Test.runInAsyncScope (node:async_hooks:206:9)
+#     at Test.run (node:internal/test_runner/test:796:25) undefined
+# Subtest: v0.3.9: captureViewportWidth ignores offscreen content inflating body.scrollWidth
+ok 126 - v0.3.9: captureViewportWidth ignores offscreen content inflating body.scrollWidth
+  ---
+  duration_ms: 35.722737
+  ...
+# Subtest: v0.3.9: expandScrollContainers pins scroller width and restores everything
+ok 127 - v0.3.9: expandScrollContainers pins scroller width and restores everything
+  ---
+  duration_ms: 44.293139
+  ...
+# Subtest: v0.3.10: visibleElementClipBox intersects overflow ancestors with CSS zoom and ignores the viewport
+ok 128 - v0.3.10: visibleElementClipBox intersects overflow ancestors with CSS zoom and ignores the viewport
+  ---
+  duration_ms: 16.433379
+  ...
+# Subtest: v0.3.10: capturePageWidth includes horizontally scrollable shell content under CSS zoom
+ok 129 - v0.3.10: capturePageWidth includes horizontally scrollable shell content under CSS zoom
+  ---
+  duration_ms: 8.053171
+  ...
+# Subtest: v0.3.9: layoutStructuredElements crops clipped images natively and drops offscreen images
+ok 130 - v0.3.9: layoutStructuredElements crops clipped images natively and drops offscreen images
+  ---
+  duration_ms: 0.805378
+  ...
+# Subtest: v0.3.11: positioned placeholder label paints after later white input background
+ok 131 - v0.3.11: positioned placeholder label paints after later white input background
+  ---
+  duration_ms: 33.952484
+  ...
+# Subtest: visual slices prefer element bottoms and remain continuous
+ok 132 - visual slices prefer element bottoms and remain continuous
+  ---
+  duration_ms: 1.382226
+  ...
+# Subtest: visual slices use the A4 content ratio without boundaries
+ok 133 - visual slices use the A4 content ratio without boundaries
+  ---
+  duration_ms: 0.132517
+  ...
+# Subtest: visual slices do not emit a tiny trailing page
+ok 134 - visual slices do not emit a tiny trailing page
+  ---
+  duration_ms: 0.100089
+  ...
+# Subtest: visual slices enforce the page cap and report truncation
+ok 135 - visual slices enforce the page cap and report truncation
+  ---
+  duration_ms: 0.102092
+  ...
+# Subtest: visual slice planning rejects empty dimensions and normalizes an invalid cap
+ok 136 - visual slice planning rejects empty dimensions and normalizes an invalid cap
+  ---
+  duration_ms: 0.38305
+  ...
+# Subtest: visual text lines are assigned once and clipped into their owning slice
+ok 137 - visual text lines are assigned once and clipped into their owning slice
+  ---
+  duration_ms: 0.400726
+  ...
+# Subtest: visual text layout enforces per-slice and per-run budgets with a warning signal
+ok 138 - visual text layout enforces per-slice and per-run budgets with a warning signal
+  ---
+  duration_ms: 5.573011
+  ...
+# Subtest: visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+ok 139 - visual text layout rejects non-finite geometry instead of emitting invalid PDF operations
+  ---
+  duration_ms: 0.372023
+  ...
+# Subtest: visual capture propagates cancellation before cloning or rasterization
+ok 140 - visual capture propagates cancellation before cloning or rasterization
+  ---
+  duration_ms: 70.407084
+  ...
+# Subtest: article extraction explicitly identifies its non-visual layout
+ok 141 - article extraction explicitly identifies its non-visual layout
+  ---
+  duration_ms: 20.953943
+  ...
+# Subtest: textNodeLines splits by vertical line position rather than non-monotonic client rect count
+ok 142 - textNodeLines splits by vertical line position rather than non-monotonic client rect count
+  ---
+  duration_ms: 13.522318
+  ...
+# PDF Blitzkrieg structured capture failed; using article fallback Error: ELEMENT_BROKEN
+#     at Workflow.captureStructuredDocument [as captureStructuredFn] (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/workflow.test.mjs:276:54)
+#     at /home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/main.cjs:4773:45
+#     at async Workflow.loadContract (/home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/.build/main.cjs:4746:14)
+#     at async TestContext.<anonymous> (file:///home/runner/work/PDF-Blitzkrieg/PDF-Blitzkrieg/userscript/test/workflow.test.mjs:280:22)
+#     at async Test.run (node:internal/test_runner/test:797:9)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:526:7)
+# Subtest: BUG-10: throwForTerminalJob maps CANCELLED to code CANCELLED and FAILED to error reason
+ok 143 - BUG-10: throwForTerminalJob maps CANCELLED to code CANCELLED and FAILED to error reason
+  ---
+  duration_ms: 1.736073
+  ...
+# Subtest: BUG-10: pollJob throws CANCELLED for state CANCELLED regardless of reason text
+ok 144 - BUG-10: pollJob throws CANCELLED for state CANCELLED regardless of reason text
+  ---
+  duration_ms: 35.834771
+  ...
+# Subtest: BUG-10: run() maps timeout CANCELLED to TIMEOUT and manual cancel stays gray friendly text
+ok 145 - BUG-10: run() maps timeout CANCELLED to TIMEOUT and manual cancel stays gray friendly text
+  ---
+  duration_ms: 23.043641
+  ...
+# Subtest: ROB-07: run() executes 202 POST -> poll COMPLETE -> download branch and ignores malformed poll bodies
+ok 146 - ROB-07: run() executes 202 POST -> poll COMPLETE -> download branch and ignores malformed poll bodies
+  ---
+  duration_ms: 8.406967
+  ...
+# Subtest: BUG-12: local cancel during POST that completes server-side never auto-downloads and cancels concrete job id
+ok 147 - BUG-12: local cancel during POST that completes server-side never auto-downloads and cancels concrete job id
+  ---
+  duration_ms: 5.433914
+  ...
+# Subtest: BUG-12: cancelRemote treats 404 idempotently and warns on other non-2xx without throwing
+ok 148 - BUG-12: cancelRemote treats 404 idempotently and warns on other non-2xx without throwing
+  ---
+  duration_ms: 7.509402
+  ...
+# Subtest: ROB-37: recoverJob never claims another job when candidates are ambiguous; unique candidate is attached
+ok 149 - ROB-37: recoverJob never claims another job when candidates are ambiguous; unique candidate is attached
+  ---
+  duration_ms: 4.359235
+  ...
+# Subtest: ROB-35: persistent 401 during connect reports TOKEN_MISMATCH and respects deadline
+ok 150 - ROB-35: persistent 401 during connect reports TOKEN_MISMATCH and respects deadline
+  ---
+  duration_ms: 4.171686
+  ...
+# Subtest: ROB-02: slow image TIMEOUT skips only that image; cancel between fetch and normalize aborts promptly
+ok 151 - ROB-02: slow image TIMEOUT skips only that image; cancel between fetch and normalize aborts promptly
+  ---
+  duration_ms: 6.569063
+  ...
+# Subtest: BUG-13 / ROB-07: loadContract passes contentWidth for landscape visual and falls back to article on capture error
+ok 152 - BUG-13 / ROB-07: loadContract passes contentWidth for landscape visual and falls back to article on capture error
+  ---
+  duration_ms: 7.993391
+  ...
+# Subtest: ROB-44: download skips content:// scheme and triggers standard browser download for http(s)
+ok 153 - ROB-44: download skips content:// scheme and triggers standard browser download for http(s)
+  ---
+  duration_ms: 4.98794
+  ...
+# Subtest: ROB-57: install registers menus idempotently even when button already exists
+ok 154 - ROB-57: install registers menus idempotently even when button already exists
+  ---
+  duration_ms: 8.310624
+  ...
+# Subtest: ROB-07: 409 BUSY and FAILED job states surface non-cancel failure status without downloading
+ok 155 - ROB-07: 409 BUSY and FAILED job states surface non-cancel failure status without downloading
+  ---
+  duration_ms: 7.545536
+  ...
+# Subtest: ROB-36: deep link keeps pdfblitzkrieg://connect scheme with token and user-gesture anchor fallback
+ok 156 - ROB-36: deep link keeps pdfblitzkrieg://connect scheme with token and user-gesture anchor fallback
+  ---
+  duration_ms: 17.778469
+  ...
+1..156
+# tests 156
+# suites 0
+# pass 154
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17929.170957
+NPM_TEST_EXIT=1
