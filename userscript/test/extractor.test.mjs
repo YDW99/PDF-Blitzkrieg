@@ -111,17 +111,24 @@ test("permanent client errors and unsupported contract formats are not retried",
   } finally { delete globalThis.GM_xmlhttpRequest; }
 });
 
-test("article chunking keeps a valid surrogate pair at the 1M boundary and drops lone surrogates", () => {
+test("article chunking keeps a valid surrogate pair intact within each paragraph chunk", () => {
   {
     const dom = new JSDOM(`<article><h1>t</h1><p id="p">x</p></article>`, { url: "https://example.test/" });
     const p = dom.window.document.getElementById("p");
     p.firstChild.textContent = "a".repeat(999_999) + "😀" + "b";
     const result = extractDocument(dom.window.document);
     const paragraphs = result.contract.pages[0].blocks.filter(b => b.type === "paragraph");
+    let total = 0;
+    for (const block of paragraphs) {
+      const paragraphText = block.runs.map(run => run.text).join("");
+      assert.ok(paragraphText.length <= 1_000_000, `paragraph chunk exceeds 1,000,000 code units: ${paragraphText.length}`);
+      assert.doesNotMatch(paragraphText, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+      total += paragraphText.length;
+    }
     const text = paragraphs.flatMap(b => b.runs.map(r => r.text)).join("");
+    assert.equal(total, 1_000_002);
     assert.equal(text.length, 1_000_002);
     assert.equal(text.endsWith("😀b"), true);
-    assert.doesNotMatch(text, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
     dom.window.close();
   }
   {

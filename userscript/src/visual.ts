@@ -1166,8 +1166,29 @@ function cloneVisual(
       target = document.createElementNS(XHTML_NS, "img");
       const source = element as HTMLCanvasElement;
       const encodeWithinLimit = (canvas: HTMLCanvasElement): string => {
-        const data = canvas.toDataURL("image/png");
-        return data.startsWith("data:image/png;base64,") && data.length * 3 / 4 <= 5 * 1024 * 1024 ? data : TRANSPARENT_PIXEL;
+        // Keep the source canvas intact for the later encodedPng retry path; shrink bounded copies
+        // until the PNG fits the 5 MiB contract budget, only falling back to a transparent pixel
+        // when every attempt fails.
+        let current = canvas;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          let data = "";
+          try { data = current.toDataURL("image/png"); } catch { data = ""; }
+          if (data.startsWith("data:image/png;base64,") && data.length * 3 / 4 <= 5 * 1024 * 1024) {
+            if (current !== canvas) { current.width = 1; current.height = 1; }
+            return data;
+          }
+          if (current.width <= 1 && current.height <= 1) break;
+          const next = document.createElement("canvas");
+          next.width = Math.max(1, Math.round(current.width * 0.6));
+          next.height = Math.max(1, Math.round(current.height * 0.6));
+          const nextContext = next.getContext("2d");
+          if (!nextContext) break;
+          try { nextContext.drawImage(current, 0, 0, next.width, next.height); } catch { break; }
+          if (current !== canvas) { current.width = 1; current.height = 1; }
+          current = next;
+        }
+        if (current !== canvas) { current.width = 1; current.height = 1; }
+        return TRANSPARENT_PIXEL;
       };
       try {
         const cw = source.width || 0;

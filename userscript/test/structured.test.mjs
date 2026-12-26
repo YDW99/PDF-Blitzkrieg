@@ -412,11 +412,13 @@ test("structured capture background-image fallback uses full-canvas rootBox and 
   const cases = [
     {
       html: `<html><body style="margin:0;width:390px;height:120px;background-color:rgba(200,100,50,0.5);background-image:linear-gradient(180deg,#ff0000,#0000ff)"><p style="font-size:16px;color:#fff">渐变正文</p></body></html>`,
-      fill: "#80C86432",
+      bodyRect: rect(0, 0, 390, 120),
+      expect: { fill: "#80C86432", x: 0, y: 0, width: 390, height: 200, root: "width:390px;height:200px" },
     },
     {
-      html: `<html style="background-color:rgba(200,100,50,0.5);background-image:linear-gradient(180deg,#ff0000,#0000ff)"><body style="margin:0"><p style="font-size:16px;color:#fff">渐变正文</p></body></html>`,
-      fill: "#80C86432",
+      html: `<html style="background:#ffffff"><body style="margin:8px;width:374px;height:104px;background-color:rgba(0,0,0,0.2);background-image:linear-gradient(180deg,#ff0000,#0000ff)"><p style="font-size:16px;color:#000">带边距正文</p></body></html>`,
+      bodyRect: rect(8, 8, 374, 104),
+      expect: { fill: "#33000000", x: 8, y: 8, width: 374, height: 104, root: "width:374px;height:104px" },
     },
   ];
   for (const item of cases) {
@@ -428,7 +430,7 @@ test("structured capture background-image fallback uses full-canvas rootBox and 
     Object.defineProperty(view, "innerWidth", { configurable: true, get: () => 390 });
     Object.defineProperty(view, "innerHeight", { configurable: true, get: () => 200 });
     document.documentElement.getBoundingClientRect = () => rect(0, 0, 390, 200);
-    document.body.getBoundingClientRect = () => rect(0, 0, 390, 120);
+    document.body.getBoundingClientRect = () => item.bodyRect;
     document.querySelector("p").getBoundingClientRect = () => rect(10, 20, 300, 24);
     document.createRange = () => ({
       selectNodeContents() {}, setStart() {}, setEnd() {},
@@ -445,8 +447,8 @@ test("structured capture background-image fallback uses full-canvas rootBox and 
     globalThis.XMLSerializer = view.XMLSerializer;
     view.Image = class {
       set src(_value) { queueMicrotask(() => this.onload && this.onload()); }
-      get naturalWidth() { return 390; }
-      get naturalHeight() { return 200; }
+      get naturalWidth() { return item.expect.width; }
+      get naturalHeight() { return item.expect.height; }
     };
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
     view.HTMLCanvasElement.prototype.getContext = function () {
@@ -464,25 +466,82 @@ test("structured capture background-image fallback uses full-canvas rootBox and 
     try {
       const result = await captureStructuredDocument(document);
       const elements = result.contract.pages.flatMap(page => page.blocks.flatMap(block => block.elements || []));
-      const color = elements.find(element => element.type === "rect" && element.fill === item.fill);
+      const color = elements.find(element => element.type === "rect" && element.fill === item.expect.fill);
       const fallback = elements.find(element => element.type === "image" && element.role === "fallback");
       assert.ok(color, JSON.stringify(elements));
-      assert.equal(color.width, 390);
-      assert.equal(color.height, 200);
+      assert.equal(color.width, item.expect.width);
+      assert.equal(color.height, item.expect.height);
       assert.ok(fallback, JSON.stringify(elements));
-      assert.equal(fallback.width, 390);
-      assert.equal(fallback.height, 200);
+      assert.equal(fallback.x, item.expect.x);
+      assert.equal(fallback.y, item.expect.y);
+      assert.equal(fallback.width, item.expect.width);
+      assert.equal(fallback.height, item.expect.height);
       assert.equal(result.contract.resources[fallback.ref]?.mime, "image/png");
       assert.ok(serialized.some(xml => xml.includes("background-color:transparent!important")),
         "fallback clone must not repaint the background color recorded as a separate rect");
-      assert.ok(serialized.some(xml => xml.includes("width:390px;height:200px")),
-        "body/html background fallback must be normalized to the full canvas rootBox");
+      assert.ok(serialized.some(xml => xml.includes(item.expect.root)),
+        `root must be normalized to ${item.expect.root} so margins do not offset the background`);
     } finally {
       view.XMLSerializer.prototype.serializeToString = originalSerialize;
       if (previousSerializer) globalThis.XMLSerializer = previousSerializer;
       else delete globalThis.XMLSerializer;
       dom.window.close();
     }
+  }
+});
+
+test("structured capture downscales oversized canvas PNGs before falling back to transparent", async () => {
+  const previousSerializer = globalThis.XMLSerializer;
+  const dom = new JSDOM(`<html><body style="margin:0"><canvas id="c" width="2000" height="1000" style="width:2000px;height:1000px"></canvas><p style="font-size:16px">画布正文</p></body></html>`, { url: "https://example.test/", pretendToBeVisual: true });
+  const { document, window: view } = dom.window;
+  const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+  Object.defineProperty(document.documentElement, "scrollWidth", { configurable: true, get: () => 2000 });
+  Object.defineProperty(document.body, "scrollWidth", { configurable: true, get: () => 2000 });
+  Object.defineProperty(document.body, "scrollHeight", { configurable: true, get: () => 1200 });
+  Object.defineProperty(view, "innerWidth", { configurable: true, get: () => 2000 });
+  Object.defineProperty(view, "innerHeight", { configurable: true, get: () => 1200 });
+  document.documentElement.getBoundingClientRect = () => rect(0, 0, 2000, 1200);
+  document.body.getBoundingClientRect = () => rect(0, 0, 2000, 1200);
+  document.getElementById("c").getBoundingClientRect = () => rect(0, 0, 2000, 1000);
+  document.querySelector("p").getBoundingClientRect = () => rect(10, 1050, 300, 24);
+  document.createRange = () => ({
+    selectNodeContents() {}, setStart() {}, setEnd() {},
+    getClientRects() { return [rect(10, 1050, 300, 24)]; },
+    getBoundingClientRect() { return rect(10, 1050, 300, 24); },
+  });
+  globalThis.XMLSerializer = view.XMLSerializer;
+  view.Image = class {
+    set src(_value) { queueMicrotask(() => this.onload && this.onload()); }
+    get naturalWidth() { return 2000; }
+    get naturalHeight() { return 1000; }
+  };
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
+  const big = "A".repeat(7 * 1024 * 1024);
+  view.HTMLCanvasElement.prototype.getContext = function () {
+    return {
+      fillStyle: "#000", font: "", fillRect() {}, clearRect() {}, drawImage() {}, scale() {},
+      measureText(text) { return { width: text.length * 8 }; },
+      getImageData(_x, _y, width, height) {
+        const data = new Uint8Array(Math.max(4, (width || 1) * (height || 1) * 4));
+        for (let index = 0; index < data.length; index += 4) { data[index] = 10; data[index + 1] = 20; data[index + 2] = 30; data[index + 3] = 255; }
+        return { data };
+      },
+    };
+  };
+  view.HTMLCanvasElement.prototype.toDataURL = function () {
+    const large = (this.width || 0) * (this.height || 0) > 1_200_000;
+    return "data:image/png;base64," + (large ? big : png);
+  };
+  try {
+    const result = await captureStructuredDocument(document);
+    const elements = result.contract.pages.flatMap(page => page.blocks.flatMap(block => block.elements || []));
+    const fallback = elements.find(element => element.type === "image" && element.role === "fallback");
+    assert.ok(fallback, JSON.stringify(elements));
+    assert.equal(result.contract.resources[fallback.ref]?.data, png);
+  } finally {
+    if (previousSerializer) globalThis.XMLSerializer = previousSerializer;
+    else delete globalThis.XMLSerializer;
+    dom.window.close();
   }
 });
 

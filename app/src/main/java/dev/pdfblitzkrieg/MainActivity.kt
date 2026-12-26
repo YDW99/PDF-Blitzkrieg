@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var sharedSection: LinearLayout
     private lateinit var sharedPreview: TextView
     private var sharedPayload: SharedPayload? = null
+    private var sharedPayloadPersisted = false
     private var pendingPairingToken: String? = null
     private var pendingPairingOrigin: String? = null
     private var lastUri: Uri? = null
@@ -86,7 +87,10 @@ class MainActivity : Activity() {
         if (savedInstanceState == null) {
             handleIntent(intent)
         } else {
-            restoreSharedPayload(savedInstanceState)
+            if (!restoreSharedPayload(savedInstanceState)) {
+                // Persistence may have failed or the snapshot may be missing: recover from the current Intent, never a stale file.
+                ShareInlet.extract(intent)?.let { payload -> showSharedPayload(payload, notify = false, persist = true) }
+            }
             restorePendingPairing(savedInstanceState)
         }
         if (!BridgeForegroundService.running && !BridgeForegroundService.manuallyStopped) {
@@ -117,7 +121,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (sharedPayload != null) outState.putBoolean(STATE_SHARED_PAYLOAD, true)
+        if (sharedPayload != null && sharedPayloadPersisted) outState.putBoolean(STATE_SHARED_PAYLOAD, true)
         pendingPairingToken?.let { candidate ->
             outState.putString(STATE_PENDING_PAIRING_TOKEN, candidate)
             outState.putString(STATE_PENDING_PAIRING_ORIGIN, pendingPairingOrigin)
@@ -233,39 +237,51 @@ class MainActivity : Activity() {
 
     private fun showSharedPayload(payload: SharedPayload, notify: Boolean, persist: Boolean) {
         sharedPayload = payload
-        if (persist) persistSharedPayload(payload)
+        sharedPayloadPersisted = if (persist) persistSharedPayload(payload) else true
         sharedSection.visibility = View.VISIBLE
         sharedPreview.text = payload.text.take(1_200)
         if (notify) {
-            toast(if (payload.truncatedInput) "已接收内容（超长部分已按预算截断），请确认后生成" else "已接收内容，请确认后生成")
+            if (persist && !sharedPayloadPersisted) {
+                toast("已接收内容，但临时快照写入失败；旋转屏幕时将从原分享 Intent 恢复")
+            } else {
+                toast(if (payload.truncatedInput) "已接收内容（超长部分已按预算截断），请确认后生成" else "已接收内容，请确认后生成")
+            }
         }
     }
 
-    private fun persistSharedPayload(payload: SharedPayload) {
+    private fun persistSharedPayload(payload: SharedPayload): Boolean {
         // Keep the up-to-1M-char body out of the Binder transaction buffer used by saved state.
-        try {
+        val target = File(filesDir, SHARED_PAYLOAD_FILE)
+        val temp = File(filesDir, "$SHARED_PAYLOAD_FILE.tmp")
+        return try {
             val json = JSONObject()
                 .put("title", payload.title)
                 .put("text", payload.text)
                 .put("truncated", payload.truncatedInput)
-            val target = File(filesDir, SHARED_PAYLOAD_FILE)
-            val temp = File(filesDir, "$SHARED_PAYLOAD_FILE.tmp")
             temp.writeText(json.toString(), Charsets.UTF_8)
-            if (!temp.renameTo(target)) {
+            if (temp.renameTo(target)) {
+                true
+            } else {
                 target.writeText(json.toString(), Charsets.UTF_8)
                 temp.delete()
+                true
             }
-        } catch (_: Throwable) { }
+        } catch (_: Throwable) {
+            temp.delete()
+            // Never let a stale snapshot from an earlier share masquerade as the current one.
+            target.delete()
+            false
+        }
     }
 
-    private fun restoreSharedPayload(savedInstanceState: Bundle) {
-        if (!savedInstanceState.getBoolean(STATE_SHARED_PAYLOAD, false)) return
+    private fun restoreSharedPayload(savedInstanceState: Bundle): Boolean {
+        if (!savedInstanceState.getBoolean(STATE_SHARED_PAYLOAD, false)) return false
         val file = File(filesDir, SHARED_PAYLOAD_FILE)
-        if (!file.exists()) return
-        try {
+        if (!file.exists()) return false
+        return try {
             val json = JSONObject(file.readText(Charsets.UTF_8))
             val text = json.optString("text", "")
-            if (text.isEmpty()) return
+            if (text.isEmpty()) return false
             showSharedPayload(
                 SharedPayload(
                     json.optString("title", "Shared page"),
@@ -275,7 +291,8 @@ class MainActivity : Activity() {
                 notify = false,
                 persist = false,
             )
-        } catch (_: Throwable) { }
+            true
+        } catch (_: Throwable) { false }
     }
 
     private fun restorePendingPairing(savedInstanceState: Bundle) {

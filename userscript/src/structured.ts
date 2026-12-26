@@ -1385,7 +1385,15 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         options: { rootBox: { width, height }, omitRootBackgroundColor: true }, fullCanvas: true,
       });
     } else {
-      addFallback(document.body, "fallback", true, true, { options: { omitRootBackgroundColor: true } });
+      // Body background paints its border box (not the margin area): normalize the cloned root to
+      // the body box so margins do not offset or clip the rasterized background.
+      const bodyBox = document.body.getBoundingClientRect();
+      addFallback(document.body, "fallback", true, true, {
+        options: {
+          rootBox: { width: Math.ceil(bodyBox.width), height: Math.ceil(bodyBox.height) },
+          omitRootBackgroundColor: true,
+        },
+      });
     }
   }
   if (htmlStyle.backgroundImage && htmlStyle.backgroundImage !== "none") {

@@ -9,14 +9,15 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.3.15",
-    "sha256": "9118da99f030c5fa7a9b2f37d7b28e67601d18f259e20d20811134b680d02a8d",
-    "bytes": 236967,
-    "gitBlob": "ce9fe04dc05c842335d0f517e73c67edbae368b0"
+    "sha256": "89ad6a201d5de8fd9d7a79cd7b08866250f84fb7bac74cc55f220c1e21928580",
+    "bytes": 238329,
+    "gitBlob": "1cbc91ce72ee317a90862cafa8c13c2ff0f930d7"
   },
   "apk": {
     "status": "NOT_BUILT",
-    "reason": "No Android SDK / JDK 17 in this environment; build with gradle :app:assembleDebug and record sha256/bytes before release",
-    "certSha256": "f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba",
+    "reason": "No Android SDK / JDK 17 in this environment; build with gradle :app:assembleDebug and verify signature/overwrite compatibility before release",
+    "certSha256": null,
+    "certNote": "v0.3.15 certificate not verified yet; historical v0.3.6-v0.3.14 debug cert f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba is reference only",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "24",
     "appVersion": "0.3.15",
@@ -28,11 +29,11 @@
     "bytes": 13253900
   },
   "scriptTestsInRepo": {
-    "tests": 166,
-    "pass": 166,
+    "tests": 167,
+    "pass": 167,
     "fail": 0,
     "skipped": 0,
-    "note": "full userscript suite passes including 10 new v0.3.15 regression tests"
+    "note": "full userscript suite passes including v0.3.15 regression tests"
   },
   "pythonToolTests": {
     "tests": 18,
