@@ -515,8 +515,17 @@ test("structured capture downscales oversized canvas PNGs before falling back to
     get naturalWidth() { return 2000; }
     get naturalHeight() { return 1000; }
   };
-  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
+  // Distinct from TRANSPARENT_PIXEL so a transparent fallback can never satisfy the success assertion.
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
   const big = "A".repeat(7 * 1024 * 1024);
+  const serialized = [];
+  const originalSerialize = view.XMLSerializer.prototype.serializeToString;
+  view.XMLSerializer.prototype.serializeToString = function (node) {
+    const xml = originalSerialize.call(this, node);
+    serialized.push(xml);
+    return xml;
+  };
+  globalThis.XMLSerializer = view.XMLSerializer;
   view.HTMLCanvasElement.prototype.getContext = function () {
     return {
       fillStyle: "#000", font: "", fillRect() {}, clearRect() {}, drawImage() {}, scale() {},
@@ -537,8 +546,11 @@ test("structured capture downscales oversized canvas PNGs before falling back to
     const elements = result.contract.pages.flatMap(page => page.blocks.flatMap(block => block.elements || []));
     const fallback = elements.find(element => element.type === "image" && element.role === "fallback");
     assert.ok(fallback, JSON.stringify(elements));
+    assert.ok(serialized.some(xml => xml.includes(`src="data:image/png;base64,${png}"`)),
+      "clone-stage canvas replacement must use the downscaled PNG, not TRANSPARENT_PIXEL");
     assert.equal(result.contract.resources[fallback.ref]?.data, png);
   } finally {
+    view.XMLSerializer.prototype.serializeToString = originalSerialize;
     if (previousSerializer) globalThis.XMLSerializer = previousSerializer;
     else delete globalThis.XMLSerializer;
     dom.window.close();
