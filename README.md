@@ -121,17 +121,17 @@ gradle :app:assembleDebug
 cd userscript && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-- **v0.3.14 本轮实际执行**：Gradle `:app:assembleDebug` BUILD SUCCESSFUL；用户脚本 `npm test` **26/26 通过**（含新增 `v0314-pseudo-icons.test.mjs`）；Headless Chromium 146 实抓 `https://www.ctrip.com/`（955×768）得到 **24 个** `img://pseudo-icon-*`，与页面探针列出的 24 个私用区伪元素一一对应，拼图目视字形正确；同视口契约与 v0.3.13 对比：2 页 / 布局 955×1408 / 111 rect / 401 text 不变，image 85→109（+24 图标），无新增 warning；MiniMax（668×768）回归 4 页 / 668×765 / 90 text / 25 image / 0 伪图标，与 v0.3.13 一致。
+- **v0.3.14 本轮实际执行**：Gradle `:app:assembleDebug` BUILD SUCCESSFUL；用户脚本 `npm test` **26/26 通过**（含新增 `v0314-pseudo-icons.test.mjs`），仓库全量用户脚本回归（含 v0.3.5 历史用例）已修正两处过时断言（尾页 8% 吸收与版本号 0.3.14）；Headless Chromium 146 实抓 `https://www.ctrip.com/`（955×768）得到 **24 个** `img://pseudo-icon-*`，与页面探针列出的 24 个私用区伪元素一一对应，拼图目视字形正确；同视口契约与 v0.3.13 对比：2 页 / 布局 955×1408 / 111 rect / 401 text 不变，image 85→109（+24 图标），无新增 warning；MiniMax（668×768）回归 4 页 / 668×765 / 90 text / 25 image / 0 伪图标，与 v0.3.13 一致。
 - **APK 核验**：`aapt2` 读得 `versionCode 23 / versionName 0.3.14 / minSdk 26 / targetSdk 35`；`apksigner` 验签通过，证书 `f4454d9c…92ba`；APK 内 `res/raw/blitzkrieg_extractor_user.js` 与仓库 `userscript/dist/Blitzkrieg-Extractor.user.js`、交付 `.user.js` 逐字节一致（SHA-256 `2faa3aec…f0a66`）；APK 内 `assets/blitzkrieg_text.otf` SHA-256 `c8b30cd0…52f93`。
-- **诚实边界**：本轮未重新运行 Core／Bridge／App 的 JVM 单测与仪器测试，也未运行历史 v0.3.5 的 `verifier/` 统一验收流程（其 `verifier/releases/`、`docs/` 仍为 v0.3.5 历史基线，未随本版更新）；v0.3.6–v0.3.13 各轮已分别以用户上传 PDF 与桌面 Chromium 契约回查验证，逐轮报告未入库。**本环境没有 Android 真机或模拟器**：v0.3.14 的逐字形精确绝对定位 Kotlin 改动只通过编译，未在 Android Skia 上实渲染；逐字符输出的 PDF 文本可搜索/可复制性未经真机阅读器验证（属推测）；真实油猴宿主装载、真机端到端生成、与 Android Edge 原生打印同条件性能对比（≥10× 目标）均为 `NOT_RUN`，不能声称性能超越系统打印。
+- **诚实边界**：本轮未重新运行 Core／Bridge／App 的 JVM 单测与仪器测试，也也未在 Android 设备上运行 v0.3.5 遗留的 `verifier/` 统一验收流程；`docs/` 与 `verifier/README.md`、`benchmark/README.md` 已加 v0.3.14 版本说明，`verifier/releases/v0.3.14.json` 记录本版产物与哈希，历史 `verifier/runs/` 保留为 v0.3.5 基线；v0.3.6–v0.3.13 各轮已分别以用户上传 PDF 与桌面 Chromium 契约回查验证，逐轮报告未入库。**本环境没有 Android 真机或模拟器**：v0.3.14 的逐字形精确绝对定位 Kotlin 改动只通过编译，未在 Android Skia 上实渲染；逐字符输出的 PDF 文本可搜索/可复制性未经真机阅读器验证（属推测）；真实油猴宿主装载、真机端到端生成、与 Android Edge 原生打印同条件性能对比（≥10× 目标）均为 `NOT_RUN`，不能声称性能超越系统打印。
 
 ### 远端同步状态
 
-- **私有源码仓 `YDW99/PDF-Blitzkrieg`**：`main` 已同步到 **v0.3.14**（README、App／Core／Bridge／Benchmark 构建配置与源码、用户脚本源码/测试/正式构建产物、App 内嵌脚本）。仓库中 v0.3.5 遗留的 `docs/`、`verifier/`、`benchmark/` 脚本与旧测试文件原样保留未删未改；APK 二进制与 OTF 字体按 `.gitignore` 不入库。
+- **私有源码仓 `YDW99/PDF-Blitzkrieg`**：`main` 已同步到 **v0.3.14**（README、App／Core／Bridge／Benchmark 构建配置与源码、用户脚本源码/测试/正式构建产物、App 内嵌脚本）。仓库中 v0.3.5 遗留的 `docs/`、`verifier/README.md`、`benchmark/README.md` 已附 v0.3.14 版本说明，新增 `verifier/releases/v0.3.14.json`，`userscript/dist` 中旧的 v0.3.5 测试 bundle 已删除，历史回归用例中两处过时断言已按 v0.3.14 行为修正；历史 `verifier/runs/` 保留。APK 二进制与 OTF 字体按 `.gitignore` 不入库。
 - **公开分发仓 `YDW99/PDF-Blitzkrieg-Userscript`**：`Blitzkrieg-Extractor.user.js` 已更新为 v0.3.14 正式脚本（232,346 字节，SHA-256 `2faa3aec…f0a66`），README 更新为 v0.3.14 安装说明与固定提交安装地址；APK 不在公开仓分发。
 
 ## 隐私与安全边界
 
 桥只监听回环，不监听局域网；token 使用 `MessageDigest.isEqual` 常量时间比较；不记录请求正文；`sourceUrl` 仅作为元数据保存，不会触发重新抓取；App 无遥测。油猴的 `@connect *` 仅用于读取当前网页引用的跨域图片资源（油猴不支持动态扩域，删成仅回环会使图床图片全部失败），本地桥固定回环访问由代码中的 `127.0.0.1` 约束；脚本自身不再声明未使用的 `GM_notification` 权限。链接 URI 禁止 `userinfo` 内嵌凭据、非 HTTP/HTTPS scheme 与 NUL/C0/DEL 控制字符；链接本身 App 从不预取或访问。
 
-详见 `docs/契约与桥接口.md`、`docs/支持矩阵与LNA.md`、`docs/发布检查.md` 和 `benchmark/README.md`（以上文档为 v0.3.5 基线，尚未同步 v0.3.6–v0.3.14 增量）。
+详见 `docs/契约与桥接口.md`、`docs/支持矩阵与LNA.md`、`docs/发布检查.md` 和 `benchmark/README.md`（正文主体写于 v0.3.5，页首均已附 v0.3.14 版本说明；增量以本 README 为准）。

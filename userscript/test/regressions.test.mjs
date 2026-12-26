@@ -302,9 +302,12 @@ test("BUG-49: tight-line link fragments do not chain-merge into a giant hotspot"
 });
 
 test("BUG-50 / PERF-04: planStructuredSlices merges overlapping spans, caps slice heights, normalizes maxPages and cancels", () => {
-  const tail = planStructuredSlices(306, 300, [], 10, []);
+  const absorbedTail = planStructuredSlices(306, 300, [], 10, []);
+  assert.equal(absorbedTail.slices.length, 1, "tail within 8% overflow is absorbed into one slice");
+  assert.equal(absorbedTail.slices[0].height, 306);
+  const tail = planStructuredSlices(400, 300, [], 10, []);
   assert.ok(tail.slices.every(s => s.height <= 300));
-  assert.deepEqual(tail.slices.map(s => s.height), [300, 6]);
+  assert.deepEqual(tail.slices.map(s => s.height), [300, 100]);
 
   const nanCap = planStructuredSlices(1000, 300, [], NaN, []);
   assert.ok(nanCap.slices.length >= 3);
@@ -433,7 +436,7 @@ test("RED-08 / ROB-57: metadata and globals drop notification grant, redundant c
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   const meta = await readFile(new URL("../src/meta.js", import.meta.url), "utf8");
   const globals = await readFile(new URL("../src/globals.d.ts", import.meta.url), "utf8");
-  assert.equal(pkg.version, "0.3.5");
+  assert.equal(pkg.version, "0.3.14");
   assert.ok(meta.includes(`@version      ${pkg.version}`));
   assert.ok(meta.includes("// @noframes"));
   assert.ok(!meta.includes("GM_notification") && !globals.includes("GM_notification"));

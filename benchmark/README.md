@@ -1,3 +1,5 @@
+> **版本说明（v0.3.14，2026-12-26）**：当前版本为 App `0.3.14`（versionCode 23）与油猴脚本 `0.3.14`。本文档正文主体写于 v0.3.5，作为架构与流程基线保留；v0.3.6–v0.3.14 的增量与修复清单以根目录 `README.md` 的「v0.3.14 范围与当前改进」为准。文中如出现 `0.3.5` 版本号、旧哈希、旧版 verifier release profile 或旧签名证书 `e1758d37…`，均属 v0.3.5 历史记录，不适用于当前版本（当前 debug 证书 `f4454d9c…92ba`）。
+
 # 四路 Benchmark Harness（含严格矩阵验收与独立 PDF 审计）
 
 基准比较同一组 1 / 10 / 50 页中性“标题 + 段落 + 表格”文档（`workloadProfile.id = neutral-text-table-v1`）。各路径使用相同的标题模板、正文段落（257 字符）与表格行列，metadata 记录源文本 `page1ContentSha256`；Android PdfForge 字体排版与桌面 Chromium 排版引擎本身不同，因此源负载一致不代表字节相同。每条记录均带 `status` 与 `success`（`success == (status == "passed")`），失败和未运行不会被转换成成功或零耗时。
