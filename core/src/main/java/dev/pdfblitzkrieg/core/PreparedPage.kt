@@ -8,6 +8,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.LinearGradient
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.StaticLayout
 import java.util.Collections
@@ -64,10 +68,13 @@ private fun structuredTransform(
     // One constant scale for every slice: contentWidth / sourceWidth. Per-slice min()
     // scaling used to shrink taller slices, drifting text baselines and link rectangles
     // out of alignment across pages of the same capture.
-    val scale = geometry.contentWidth / sourceWidth
+    // A final slice may be slightly taller than one ideal page (e.g. a tall footer). Shrink
+    // that slice uniformly so it fits on a single page instead of spawning a phantom page.
+    // Normal slices keep the constant contentWidth/sourceWidth scale.
+    val scale = minOf(geometry.contentWidth / sourceWidth, geometry.contentHeight / sourceHeight)
     val width = sourceWidth * scale
     val height = sourceHeight * scale
-    val left = geometry.contentLeft
+    val left = geometry.contentLeft + (geometry.contentWidth - width) / 2f
     val top = geometry.contentTop
     val clipRight = minOf(left + width, geometry.contentRight)
     val clipBottom = minOf(top + height, geometry.contentBottom)
@@ -190,8 +197,64 @@ internal class StructuredImageOp(
                 (top + sourceHeight).toInt().coerceIn(1, bitmap.height),
             )
         }
+        var boundLeft = transform.clip.left
+        var boundTop = transform.clip.top
+        var boundRight = transform.clip.right
+        var boundBottom = transform.clip.bottom
+        val elemClipLeft = element.clipLeft
+        val elemClipTop = element.clipTop
+        val elemClipRight = element.clipRight
+        val elemClipBottom = element.clipBottom
+        if (elemClipLeft != null && elemClipTop != null && elemClipRight != null && elemClipBottom != null) {
+            // Ancestor overflow / viewport clipping: crop the drawn bitmap without squeezing it.
+            boundLeft = maxOf(boundLeft, transform.left + elemClipLeft * transform.scale)
+            boundRight = minOf(boundRight, transform.left + elemClipRight * transform.scale)
+            boundTop = maxOf(boundTop, transform.top + elemClipTop * transform.scale)
+            boundBottom = minOf(boundBottom, transform.top + elemClipBottom * transform.scale)
+            if (boundRight <= boundLeft || boundBottom <= boundTop) return
+        }
+        val maskTop = element.maskTop
+        val maskBottom = element.maskBottom
+        val fadeStart = element.fadeStart
+        val fadeEnd = element.fadeEnd
+        if (maskTop != null && maskBottom != null && fadeStart != null && fadeEnd != null) {
+            // CSS vertical mask on an ancestor: clip to the masked box and fade alpha out.
+            val topY = transform.top + maskTop * transform.scale
+            val bottomY = transform.top + maskBottom * transform.scale
+            val fadeFromY = transform.top + fadeStart * transform.scale
+            val fadeToY = transform.top + fadeEnd * transform.scale
+            val clipLeft = maxOf(destination.left, boundLeft)
+            val clipRight = minOf(destination.right, boundRight)
+            val clipTop = maxOf(topY, boundTop)
+            val clipBottom = minOf(bottomY, boundBottom)
+            if (clipRight <= clipLeft || clipBottom <= clipTop) return
+            val save = canvas.save()
+            canvas.clipRect(boundLeft, boundTop, boundRight, boundBottom)
+            canvas.clipRect(clipLeft, clipTop, clipRight, clipBottom)
+            if (element.radius > 0f) {
+                val radius = element.radius * transform.scale
+                canvas.clipPath(Path().apply { addRoundRect(destination, radius, radius, Path.Direction.CW) })
+            }
+            val layer = canvas.saveLayer(RectF(clipLeft, clipTop, clipRight, clipBottom), null)
+            canvas.drawBitmap(bitmap, source, destination, paint)
+            if (fadeToY > fadeFromY) {
+                val gradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        0f, fadeFromY, 0f, fadeToY,
+                        intArrayOf(Color.WHITE, Color.TRANSPARENT),
+                        floatArrayOf(0f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                }
+                canvas.drawRect(destination.left, fadeFromY, destination.right, destination.bottom, gradientPaint)
+            }
+            canvas.restoreToCount(layer)
+            canvas.restoreToCount(save)
+            return
+        }
         val save = canvas.save()
-        canvas.clipRect(transform.clip)
+        canvas.clipRect(boundLeft, boundTop, boundRight, boundBottom)
         if (element.radius > 0f) {
             val radius = element.radius * transform.scale
             canvas.clipPath(Path().apply { addRoundRect(destination, radius, radius, Path.Direction.CW) })
@@ -231,15 +294,73 @@ internal class StructuredTextOp(
             val metrics = paint.fontMetrics
             val line = transform.rect(element)
             // Keep long CSS-clipped labels (e.g. GitHub file/commit cells with text-overflow)
-            // inside their own horizontal box so they cannot overprint the next column.
-            val horizontalLimit = minOf(line.right + 2f * transform.scale, transform.clip.right)
+            // inside their own horizontal box so they cannot overprint the next column. Lines the
+            // browser did NOT clip are left unclipped horizontally: the bundled fallback font is
+            // wider than negative-tracked web fonts (MiniMax wordmark -0.04em), and clipping at the
+            // browser box sliced the last glyph into a chevron.
+            val horizontalLimit = if (element.clipX) {
+                minOf(line.right + 2f * transform.scale, transform.clip.right)
+            } else {
+                transform.clip.right
+            }
             canvas.clipRect(line.left, transform.clip.top, horizontalLimit, transform.clip.bottom)
             val baseline = line.centerY() - (metrics.ascent + metrics.descent) / 2f
-            canvas.drawText(element.text, line.left, baseline, paint)
+            if (!drawWithExactGlyphPositions(canvas, element.text, line.left, baseline, paint)) {
+                canvas.drawText(element.text, line.left, baseline, paint)
+            }
         } finally {
             canvas.restoreToCount(save)
         }
     }
+}
+
+/**
+ * Skia's PDF backend embeds the bundled CFF font as one-glyph Type3 subsets and advances each
+ * glyph with an integer-point `Td`. At 9-14px text that rounding is 5-15% per glyph: CJK gets
+ * squeezed, digits grow, and a run spills past the browser box into the next inline run
+ * (e.g. Ctrip's "12-26去12-28回" and "2161人出游" collided). Drawing simple-script text one
+ * glyph at a time from Paint.getTextWidths() makes every glyph start at an absolute float
+ * coordinate, so positioning is exact and no run can overprint its neighbour.
+ * Complex scripts (RTL, combining marks, Indic/Arabic shaping, emoji) keep the single-run
+ * path so HarfBuzz shaping stays intact.
+ */
+internal fun usesSimpleGlyphAdvances(text: String): Boolean {
+    if (text.length < 2 || text.length > 512) return false
+    for (ch in text) {
+        val code = ch.code
+        if (code < 0x20) return false
+        if (ch.isSurrogate()) return false
+        if (code in 0x0300..0x036F || code in 0x0590..0x08FF || code in 0x0900..0x0DFF ||
+            code in 0x0E00..0x0E7F || code in 0x200B..0x200F || code in 0x202A..0x202E ||
+            code in 0x2060..0x206F || code in 0xFE00..0xFE0F || code == 0xFEFF
+        ) return false
+    }
+    return true
+}
+
+private fun drawWithExactGlyphPositions(
+    canvas: Canvas,
+    text: String,
+    left: Float,
+    baseline: Float,
+    paint: Paint,
+): Boolean {
+    if (!usesSimpleGlyphAdvances(text)) return false
+    val widths = FloatArray(text.length)
+    val measured = paint.getTextWidths(text, widths)
+    if (measured <= 0) return false
+    var total = 0f
+    for (width in widths) {
+        if (!width.isFinite() || width < 0f) return false
+        total += width
+    }
+    if (total <= 0f) return false
+    var x = left
+    for (index in text.indices) {
+        canvas.drawText(text[index].toString(), x, baseline, paint)
+        x += widths[index]
+    }
+    return true
 }
 
 internal object VisualTextFont {
