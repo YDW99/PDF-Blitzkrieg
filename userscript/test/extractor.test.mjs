@@ -111,6 +111,57 @@ test("permanent client errors and unsupported contract formats are not retried",
   } finally { delete globalThis.GM_xmlhttpRequest; }
 });
 
+test("article chunking keeps a valid surrogate pair at the 1M boundary and drops lone surrogates", () => {
+  {
+    const dom = new JSDOM(`<article><h1>t</h1><p id="p">x</p></article>`, { url: "https://example.test/" });
+    const p = dom.window.document.getElementById("p");
+    p.firstChild.textContent = "a".repeat(999_999) + "😀" + "b";
+    const result = extractDocument(dom.window.document);
+    const paragraphs = result.contract.pages[0].blocks.filter(b => b.type === "paragraph");
+    const text = paragraphs.flatMap(b => b.runs.map(r => r.text)).join("");
+    assert.equal(text.length, 1_000_002);
+    assert.equal(text.endsWith("😀b"), true);
+    assert.doesNotMatch(text, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    dom.window.close();
+  }
+  {
+    const dom = new JSDOM(`<article><h1>t</h1><p id="p">x</p></article>`, { url: "https://example.test/" });
+    const p = dom.window.document.getElementById("p");
+    p.firstChild.textContent = "a".repeat(999_999) + "\uD800" + "b";
+    const result = extractDocument(dom.window.document);
+    const paragraphs = result.contract.pages[0].blocks.filter(b => b.type === "paragraph");
+    const text = paragraphs.flatMap(b => b.runs.map(r => r.text)).join("");
+    assert.equal(text.length, 1_000_000);
+    assert.equal(text.endsWith("b"), true);
+    assert.doesNotMatch(text, /[\uD800-\uDFFF]/);
+    dom.window.close();
+  }
+});
+
+test("article extraction keeps images and text order inside nested inline elements", () => {
+  const html = `<html><body><article>
+    <h1>Title</h1>
+    <p id="nested"><span>前文 <img src="https://example.test/nested.png" width="120" height="80"> 后文</span></p>
+    <p><a href="https://example.test/"><span><img id="in-a-span" src="https://example.test/a.png" width="90" height="50"></span></a></p>
+    <ul><li>列表项 <img id="in-li" src="https://example.test/in-li.png" width="100" height="60"></li></ul>
+    <div>Container text long enough to score the article body content for extraction.</div>
+  </article></body></html>`;
+  const dom = new JSDOM(html, { url: "https://example.test/story" });
+  const result = extractDocument(dom.window.document);
+  const urls = result.images.map(item => item.url);
+  for (const name of ["nested.png", "a.png", "in-li.png"]) {
+    assert.ok(urls.some(url => url.endsWith(name)), `missing image ${name}: ${JSON.stringify(urls)}`);
+  }
+  const flat = result.contract.pages[0].blocks.map(block => block.type === "paragraph"
+    ? `P:${block.runs.map(run => run.text).join("")}`
+    : block.type === "image" ? `I:${block.ref}` : block.type);
+  const before = flat.findIndex(item => item.startsWith("P:") && item.includes("前文"));
+  const imageIndex = flat.findIndex((item, index) => index > before && item.startsWith("I:"));
+  const after = flat.findIndex((item, index) => index > imageIndex && item.startsWith("P:") && item.includes("后文"));
+  assert.ok(before >= 0 && imageIndex > before && after > imageIndex, JSON.stringify(flat));
+  dom.window.close();
+});
+
 test("AVIF is available only to the browser visual pipeline and remains size-limited", async () => {
   const bytes = Uint8Array.from([0, 0, 0, 32, 102, 116, 121, 112, 97, 118, 105, 102, 0, 0, 0, 0]);
   globalThis.GM_xmlhttpRequest = options => options.onload({

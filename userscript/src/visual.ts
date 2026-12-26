@@ -43,6 +43,10 @@ export interface CaptureOptions {
   contentRatio?: number;
   /** Internal structured-capture set of elements omitted as overlapping floating fixed overlays. */
   omitElements?: WeakSet<Element>;
+  /** Internal local-root override for full-canvas background layers (html/body). */
+  rootBox?: { width: number; height: number };
+  /** Internal: the structured layer already paints this root's background-color separately. */
+  omitRootBackgroundColor?: boolean;
 }
 
 export interface VisualTextRun {
@@ -797,13 +801,11 @@ export function layoutVisualTextRuns(runs: VisualTextRun[], slices: VisualSlice[
     const top = Math.max(0, run.y - slice.top);
     const bottom = Math.min(slice.height, run.y + run.height - slice.top);
     if (right - left <= 0 || bottom - top <= 0) { truncated = true; continue; }
-    if (output[index].length >= MAX_VISUAL_TEXT_RUNS_PER_SLICE || totalRuns >= MAX_VISUAL_TEXT_RUNS ||
-      totalCharacters >= MAX_VISUAL_TEXT_CHARS) { truncated = true; break; }
+    if (totalRuns >= MAX_VISUAL_TEXT_RUNS || totalCharacters >= MAX_VISUAL_TEXT_CHARS) { truncated = true; break; }
+    if (output[index].length >= MAX_VISUAL_TEXT_RUNS_PER_SLICE) { truncated = true; continue; }
     const text = truncateUtf16(run.text, MAX_VISUAL_TEXT_RUN_CHARS);
-    if (text.length !== run.text.length || totalCharacters + text.length > MAX_VISUAL_TEXT_CHARS) {
-      truncated = true;
-      if (totalCharacters + text.length > MAX_VISUAL_TEXT_CHARS || !text.trim()) break;
-    }
+    if (text.length !== run.text.length) truncated = true;
+    if (totalCharacters + text.length > MAX_VISUAL_TEXT_CHARS) { truncated = true; break; }
     if (!text.trim()) continue;
     const placed: VisualTextRun = {
       text,
@@ -1162,8 +1164,35 @@ function cloneVisual(
     let target: Element;
     if (tag === "canvas") {
       target = document.createElementNS(XHTML_NS, "img");
-      try { target.setAttribute("src", (element as HTMLCanvasElement).toDataURL("image/png")); }
-      catch { target.setAttribute("src", TRANSPARENT_PIXEL); }
+      const source = element as HTMLCanvasElement;
+      const encodeWithinLimit = (canvas: HTMLCanvasElement): string => {
+        const data = canvas.toDataURL("image/png");
+        return data.startsWith("data:image/png;base64,") && data.length * 3 / 4 <= 5 * 1024 * 1024 ? data : TRANSPARENT_PIXEL;
+      };
+      try {
+        const cw = source.width || 0;
+        const ch = source.height || 0;
+        const scale = cw >= 1 && ch >= 1
+          ? Math.min(1, 4096 / cw, 8192 / ch, Math.sqrt(MAX_LOCAL_RASTER_PIXELS / (cw * ch)))
+          : 0;
+        if (!(scale > 0) || !Number.isFinite(scale)) {
+          target.setAttribute("src", TRANSPARENT_PIXEL);
+        } else if (scale >= 1) {
+          target.setAttribute("src", encodeWithinLimit(source));
+        } else {
+          const scaled = document.createElement("canvas");
+          scaled.width = Math.max(1, Math.floor(cw * scale));
+          scaled.height = Math.max(1, Math.floor(ch * scale));
+          const context = scaled.getContext("2d");
+          if (!context) target.setAttribute("src", TRANSPARENT_PIXEL);
+          else {
+            context.drawImage(source, 0, 0, scaled.width, scaled.height);
+            target.setAttribute("src", encodeWithinLimit(scaled));
+            scaled.width = 1;
+            scaled.height = 1;
+          }
+        }
+      } catch { target.setAttribute("src", TRANSPARENT_PIXEL); }
     } else if (tag === "video") {
       target = document.createElementNS(XHTML_NS, "img");
       const poster = (element as HTMLVideoElement).poster;
@@ -1245,8 +1274,13 @@ function cloneVisual(
 
   const body = cloneNode(root) as HTMLElement | null;
   if (!body) throw new Error("EMPTY_PAGE");
-  if (isLocalRoot) {
-    body.setAttribute("style", `${body.getAttribute("style") || ""};${normalizedFallbackRootCss(rootRect.width, rootRect.height)}`);
+  if (isLocalRoot || options.rootBox) {
+    const box = options.rootBox ?? { width: rootRect.width, height: rootRect.height };
+    body.setAttribute("style", `${body.getAttribute("style") || ""};${normalizedFallbackRootCss(box.width, box.height)}`);
+  }
+  if (options.omitRootBackgroundColor) {
+    // The structured layer records the background color as its own rect; avoid compositing it twice.
+    body.setAttribute("style", `${body.getAttribute("style") || ""};background-color:transparent!important`);
   }
   if (options.decorationOnly) while (body.firstChild) body.removeChild(body.firstChild);
   const wrapper = document.createElementNS(XHTML_NS, "div");
@@ -1493,8 +1527,9 @@ export async function rasterizeIndependentElement(
   if (!view) throw new Error("EMPTY_PAGE");
   checkpoint(options);
   const rect = element.getBoundingClientRect();
-  const width = Math.ceil(rect.width);
-  const height = Math.ceil(rect.height);
+  const box = options.rootBox ?? { width: Math.ceil(rect.width), height: Math.ceil(rect.height) };
+  const width = box.width;
+  const height = box.height;
   if (width < 1 || height < 1) throw new Error("EMPTY_IMAGE");
   const scaleLimit = Math.min(2, 4096 / width, 8192 / height, Math.sqrt(MAX_LOCAL_RASTER_PIXELS / (width * height)));
   const scale = Math.min(Math.max(0.75, Math.min(view.devicePixelRatio || 1, 2)), scaleLimit);

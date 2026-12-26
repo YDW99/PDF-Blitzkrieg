@@ -85,7 +85,13 @@ class BridgeForegroundService : Service() {
                 synchronized(stateLock) {
                     startInFlight = false
                     if (generation.get() != expectedGen || manuallyStopped) {
-                        serviceExecutor.execute { try { bridge.stop() } catch (_: Throwable) { } }
+                        val stopBridge = Runnable { try { bridge.stop() } catch (_: Throwable) { } }
+                        try {
+                            serviceExecutor.execute(stopBridge)
+                        } catch (_: java.util.concurrent.RejectedExecutionException) {
+                            // onDestroy() already shut the executor down; still release the socket/threads.
+                            Thread(stopBridge, "blitzkrieg-bridge-stop").apply { isDaemon = true }.start()
+                        }
                         return@execute
                     }
                     server = bridge
@@ -150,7 +156,7 @@ class BridgeForegroundService : Service() {
         manuallyStopped = true
         generation.incrementAndGet()
         try {
-            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+            stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Throwable) { }
         stopSelf()
         super.onTimeout(startId, fgsType)
@@ -192,7 +198,7 @@ class BridgeForegroundService : Service() {
         fun start(context: Context, manual: Boolean = true) {
             val intent = Intent(context, BridgeForegroundService::class.java).putExtra(EXTRA_MANUAL, manual)
             try {
-                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+                context.startForegroundService(intent)
             } catch (error: Exception) {
                 lastError = "系统限制了后台启动，请打开 App 后点击「启动本地桥」（${error.javaClass.simpleName}）"
                 Log.w(TAG, "startForegroundService rejected: ${error.javaClass.simpleName}: ${error.message}")

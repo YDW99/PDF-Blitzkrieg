@@ -170,7 +170,7 @@ export function planStructuredSlices(
     // Never merge a tiny tail beyond idealHeight; a small tail may be its own final slice.
     end = Math.min(sourceHeight, end, top + idealHeight);
     if (end - top <= 1e-6) {
-      end = Math.min(sourceHeight, top + Math.min(idealHeight, Math.max(1, idealHeight)));
+      end = Math.min(sourceHeight, top + idealHeight);
       if (end - top <= 1e-6) break;
     }
     // Avoid a tiny trailing slice after this cut: if the leftover would be under 22% of a
@@ -275,6 +275,7 @@ interface FallbackTask {
   ref: string;
   decorationOnly: boolean;
   complex: boolean;
+  options?: CaptureOptions;
 }
 
 function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
@@ -758,9 +759,7 @@ function modernCssColorFallback(input: string): string | null {
       }
       const ctx = sharedColorContext;
       if (ctx) {
-        ctx.fillStyle = "#000000";
-        ctx.fillStyle = input;
-        // Reject inputs the canvas parser ignored (fillStyle stays #000000 or prior value):
+        // Reject inputs the canvas parser ignored (fillStyle stays at the sentinel):
         // set a sentinel first to distinguish invalid strings from valid black.
         ctx.fillStyle = "#010203";
         ctx.fillStyle = input;
@@ -877,10 +876,10 @@ function boxShadowRects(style: CSSStyleDeclaration, rect: DOMRect, radius: numbe
   for (const shadow of splitTopLevelCss(raw, ",")) {
     if (count >= 4) break;
     if (/\binset\b/i.test(shadow)) continue;
-    const colorMatch = /(rgba?\([^)]*\)|#[0-9a-f]{3,8})/i.exec(shadow);
+    const colorMatch = /(rgba?\([^)]*\)|oklch\([^)]*\)|oklab\([^)]*\)|color\([^)]*\)|#[0-9a-f]{3,8})/i.exec(shadow);
     if (!colorMatch) continue;
     const colorText = colorMatch[1];
-    const alpha = colorAlpha(colorText);
+    const alpha = shadowColorAlpha(colorText);
     if (!alpha || alpha <= 0) continue;
     const rgb = SHADOW_RGB(colorText);
     if (!rgb) continue;
@@ -1110,6 +1109,15 @@ function colorAlpha(color: string): number | null {
   return 1;
 }
 
+/** Alpha for any CSS color the extractor can resolve (rgb/rgba, hex, or canvas-normalized modern syntax). */
+function shadowColorAlpha(color: string): number | null {
+  const direct = colorAlpha(color);
+  if (direct !== null) return direct;
+  const hex = androidColor(color);
+  if (!hex) return null;
+  return hex.length === 9 ? Number.parseInt(hex.slice(1, 3), 16) / 255 : 1;
+}
+
 /** Resolve one CSS gradient stop position (px / % / calc(100% ± Npx)) against box height. */
 function stopPosition(token: string | undefined, boxHeight: number): number | null {
   if (!token) return null;
@@ -1157,9 +1165,17 @@ export function verticalFadeMask(element: Element, view: Window): VerticalFadeMa
     let body = parts;
     const first = parts[0];
     if (/^to\s|^-?[\d.]+deg$/.test(first)) {
-      const horizontal = /to\s+(left|right)/.test(first) || /^-?(45|90|135|225|270|315)deg$/.test(first);
-      const upward = /to\s+top/.test(first) || /^-?180deg$/.test(first);
-      // Only top-to-bottom fades are supported; horizontal gradients affect single images too rarely.
+      let horizontal = /to\s+(left|right)/.test(first);
+      let upward = /to\s+top/.test(first);
+      const angle = /^(-?[\d.]+)deg$/.exec(first);
+      if (angle) {
+        const deg = ((Number(angle[1]) % 360) + 360) % 360;
+        if (deg === 0) upward = true;
+        else if (deg === 180) upward = false;
+        else if (deg === 90 || deg === 270) horizontal = true;
+        else return null;
+      }
+      // Only top-to-bottom fades are supported; horizontal/diagonal gradients affect single images too rarely.
       if (horizontal && !/to\s+(bottom|top)/.test(first)) return null;
       if (upward) return null;
       body = parts.slice(1);
@@ -1268,8 +1284,31 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   };
   const sourceUrl = document.location?.href || document.baseURI || "";
 
-  const htmlFill = androidColor(view.getComputedStyle(document.documentElement).backgroundColor);
+  const htmlStyle = view.getComputedStyle(document.documentElement);
+  const bodyStyle = view.getComputedStyle(document.body);
+  const htmlFill = androidColor(htmlStyle.backgroundColor);
+  const bodyFill = androidColor(bodyStyle.backgroundColor);
+  const htmlHasBackground = Boolean(htmlFill) || Boolean(htmlStyle.backgroundImage && htmlStyle.backgroundImage !== "none");
   if (htmlFill) record({ type: "rect", x: 0, y: 0, width, height, fill: htmlFill, radius: 0 }, document.documentElement);
+  if (bodyFill && bodyFill !== htmlFill) {
+    if (!htmlHasBackground) {
+      // CSS canvas propagation: a transparent root lets the body background paint the whole canvas.
+      record({ type: "rect", x: 0, y: 0, width, height, fill: bodyFill, radius: 0 }, document.body);
+    } else {
+      const bodyRect = document.body.getBoundingClientRect();
+      const bodyLeft = Math.max(0, bodyRect.left + view.scrollX);
+      const bodyTop = Math.max(0, bodyRect.top + view.scrollY);
+      const bodyRight = Math.min(width, bodyRect.right + view.scrollX);
+      const bodyBottom = Math.min(height, bodyRect.bottom + view.scrollY);
+      if (bodyRight - bodyLeft >= 0.5 && bodyBottom - bodyTop >= 0.5) {
+        record({
+          type: "rect", x: rounded(bodyLeft), y: rounded(bodyTop),
+          width: rounded(bodyRight - bodyLeft), height: rounded(bodyBottom - bodyTop),
+          fill: bodyFill, radius: 0,
+        }, document.body);
+      }
+    }
+  }
 
   const elementVisibleBox = (element: Element): VisibleBox | null => {
     const visible = visibleElementClipBox(document, element);
@@ -1311,7 +1350,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     }, element);
   };
 
-  const addFallback = (element: Element, role: "icon" | "fallback", decorationOnly: boolean, complex: boolean): void => {
+  const addFallback = (
+    element: Element,
+    role: "icon" | "fallback",
+    decorationOnly: boolean,
+    complex: boolean,
+    extra: { options?: CaptureOptions; fullCanvas?: boolean } = {},
+  ): void => {
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const visible = elementVisibleBox(element);
@@ -1319,14 +1364,35 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (fallbackTasks.length >= MAX_LOCAL_FALLBACKS) { fallbackOverflow++; return; }
     const style = view.getComputedStyle(element);
     const ref = `img://${role}-${fallbackTasks.length}`;
-    fallbackTasks.push({ element, ref, decorationOnly, complex });
-    record({
-      type: "image", ref, x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
-      width: rounded(rect.width), height: rounded(rect.height), role, fit: "fill",
-      radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0),
-      ...clipFieldsFor(rect, visible),
-    }, element);
+    fallbackTasks.push({ element, ref, decorationOnly, complex, options: extra.options });
+    if (extra.fullCanvas) {
+      record({ type: "image", ref, x: 0, y: 0, width, height, role, fit: "fill", radius: 0 }, element);
+    } else {
+      record({
+        type: "image", ref, x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
+        width: rounded(rect.width), height: rounded(rect.height), role, fit: "fill",
+        radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0),
+        ...clipFieldsFor(rect, visible),
+      }, element);
+    }
   };
+
+  // html/body background images are painted by the canvas (or body box) but never visited by the
+  // body-scoped walker below; rasterize only that image layer (the color layer was recorded above).
+  if (bodyStyle.backgroundImage && bodyStyle.backgroundImage !== "none") {
+    if (!htmlHasBackground) {
+      addFallback(document.body, "fallback", true, true, {
+        options: { rootBox: { width, height }, omitRootBackgroundColor: true }, fullCanvas: true,
+      });
+    } else {
+      addFallback(document.body, "fallback", true, true, { options: { omitRootBackgroundColor: true } });
+    }
+  }
+  if (htmlStyle.backgroundImage && htmlStyle.backgroundImage !== "none") {
+    addFallback(document.documentElement, "fallback", true, true, {
+      options: { rootBox: { width, height }, omitRootBackgroundColor: true }, fullCanvas: true,
+    });
+  }
 
   // Native form controls paint their value/placeholder on a canvas, not in DOM text nodes.
   // Capture the visible text (input value or placeholder, textarea lines, selected option)
@@ -1350,6 +1416,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // just the glyph with the page's own loaded icon font into a small transparent PNG.
   let pseudoIcons = 0;
   let pseudoIconFailures = 0;
+  let pseudoIconCharacters = 0;
+  const MAX_PSEUDO_ICON_SIDE = 512;
+  const MAX_PSEUDO_ICON_PIXELS = MAX_PSEUDO_ICON_SIDE * MAX_PSEUDO_ICON_SIDE;
+  const MAX_PSEUDO_ICON_BYTES = 5 * 1024 * 1024;
   const elementZoom = (element: Element): number => {
     let zoom = 1;
     for (let node: Element | null = element; node; node = node.parentElement) {
@@ -1381,6 +1451,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const width = rect.width;
       const height = rect.height;
       if (!(width >= 2 && height >= 2)) continue;
+      if (width > MAX_PSEUDO_ICON_SIDE || height > MAX_PSEUDO_ICON_SIDE || width * height > MAX_PSEUDO_ICON_PIXELS) {
+        pseudoIconFailures++;
+        continue;
+      }
       const canvas = document.createElement("canvas");
       const scale = 2;
       canvas.width = Math.max(1, Math.ceil(width * scale));
@@ -1409,8 +1483,15 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       let dataUrl = "";
       try { dataUrl = typeof canvas.toDataURL === "function" ? canvas.toDataURL("image/png") : ""; } catch { dataUrl = ""; }
       if (!dataUrl.startsWith("data:image/png;base64,")) { pseudoIconFailures++; continue; }
+      const iconData = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      if (!iconData || iconData.length * 3 / 4 > MAX_PSEUDO_ICON_BYTES ||
+        pseudoIconCharacters + iconData.length > MAX_TOTAL_IMAGE_CHARS) {
+        pseudoIconFailures++;
+        continue;
+      }
+      pseudoIconCharacters += iconData.length;
       const ref = `img://pseudo-icon-${pseudoIcons++}`;
-      resources[ref] = { mime: "image/png", data: dataUrl.slice(dataUrl.indexOf(",") + 1) };
+      resources[ref] = { mime: "image/png", data: iconData };
       record({
         type: "image", ref, x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
         width: rounded(width), height: rounded(height), role: "icon", fit: "fill",
@@ -1476,6 +1557,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         if (Number.isFinite(placeholderOpacity) && placeholderOpacity <= 0) return;
       }
       if (!color) color = "#757575";
+      if (Number.isFinite(placeholderOpacity) && placeholderOpacity < 1) {
+        // color is already an Android #RRGGBB/#AARRGGBB value; do not parse it as CSS #RRGGBBAA.
+        const baseAlpha = color.length === 9 ? Number.parseInt(color.slice(1, 3), 16) / 255 : 1;
+        const alpha = Math.round(Math.max(0, Math.min(1, baseAlpha * placeholderOpacity)) * 255);
+        if (alpha <= 0) return;
+        color = `#${alpha.toString(16).padStart(2, "0")}${color.slice(-6)}`.toUpperCase();
+      }
     } else if (!color) return;
     const weight = Number.parseInt(fontWeight, 10);
     const bold = /bold/i.test(fontWeight) || (Number.isFinite(weight) && weight >= 600);
@@ -1623,7 +1711,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   let cursor = 0;
   let failedFallbacks = 0;
   let complexFallbacks = 0;
-  let totalCharacters = 0;
+  let totalCharacters = pseudoIconCharacters;
   const failedRefs = new Set<string>();
   const fallbackWarnings: string[] = [];
   let fatal = false;
@@ -1635,7 +1723,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const task = fallbackTasks[index];
       try {
         const resource = await rasterizeIndependentElement(document, task.element, {
-          ...options, decorationOnly: task.decorationOnly,
+          ...options, ...(task.options || {}), decorationOnly: task.decorationOnly,
         });
         if (totalCharacters + resource.data.length > MAX_TOTAL_IMAGE_CHARS) {
           // Stop starting new fallbacks but keep layout, text and already completed images.

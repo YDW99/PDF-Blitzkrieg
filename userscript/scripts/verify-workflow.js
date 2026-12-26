@@ -6,6 +6,7 @@ async page => {
   const config = { ...injected, ...pageConfig };
   const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const output = config.outputDir || `/tmp/pdf-blitzkrieg-verify/${nonce}-workflow`;
+  const userscriptPath = config.userscriptPath || (typeof process !== "undefined" && process.env?.BK_USERSCRIPT_PATH) || "dist/Blitzkrieg-Extractor.user.js";
   const target = await page.context().newPage();
   const submissions = [];
   let postAttempts = 0;
@@ -112,7 +113,7 @@ async page => {
       if (!response.ok) throw new Error(`userscript fetch failed HTTP ${response.status}`);
       userscriptSource = await response.text();
     } else {
-      const handle = await target.addScriptTag({ path: config.userscriptPath || "/mnt/agents/output/app/userscript/dist/Blitzkrieg-Extractor.user.js" });
+      const handle = await target.addScriptTag({ path: userscriptPath });
       void handle;
       const menusAfterPathLoad = await target.evaluate(() => window.__pdfTestMenus.length);
       if (menusAfterPathLoad === 0) throw new Error("userscript did not install menus from path");
@@ -129,7 +130,7 @@ async page => {
       const sourceMeta = await target.evaluate(() => document.querySelector("script:last-of-type")?.textContent || "");
       userscriptVersion = sourceMeta.match(/\/\/ @version\s+([^\s]+)/)?.[1] || (config.expectedVersion || "loaded-by-path");
     }
-    const bundleSha256 = await sha256Hex(userscriptSource || `path:${config.userscriptPath || "dist"}`);
+    const bundleSha256 = await sha256Hex(userscriptSource || `path:${userscriptPath}`);
     // Strict 401 check for wrong token over the mocked bridge (including CORS preflight).
     phase = "authProbe";
     let authProbe;

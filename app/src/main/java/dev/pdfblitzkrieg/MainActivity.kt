@@ -31,6 +31,8 @@ import dev.pdfblitzkrieg.core.Meta
 import dev.pdfblitzkrieg.core.PageContent
 import dev.pdfblitzkrieg.core.PageContentContract
 import dev.pdfblitzkrieg.core.TextRun
+import org.json.JSONObject
+import java.io.File
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
@@ -51,6 +53,8 @@ class MainActivity : Activity() {
     private lateinit var sharedSection: LinearLayout
     private lateinit var sharedPreview: TextView
     private var sharedPayload: SharedPayload? = null
+    private var pendingPairingToken: String? = null
+    private var pendingPairingOrigin: String? = null
     private var lastUri: Uri? = null
     private var cleanupRunning = false
     private var pairingDialog: AlertDialog? = null
@@ -79,7 +83,12 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(8, 15, 28)
         setContentView(buildContent())
         DirectPdfRunner.addListener(directStateListener)
-        handleIntent(intent)
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+        } else {
+            restoreSharedPayload(savedInstanceState)
+            restorePendingPairing(savedInstanceState)
+        }
         if (!BridgeForegroundService.running && !BridgeForegroundService.manuallyStopped) {
             BridgeForegroundService.start(this, manual = false)
         }
@@ -104,6 +113,15 @@ class MainActivity : Activity() {
     override fun onPause() {
         handler.removeCallbacks(refresh)
         super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (sharedPayload != null) outState.putBoolean(STATE_SHARED_PAYLOAD, true)
+        pendingPairingToken?.let { candidate ->
+            outState.putString(STATE_PENDING_PAIRING_TOKEN, candidate)
+            outState.putString(STATE_PENDING_PAIRING_ORIGIN, pendingPairingOrigin)
+        }
     }
 
     override fun onDestroy() {
@@ -213,13 +231,106 @@ class MainActivity : Activity() {
         return scroll
     }
 
-    private fun handleIntent(intent: Intent) {
-        ShareInlet.extract(intent)?.let { payload ->
-            sharedPayload = payload
-            sharedSection.visibility = View.VISIBLE
-            sharedPreview.text = payload.text.take(1_200)
+    private fun showSharedPayload(payload: SharedPayload, notify: Boolean, persist: Boolean) {
+        sharedPayload = payload
+        if (persist) persistSharedPayload(payload)
+        sharedSection.visibility = View.VISIBLE
+        sharedPreview.text = payload.text.take(1_200)
+        if (notify) {
             toast(if (payload.truncatedInput) "已接收内容（超长部分已按预算截断），请确认后生成" else "已接收内容，请确认后生成")
         }
+    }
+
+    private fun persistSharedPayload(payload: SharedPayload) {
+        // Keep the up-to-1M-char body out of the Binder transaction buffer used by saved state.
+        try {
+            val json = JSONObject()
+                .put("title", payload.title)
+                .put("text", payload.text)
+                .put("truncated", payload.truncatedInput)
+            val target = File(filesDir, SHARED_PAYLOAD_FILE)
+            val temp = File(filesDir, "$SHARED_PAYLOAD_FILE.tmp")
+            temp.writeText(json.toString(), Charsets.UTF_8)
+            if (!temp.renameTo(target)) {
+                target.writeText(json.toString(), Charsets.UTF_8)
+                temp.delete()
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun restoreSharedPayload(savedInstanceState: Bundle) {
+        if (!savedInstanceState.getBoolean(STATE_SHARED_PAYLOAD, false)) return
+        val file = File(filesDir, SHARED_PAYLOAD_FILE)
+        if (!file.exists()) return
+        try {
+            val json = JSONObject(file.readText(Charsets.UTF_8))
+            val text = json.optString("text", "")
+            if (text.isEmpty()) return
+            showSharedPayload(
+                SharedPayload(
+                    json.optString("title", "Shared page"),
+                    text,
+                    json.optBoolean("truncated", false),
+                ),
+                notify = false,
+                persist = false,
+            )
+        } catch (_: Throwable) { }
+    }
+
+    private fun restorePendingPairing(savedInstanceState: Bundle) {
+        val candidate = savedInstanceState.getString(STATE_PENDING_PAIRING_TOKEN) ?: return
+        val origin = savedInstanceState.getString(STATE_PENDING_PAIRING_ORIGIN) ?: "外部应用"
+        val currentToken = tokens.token()
+        val decision = decideBridgePairing(currentToken, candidate)
+        if (decision.mode == PairingMode.CONFIRM_REQUIRED) {
+            showPairingConfirmationDialog(candidate, origin, currentToken)
+        }
+    }
+
+    private fun showPairingConfirmationDialog(candidate: String, origin: String, currentToken: String) {
+        if (pairingDialog?.isShowing == true) {
+            toast("已有令牌替换确认对话框，请先处理后再发起新的配对请求")
+            return
+        }
+        pendingPairingToken = candidate
+        pendingPairingOrigin = origin
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("是否用新令牌替换当前令牌？")
+            .setMessage(
+                "来源：$origin\n\n" +
+                    "当前令牌尾号：…${currentToken.takeLast(6)}\n" +
+                    "新令牌尾号：…${candidate.takeLast(6)}\n\n" +
+                    "只有你确认替换后，新令牌才会写入并用于本地桥；未确认前当前令牌保持不变。",
+            )
+            .setPositiveButton("替换并启动") { _, _ ->
+                try {
+                    tokens.adopt(candidate)
+                    tokenValue.text = candidate
+                    BridgeForegroundService.start(this, manual = true)
+                    toast("已替换令牌并启动本地桥")
+                } catch (error: Throwable) {
+                    toast("令牌替换失败：${error.message ?: error.javaClass.simpleName}")
+                }
+            }
+            .setNegativeButton("保留原令牌启动") { _, _ ->
+                BridgeForegroundService.start(this, manual = true)
+                toast("已保留原令牌启动本地桥")
+            }
+            .setNeutralButton("取消", null)
+            .setOnDismissListener {
+                pairingDialog = null
+                pendingPairingToken = null
+                pendingPairingOrigin = null
+            }
+            .create()
+        pairingDialog = dialog
+        dialog.setCancelable(false)
+        dialog.show()
+    }
+
+    private fun handleIntent(intent: Intent) {
+        ShareInlet.extract(intent)?.let { payload -> showSharedPayload(payload, notify = true, persist = true) }
         if (DeepLinkInlet.isGenerate(intent)) {
             val currentToken = tokens.token()
             val decision = decideBridgePairing(currentToken, DeepLinkInlet.rawToken(intent))
@@ -234,39 +345,8 @@ class MainActivity : Activity() {
                 }
                 PairingMode.CONFIRM_REQUIRED -> {
                     val candidate = decision.candidateToken ?: return
-                    if (pairingDialog?.isShowing == true) {
-                        toast("已有令牌替换确认对话框，请先处理后再发起新的配对请求")
-                        return
-                    }
                     val origin = intent.data?.let { "${it.scheme}://${it.host}" } ?: "外部应用"
-                    val dialog = AlertDialog.Builder(this)
-                        .setTitle("是否用新令牌替换当前令牌？")
-                        .setMessage(
-                            "来源：$origin\n\n" +
-                                "当前令牌尾号：…${currentToken.takeLast(6)}\n" +
-                                "新令牌尾号：…${candidate.takeLast(6)}\n\n" +
-                                "只有你确认替换后，新令牌才会写入并用于本地桥；未确认前当前令牌保持不变。",
-                        )
-                        .setPositiveButton("替换并启动") { _, _ ->
-                            try {
-                                tokens.adopt(candidate)
-                                tokenValue.text = candidate
-                                BridgeForegroundService.start(this, manual = true)
-                                toast("已替换令牌并启动本地桥")
-                            } catch (error: Throwable) {
-                                toast("令牌替换失败：${error.message ?: error.javaClass.simpleName}")
-                            }
-                        }
-                        .setNegativeButton("保留原令牌启动") { _, _ ->
-                            BridgeForegroundService.start(this, manual = true)
-                            toast("已保留原令牌启动本地桥")
-                        }
-                        .setNeutralButton("取消", null)
-                        .setOnDismissListener { pairingDialog = null }
-                        .create()
-                    pairingDialog = dialog
-                    dialog.setCancelable(false)
-                    dialog.show()
+                    showPairingConfirmationDialog(candidate, origin, currentToken)
                 }
             }
         }
@@ -453,6 +533,10 @@ class MainActivity : Activity() {
         private val MUTED = Color.rgb(174, 190, 211)
         private val ACCENT = Color.rgb(251, 191, 36)
         private val BUTTON = Color.rgb(25, 40, 63)
+        private const val SHARED_PAYLOAD_FILE = "direct-share-payload.json"
+        private const val STATE_SHARED_PAYLOAD = "shared_payload_present"
+        private const val STATE_PENDING_PAIRING_TOKEN = "pending_pairing_token"
+        private const val STATE_PENDING_PAIRING_ORIGIN = "pending_pairing_origin"
     }
 }
 

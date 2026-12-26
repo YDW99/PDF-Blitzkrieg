@@ -24,7 +24,6 @@ export interface ExtractionResult {
 const ignored = "script,style,noscript,nav,form,aside,svg,canvas,iframe,footer,[role='navigation'],[role='contentinfo']";
 const negativeMarker = /comment|sidebar|footer|nav|menu|related|recommend|cookie|consent|paywall|subscribe/i;
 const BLOCK_BOUNDARY = /^(H[1-6]|P|LI|BLOCKQUOTE|PRE|TABLE|IMG|DIV|SECTION|ARTICLE|MAIN|UL|OL)$/;
-const nestedTextBlocks = "p,li,blockquote,pre,h1,h2,h3,h4,h5,h6";
 
 // Native Contract.kt Limits for v1 article blocks.
 const MAX_ARTICLE_PAGES = 500;
@@ -157,24 +156,6 @@ function mergeRuns(runs: Record<string, unknown>[], collapseWhitespace: boolean)
   return merged.filter(run => String(run.text).length > 0);
 }
 
-function runsFor(element: Element): Record<string, unknown>[] {
-  const document = element.ownerDocument;
-  const walker = document.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */);
-  const runs: Record<string, unknown>[] = [];
-  const isPre = element.tagName === "PRE";
-  let current = walker.nextNode();
-  while (current) {
-    const text = current.textContent || "";
-    const parent = current.parentElement;
-    const nearestTextBlock = parent?.closest(nestedTextBlocks);
-    if (text && parent && nearestTextBlock === element && !parent.closest(ignored) && !hidden(parent)) {
-      runs.push({ text, bold: Boolean(parent.closest("strong,b")), size: 16, color: "#111111" });
-    }
-    current = walker.nextNode();
-  }
-  return mergeRuns(runs, !isPre);
-}
-
 function paragraphBlocksFromRuns(runs: Record<string, unknown>[]): Record<string, unknown>[] {
   if (!runs.some(run => String(run.text).trim())) return [];
   const blocks: Record<string, unknown>[] = [];
@@ -187,10 +168,32 @@ function paragraphBlocksFromRuns(runs: Record<string, unknown>[]): Record<string
     let remaining = String(run.text);
     while (remaining.length) {
       const room = MAX_ARTICLE_PARAGRAPH_CHARS - chars;
-      const piece = remaining.length > room ? remaining.slice(0, room).replace(/[\uD800-\uDBFF]$/, "") : remaining;
-      if (piece.length) current.push({ ...run, text: piece });
+      if (remaining.length <= room) {
+        current.push({ ...run, text: remaining });
+        chars += remaining.length;
+        remaining = "";
+        if (chars >= MAX_ARTICLE_PARAGRAPH_CHARS) flush();
+        break;
+      }
+      let end = room;
+      const last = remaining.charCodeAt(end - 1);
+      if (last >= 0xD800 && last <= 0xDBFF) {
+        const next = remaining.charCodeAt(end);
+        if (next >= 0xDC00 && next <= 0xDFFF) {
+          // The chunk boundary would split a valid surrogate pair: keep the pair for the next chunk.
+          if (end <= 1) { flush(); continue; }
+          end -= 1;
+        } else {
+          // Lone high surrogate at the boundary: drop it instead of emitting corrupt UTF-16.
+          remaining = remaining.slice(0, end - 1) + remaining.slice(end);
+          if (!remaining.length) break;
+          continue;
+        }
+      }
+      const piece = remaining.slice(0, end);
+      current.push({ ...run, text: piece });
       chars += piece.length;
-      remaining = remaining.slice(piece.length);
+      remaining = remaining.slice(end);
       if (chars >= MAX_ARTICLE_PARAGRAPH_CHARS) flush();
     }
   }
@@ -238,7 +241,7 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function mimeOf(bytes: Uint8Array, _declared: string): string {
+function mimeOf(bytes: Uint8Array): string {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
@@ -318,10 +321,10 @@ async function rasterizeSvg(bytes: Uint8Array, widthHint: number): Promise<{ mim
   }
 }
 
-function validateImage(bytes: Uint8Array, declared: string, allowBrowserFormats = false): { mime: string; data: string } {
+function validateImage(bytes: Uint8Array, allowBrowserFormats = false): { mime: string; data: string } {
   if (bytes.length === 0) throw new Error("EMPTY_IMAGE");
   if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
-  const mime = mimeOf(bytes, declared.trim().toLowerCase());
+  const mime = mimeOf(bytes);
   const supported = ["image/png", "image/jpeg", "image/webp"];
   if (allowBrowserFormats) supported.push("image/avif");
   if (!mime || !supported.includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
@@ -343,7 +346,7 @@ export async function imageResource(image: PendingImage, options: ImageResourceO
       bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     } else bytes = new TextEncoder().encode(decodeURIComponent(match[3]));
     if (looksLikeSvg(bytes) || /image\/svg\+xml/i.test(match[1] || "")) return rasterizeSvg(bytes, image.widthHint || 0);
-    return validateImage(bytes, match[1] || "", options.allowBrowserFormats === true);
+    return validateImage(bytes, options.allowBrowserFormats === true);
   }
   if (!/^https?:\/\//i.test(image.url)) throw new Error("UNSUPPORTED_IMAGE_URL");
   let lastError: unknown = new Error("NETWORK");
@@ -376,7 +379,7 @@ export async function imageResource(image: PendingImage, options: ImageResourceO
       const headers = String((response as RawResponseWithHeaders).responseHeaders || "");
       const declared = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() || "";
       if (looksLikeSvg(bytes) || /image\/svg\+xml/i.test(declared)) return rasterizeSvg(bytes, image.widthHint || 0);
-      return validateImage(bytes, declared, options.allowBrowserFormats === true);
+      return validateImage(bytes, options.allowBrowserFormats === true);
     } catch (error) {
       throwIfAborted(options.signal);
       lastError = error;
@@ -448,57 +451,38 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
     pushBlock({ type: "image", ref, widthHint });
   };
 
-  const appendInline = (node: Node, runs: Record<string, unknown>[], stopAtBlocks: boolean): boolean => {
-    // Returns true when a block boundary interrupted the inline run.
+  const visitInlineNode = (node: Node, runs: Record<string, unknown>[], flush: () => void): void => {
     if (node.nodeType === 3) {
       const text = node.textContent || "";
       const parent = (node as Text).parentElement;
       if (text && parent) runs.push({ text, bold: Boolean(parent.closest("strong,b")), size: 16, color: "#111111" });
-      return false;
+      return;
     }
-    if (node.nodeType !== 1) return false;
+    if (node.nodeType !== 1) return;
     const el = node as Element;
-    if (stopAtBlocks && BLOCK_BOUNDARY.test(el.tagName)) return true;
-    if (excluded(el, root)) return false;
-    for (const child of Array.from(el.childNodes)) {
-      if (appendInline(child, runs, true)) return true;
+    if (BLOCK_BOUNDARY.test(el.tagName)) {
+      // Preserve DOM order for nested images/tables/headings: close the current inline run first.
+      flush();
+      visitElement(el);
+      return;
     }
-    return false;
+    if (excluded(el, root)) return;
+    for (const child of Array.from(el.childNodes)) visitInlineNode(child, runs, flush);
   };
 
   const visitChildren = (container: Element) => {
-    let inlineRuns: Record<string, unknown>[] = [];
+    const inlineRuns: Record<string, unknown>[] = [];
+    const isPre = container.tagName === "PRE";
     const flushInline = () => {
       if (!inlineRuns.length) return;
-      const merged = mergeRuns(inlineRuns, container.tagName !== "PRE");
-      inlineRuns = [];
+      const merged = mergeRuns(inlineRuns, !isPre);
+      // Clear in place so recursive inline traversal keeps appending to the live buffer.
+      inlineRuns.length = 0;
       emitParagraphRuns(merged);
     };
     for (const child of Array.from(container.childNodes)) {
       if (budgetFull) { flushInline(); return; }
-      if (child.nodeType === 3) {
-        const textNode = child as Text;
-        if (textNode.textContent && textNode.parentElement) {
-          inlineRuns.push({ text: textNode.textContent, bold: false, size: 16, color: "#111111" });
-        }
-        continue;
-      }
-      if (child.nodeType !== 1) continue;
-      const el = child as Element;
-      if (BLOCK_BOUNDARY.test(el.tagName)) {
-        flushInline();
-        visitElement(el);
-      } else {
-        // Inline formatting element: collect its direct text unless it hides a block boundary.
-        if (!excluded(el, root)) {
-          for (const sub of Array.from(el.childNodes)) {
-            if (sub.nodeType === 1 && BLOCK_BOUNDARY.test((sub as Element).tagName)) {
-              flushInline();
-              visitElement(sub as Element);
-            } else appendInline(sub, inlineRuns, false);
-          }
-        }
-      }
+      visitInlineNode(child, inlineRuns, flushInline);
     }
     flushInline();
   };
@@ -510,10 +494,6 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
     if (/^H[1-6]$/.test(element.tagName)) {
       const text = (element.textContent || "").trim();
       if (text) pushBlock({ type: "heading", level: Number(element.tagName[1]), text });
-      return;
-    }
-    if (["P", "LI", "BLOCKQUOTE", "PRE"].includes(element.tagName)) {
-      emitParagraphRuns(runsFor(element));
       return;
     }
     visitChildren(element);
