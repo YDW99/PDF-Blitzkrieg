@@ -1,8 +1,8 @@
-> **版本说明（v0.3.14，2026-12-26）**：当前版本为 App `0.3.14`（versionCode 23）与油猴脚本 `0.3.14`。本文档正文主体写于 v0.3.5，作为架构与流程基线保留；v0.3.6–v0.3.14 的增量与修复清单以根目录 `README.md` 的「v0.3.14 范围与当前改进」为准。文中如出现 `0.3.5` 版本号、旧哈希、旧版 verifier release profile 或旧签名证书 `e1758d37…`，均属 v0.3.5 历史记录，不适用于当前版本（当前 debug 证书 `f4454d9c…92ba`）。
+> **版本说明（v0.3.15，2026-12-26）**：当前版本为 App `0.3.15`（versionCode 24）与油猴脚本 `0.3.15`。本文档正文主体写于 v0.3.5，作为架构与流程基线保留；v0.3.6–v0.3.15 的增量与修复清单以根目录 `README.md` 的「v0.3.15 范围与当前改进」为准。文中如出现 `0.3.5` 版本号、旧哈希、旧版 verifier release profile 或旧签名证书 `e1758d37…`，均属 v0.3.5 历史记录，不适用于当前版本（v0.3.6–v0.3.14 历史 debug 证书 `f4454d9c…92ba`；v0.3.15 APK 待构建后验签确认）。
 
 # Verifier 索引
 
-## 当前版本：v0.3.4／versionCode 13／油猴脚本 0.3.4
+## 当前版本：v0.3.15／versionCode 24／油猴脚本 0.3.15
 
 当前版本采用统一的活跃验收工具集 `verifier/tool/` 与发布配置 `verifier/releases/`。**`v1`–`v6` 子目录、各版本 `acceptance.md` 与根 `verify_artifact.py` 作为历史版本的冻结快照原路径、原字节保留**，只用于复核对应历史批次，**不再作为当前版本的验收入口，也不要照抄旧脚本里的 Usage 路径运行**。
 
@@ -26,13 +26,15 @@
 python3 verifier/tool/clean_build.py   --ws /tmp/pdfb-v034-clean-ws   --out /tmp/pdfb-v034-build-result.json   --runs-dir verifier/runs   --run-id-prefix <全新的三位数字前缀>   # 绝不复用已有编号；本版有效记录编号见下节
 
 # 2. 发布产物严格验收（--require-device 在连接真机/模拟器时强制 L3 instrumentation 必须执行并通过）
+#    注意：当前 v0.3.15 profile 为 record-only（profileKind="record-only"），verify_release.py 会明确拒绝执行；
+#    以下可运行示例沿用历史 v0.3.4 路径，新版本发布时需先构建 APK 并生成包含 paths/tools/... 的可运行 profile。
 python3 verifier/tool/verify_release.py   --profile verifier/releases/v0.3.4.json   --build-result /tmp/pdfb-v034-build-result.json   --out verifier/runs/<全新编号>-v034-release-verification.json
 
 # 3. 验收工具自身单元测试（18 项，覆盖陈旧 .exit、启动失败 127、超时杀孙进程、symlink、额外源码、skip 等）
 cd verifier/tool && python3 -m unittest test_tool.py -v
 ```
 
-### v0.3.4 当前有效证据与测试统计
+### v0.3.4 历史有效证据与测试统计（非 v0.3.15 验收证据）
 
 - **统一验收器结论**：`PASS_LOCAL_ONLY_DEVICE_NOT_RUN`（`allChecksPassed=true`，`deviceInstrumentation="NOT_RUN"`），完整机器可读报告见 `verifier/runs/341-v034-release-verification-result.json`（同名/日志凭证见 `verifier/runs/` 相邻编号记录）。含义：本地 JVM 单测、脚本单测与类型检查、干净构建脚本重建、六方字节一致、APK 签名/包信息/ZIP CRC、字体端到端审计、历史证据保全与验收工具自测全部通过；**L3 设备 instrumentation 因本环境无设备未执行，不冒充通过**。
 - **测试统计（来自干净构建工作区原始 XML 与 TAP 日志，SHA-256 绑定构建清单）**：

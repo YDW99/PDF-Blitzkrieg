@@ -168,15 +168,32 @@ function paragraphBlocksFromRuns(runs: Record<string, unknown>[]): Record<string
     let remaining = String(run.text);
     while (remaining.length) {
       const room = MAX_ARTICLE_PARAGRAPH_CHARS - chars;
-      const piece = remaining.length > room ? remaining.slice(0, room).replace(/[\uD800-\uDBFF]$/, "") : remaining;
-      if (!piece.length) {
-        // Lone high surrogate at a chunk boundary: drop one UTF-16 unit so progress is guaranteed.
-        remaining = remaining.slice(1);
-        continue;
+      if (remaining.length <= room) {
+        current.push({ ...run, text: remaining });
+        chars += remaining.length;
+        remaining = "";
+        if (chars >= MAX_ARTICLE_PARAGRAPH_CHARS) flush();
+        break;
       }
+      let end = room;
+      const last = remaining.charCodeAt(end - 1);
+      if (last >= 0xD800 && last <= 0xDBFF) {
+        const next = remaining.charCodeAt(end);
+        if (next >= 0xDC00 && next <= 0xDFFF) {
+          // The chunk boundary would split a valid surrogate pair: keep the pair for the next chunk.
+          if (end <= 1) { flush(); continue; }
+          end -= 1;
+        } else {
+          // Lone high surrogate at the boundary: drop it instead of emitting corrupt UTF-16.
+          remaining = remaining.slice(0, end - 1) + remaining.slice(end);
+          if (!remaining.length) break;
+          continue;
+        }
+      }
+      const piece = remaining.slice(0, end);
       current.push({ ...run, text: piece });
       chars += piece.length;
-      remaining = remaining.slice(piece.length);
+      remaining = remaining.slice(end);
       if (chars >= MAX_ARTICLE_PARAGRAPH_CHARS) flush();
     }
   }
@@ -454,12 +471,13 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
   };
 
   const visitChildren = (container: Element) => {
-    let inlineRuns: Record<string, unknown>[] = [];
+    const inlineRuns: Record<string, unknown>[] = [];
     const isPre = container.tagName === "PRE";
     const flushInline = () => {
       if (!inlineRuns.length) return;
       const merged = mergeRuns(inlineRuns, !isPre);
-      inlineRuns = [];
+      // Clear in place so recursive inline traversal keeps appending to the live buffer.
+      inlineRuns.length = 0;
       emitParagraphRuns(merged);
     };
     for (const child of Array.from(container.childNodes)) {

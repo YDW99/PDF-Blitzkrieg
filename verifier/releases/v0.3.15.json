@@ -1,0 +1,46 @@
+{
+  "release": "v0.3.15",
+  "profileKind": "record-only",
+  "appVersion": "0.3.15",
+  "versionCode": 24,
+  "packageName": "dev.pdfblitzkrieg",
+  "minSdk": "26",
+  "targetSdk": "35",
+  "deviceInstrumentationRequired": false,
+  "script": {
+    "version": "0.3.15",
+    "sha256": "89ad6a201d5de8fd9d7a79cd7b08866250f84fb7bac74cc55f220c1e21928580",
+    "bytes": 238329,
+    "gitBlob": "1cbc91ce72ee317a90862cafa8c13c2ff0f930d7"
+  },
+  "apk": {
+    "status": "NOT_BUILT",
+    "reason": "No Android SDK / JDK 17 in this environment; build with gradle :app:assembleDebug and verify signature/overwrite compatibility before release",
+    "certSha256": null,
+    "certNote": "v0.3.15 certificate not verified yet; historical v0.3.6-v0.3.14 debug cert f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba is reference only",
+    "packageName": "dev.pdfblitzkrieg",
+    "versionCode": "24",
+    "appVersion": "0.3.15",
+    "minSdk": "26",
+    "targetSdk": "35"
+  },
+  "font": {
+    "sha256": "c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93",
+    "bytes": 13253900
+  },
+  "scriptTestsInRepo": {
+    "tests": 167,
+    "pass": 167,
+    "fail": 0,
+    "skipped": 0,
+    "note": "full userscript suite passes including v0.3.15 regression tests"
+  },
+  "pythonToolTests": {
+    "tests": 18,
+    "pass": 18,
+    "fail": 0
+  },
+  "deviceVerification": "NOT_RUN (no Android SDK/device/emulator in this environment)",
+  "performanceBenchmark": "NOT_RUN (no Android device or Chromium baseline in this environment)",
+  "historicalBaseline": "verifier/runs and verifier/releases/v0.3.4.json, v0.3.5.json, v0.3.14.json remain as historical records"
+}

@@ -1378,16 +1378,28 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   };
 
   // html/body background images are painted by the canvas (or body box) but never visited by the
-  // body-scoped walker below; rasterize only that decoration layer, bounded like any local fallback.
+  // body-scoped walker below; rasterize only that image layer (the color layer was recorded above).
   if (bodyStyle.backgroundImage && bodyStyle.backgroundImage !== "none") {
     if (!htmlHasBackground) {
-      addFallback(document.body, "fallback", true, true, { options: { rootBox: { width, height } }, fullCanvas: true });
+      addFallback(document.body, "fallback", true, true, {
+        options: { rootBox: { width, height }, omitRootBackgroundColor: true }, fullCanvas: true,
+      });
     } else {
-      addFallback(document.body, "fallback", true, true);
+      // Body background paints its border box (not the margin area): normalize the cloned root to
+      // the body box so margins do not offset or clip the rasterized background.
+      const bodyBox = document.body.getBoundingClientRect();
+      addFallback(document.body, "fallback", true, true, {
+        options: {
+          rootBox: { width: Math.ceil(bodyBox.width), height: Math.ceil(bodyBox.height) },
+          omitRootBackgroundColor: true,
+        },
+      });
     }
   }
   if (htmlStyle.backgroundImage && htmlStyle.backgroundImage !== "none") {
-    addFallback(document.documentElement, "fallback", true, true, { options: { rootBox: { width, height } }, fullCanvas: true });
+    addFallback(document.documentElement, "fallback", true, true, {
+      options: { rootBox: { width, height }, omitRootBackgroundColor: true }, fullCanvas: true,
+    });
   }
 
   // Native form controls paint their value/placeholder on a canvas, not in DOM text nodes.
@@ -1554,11 +1566,11 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       }
       if (!color) color = "#757575";
       if (Number.isFinite(placeholderOpacity) && placeholderOpacity < 1) {
-        const base = androidColor(color) || "#111111";
-        const baseAlpha = base.length === 9 ? Number.parseInt(base.slice(1, 3), 16) / 255 : 1;
+        // color is already an Android #RRGGBB/#AARRGGBB value; do not parse it as CSS #RRGGBBAA.
+        const baseAlpha = color.length === 9 ? Number.parseInt(color.slice(1, 3), 16) / 255 : 1;
         const alpha = Math.round(Math.max(0, Math.min(1, baseAlpha * placeholderOpacity)) * 255);
         if (alpha <= 0) return;
-        color = `#${alpha.toString(16).padStart(2, "0")}${base.slice(-6)}`.toUpperCase();
+        color = `#${alpha.toString(16).padStart(2, "0")}${color.slice(-6)}`.toUpperCase();
       }
     } else if (!color) return;
     const weight = Number.parseInt(fontWeight, 10);

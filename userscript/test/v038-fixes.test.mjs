@@ -66,8 +66,8 @@ test("v0.3.8: verticalFadeMask treats 180deg/-180deg as to-bottom and rejects 0d
   assert.deepEqual(maskFor("to bottom"), expected);
   assert.deepEqual(maskFor("180deg"), expected);
   assert.deepEqual(maskFor("-180deg"), expected);
-  assert.equal(maskFor("0deg"), null, "0deg fades upward and must not be modelled as top-to-bottom");
-  assert.equal(maskFor("90deg"), null, "horizontal gradients are not vertical fades");
+  assert.equal(maskFor("0deg"), null);
+  assert.equal(maskFor("90deg"), null);
 });
 
 test("v0.3.8: final slice absorbs a footer within 8% overflow instead of spawning a phantom page", () => {

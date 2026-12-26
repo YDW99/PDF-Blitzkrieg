@@ -45,6 +45,8 @@ export interface CaptureOptions {
   omitElements?: WeakSet<Element>;
   /** Internal local-root override for full-canvas background layers (html/body). */
   rootBox?: { width: number; height: number };
+  /** Internal: the structured layer already paints this root's background-color separately. */
+  omitRootBackgroundColor?: boolean;
 }
 
 export interface VisualTextRun {
@@ -1164,8 +1166,29 @@ function cloneVisual(
       target = document.createElementNS(XHTML_NS, "img");
       const source = element as HTMLCanvasElement;
       const encodeWithinLimit = (canvas: HTMLCanvasElement): string => {
-        const data = canvas.toDataURL("image/png");
-        return data.startsWith("data:image/png;base64,") && data.length * 3 / 4 <= 5 * 1024 * 1024 ? data : TRANSPARENT_PIXEL;
+        // Keep the source canvas intact for the later encodedPng retry path; shrink bounded copies
+        // until the PNG fits the 5 MiB contract budget, only falling back to a transparent pixel
+        // when every attempt fails.
+        let current = canvas;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          let data = "";
+          try { data = current.toDataURL("image/png"); } catch { data = ""; }
+          if (data.startsWith("data:image/png;base64,") && data.length * 3 / 4 <= 5 * 1024 * 1024) {
+            if (current !== canvas) { current.width = 1; current.height = 1; }
+            return data;
+          }
+          if (current.width <= 1 && current.height <= 1) break;
+          const next = document.createElement("canvas");
+          next.width = Math.max(1, Math.round(current.width * 0.6));
+          next.height = Math.max(1, Math.round(current.height * 0.6));
+          const nextContext = next.getContext("2d");
+          if (!nextContext) break;
+          try { nextContext.drawImage(current, 0, 0, next.width, next.height); } catch { break; }
+          if (current !== canvas) { current.width = 1; current.height = 1; }
+          current = next;
+        }
+        if (current !== canvas) { current.width = 1; current.height = 1; }
+        return TRANSPARENT_PIXEL;
       };
       try {
         const cw = source.width || 0;
@@ -1272,9 +1295,13 @@ function cloneVisual(
 
   const body = cloneNode(root) as HTMLElement | null;
   if (!body) throw new Error("EMPTY_PAGE");
-  if (isLocalRoot) {
+  if (isLocalRoot || options.rootBox) {
     const box = options.rootBox ?? { width: rootRect.width, height: rootRect.height };
     body.setAttribute("style", `${body.getAttribute("style") || ""};${normalizedFallbackRootCss(box.width, box.height)}`);
+  }
+  if (options.omitRootBackgroundColor) {
+    // The structured layer records the background color as its own rect; avoid compositing it twice.
+    body.setAttribute("style", `${body.getAttribute("style") || ""};background-color:transparent!important`);
   }
   if (options.decorationOnly) while (body.firstChild) body.removeChild(body.firstChild);
   const wrapper = document.createElementNS(XHTML_NS, "div");

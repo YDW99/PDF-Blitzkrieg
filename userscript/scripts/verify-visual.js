@@ -8,7 +8,7 @@ async page => {
   const config = { ...injected, ...pageConfig };
   const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const output = config.outputDir || `/tmp/pdf-blitzkrieg-verify/${nonce}-visual`;
-  const bundlePath = config.bundlePath || (typeof process !== "undefined" && process.env?.BK_BUNDLE_PATH) || "test/.build/visual-browser.js";
+  const bundlePath = config.bundlePath || (typeof process !== "undefined" && process.env?.BK_VISUAL_BUNDLE_PATH) || "test/.build/visual-browser.js";
   const target = await page.context().newPage();
   const consoleErrors = [];
   const expectedConsoleErrors = [];

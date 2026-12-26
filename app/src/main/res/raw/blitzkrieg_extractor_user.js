@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.3.14
+// @version      0.3.15
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -472,14 +472,33 @@
       let remaining = String(run.text);
       while (remaining.length) {
         const room = MAX_ARTICLE_PARAGRAPH_CHARS - chars;
-        const piece = remaining.length > room ? remaining.slice(0, room).replace(/[\uD800-\uDBFF]$/, "") : remaining;
-        if (!piece.length) {
-          remaining = remaining.slice(1);
-          continue;
+        if (remaining.length <= room) {
+          current.push(__spreadProps(__spreadValues({}, run), { text: remaining }));
+          chars += remaining.length;
+          remaining = "";
+          if (chars >= MAX_ARTICLE_PARAGRAPH_CHARS) flush();
+          break;
         }
+        let end = room;
+        const last = remaining.charCodeAt(end - 1);
+        if (last >= 55296 && last <= 56319) {
+          const next = remaining.charCodeAt(end);
+          if (next >= 56320 && next <= 57343) {
+            if (end <= 1) {
+              flush();
+              continue;
+            }
+            end -= 1;
+          } else {
+            remaining = remaining.slice(0, end - 1) + remaining.slice(end);
+            if (!remaining.length) break;
+            continue;
+          }
+        }
+        const piece = remaining.slice(0, end);
         current.push(__spreadProps(__spreadValues({}, run), { text: piece }));
         chars += piece.length;
-        remaining = remaining.slice(piece.length);
+        remaining = remaining.slice(end);
         if (chars >= MAX_ARTICLE_PARAGRAPH_CHARS) flush();
       }
     }
@@ -738,12 +757,12 @@
       for (const child of Array.from(el.childNodes)) visitInlineNode(child, runs, flush);
     };
     const visitChildren = (container) => {
-      let inlineRuns = [];
+      const inlineRuns = [];
       const isPre = container.tagName === "PRE";
       const flushInline = () => {
         if (!inlineRuns.length) return;
         const merged = mergeRuns(inlineRuns, !isPre);
-        inlineRuns = [];
+        inlineRuns.length = 0;
         emitParagraphRuns(merged);
       };
       for (const child of Array.from(container.childNodes)) {
@@ -2198,8 +2217,43 @@
         target = document2.createElementNS(XHTML_NS, "img");
         const source2 = element;
         const encodeWithinLimit = (canvas) => {
-          const data = canvas.toDataURL("image/png");
-          return data.startsWith("data:image/png;base64,") && data.length * 3 / 4 <= 5 * 1024 * 1024 ? data : TRANSPARENT_PIXEL;
+          let current = canvas;
+          for (let attempt = 0; attempt < 5; attempt++) {
+            let data = "";
+            try {
+              data = current.toDataURL("image/png");
+            } catch (e) {
+              data = "";
+            }
+            if (data.startsWith("data:image/png;base64,") && data.length * 3 / 4 <= 5 * 1024 * 1024) {
+              if (current !== canvas) {
+                current.width = 1;
+                current.height = 1;
+              }
+              return data;
+            }
+            if (current.width <= 1 && current.height <= 1) break;
+            const next = document2.createElement("canvas");
+            next.width = Math.max(1, Math.round(current.width * 0.6));
+            next.height = Math.max(1, Math.round(current.height * 0.6));
+            const nextContext = next.getContext("2d");
+            if (!nextContext) break;
+            try {
+              nextContext.drawImage(current, 0, 0, next.width, next.height);
+            } catch (e) {
+              break;
+            }
+            if (current !== canvas) {
+              current.width = 1;
+              current.height = 1;
+            }
+            current = next;
+          }
+          if (current !== canvas) {
+            current.width = 1;
+            current.height = 1;
+          }
+          return TRANSPARENT_PIXEL;
         };
         try {
           const cw = source2.width || 0;
@@ -2315,9 +2369,12 @@
     };
     const body = cloneNode(root);
     if (!body) throw new Error("EMPTY_PAGE");
-    if (isLocalRoot) {
+    if (isLocalRoot || options.rootBox) {
       const box = (_a = options.rootBox) != null ? _a : { width: rootRect.width, height: rootRect.height };
       body.setAttribute("style", `${body.getAttribute("style") || ""};${normalizedFallbackRootCss(box.width, box.height)}`);
+    }
+    if (options.omitRootBackgroundColor) {
+      body.setAttribute("style", `${body.getAttribute("style") || ""};background-color:transparent!important`);
     }
     if (options.decorationOnly) while (body.firstChild) body.removeChild(body.firstChild);
     const wrapper = document2.createElementNS(XHTML_NS, "div");
@@ -3887,13 +3944,25 @@ ${JSON.stringify(items)}`;
     };
     if (bodyStyle.backgroundImage && bodyStyle.backgroundImage !== "none") {
       if (!htmlHasBackground) {
-        addFallback(document2.body, "fallback", true, true, { options: { rootBox: { width, height } }, fullCanvas: true });
+        addFallback(document2.body, "fallback", true, true, {
+          options: { rootBox: { width, height }, omitRootBackgroundColor: true },
+          fullCanvas: true
+        });
       } else {
-        addFallback(document2.body, "fallback", true, true);
+        const bodyBox = document2.body.getBoundingClientRect();
+        addFallback(document2.body, "fallback", true, true, {
+          options: {
+            rootBox: { width: Math.ceil(bodyBox.width), height: Math.ceil(bodyBox.height) },
+            omitRootBackgroundColor: true
+          }
+        });
       }
     }
     if (htmlStyle.backgroundImage && htmlStyle.backgroundImage !== "none") {
-      addFallback(document2.documentElement, "fallback", true, true, { options: { rootBox: { width, height } }, fullCanvas: true });
+      addFallback(document2.documentElement, "fallback", true, true, {
+        options: { rootBox: { width, height }, omitRootBackgroundColor: true },
+        fullCanvas: true
+      });
     }
     const measureCanvas = document2.createElement("canvas");
     const measureContext = typeof measureCanvas.getContext === "function" ? measureCanvas.getContext("2d") : null;
@@ -4081,11 +4150,10 @@ ${JSON.stringify(items)}`;
         }
         if (!color) color = "#757575";
         if (Number.isFinite(placeholderOpacity) && placeholderOpacity < 1) {
-          const base = androidColor(color) || "#111111";
-          const baseAlpha2 = base.length === 9 ? Number.parseInt(base.slice(1, 3), 16) / 255 : 1;
+          const baseAlpha2 = color.length === 9 ? Number.parseInt(color.slice(1, 3), 16) / 255 : 1;
           const alpha = Math.round(Math.max(0, Math.min(1, baseAlpha2 * placeholderOpacity)) * 255);
           if (alpha <= 0) return;
-          color = `#${alpha.toString(16).padStart(2, "0")}${base.slice(-6)}`.toUpperCase();
+          color = `#${alpha.toString(16).padStart(2, "0")}${color.slice(-6)}`.toUpperCase();
         }
       } else if (!color) return;
       const weight = Number.parseInt(fontWeight, 10);
@@ -4532,7 +4600,7 @@ ${JSON.stringify(items)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.3.14";
+  var SCRIPT_VERSION = "0.3.15";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
   var STYLE_ID = "pdf-blitzkrieg-style";
   var IMAGE_CONCURRENCY = 4;

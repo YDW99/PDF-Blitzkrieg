@@ -111,39 +111,60 @@ test("permanent client errors and unsupported contract formats are not retried",
   } finally { delete globalThis.GM_xmlhttpRequest; }
 });
 
-test("article chunking terminates on a lone high surrogate at the 1M boundary", () => {
-  const dom = new JSDOM(`<article><h1>t</h1><p id="p">x</p></article>`, { url: "https://example.test/" });
-  const p = dom.window.document.getElementById("p");
-  p.firstChild.textContent = "a".repeat(999_999) + "\uD800" + "b";
-  const result = extractDocument(dom.window.document);
-  const paragraphs = result.contract.pages[0].blocks.filter(b => b.type === "paragraph");
-  const text = paragraphs.flatMap(b => b.runs.map(r => r.text)).join("");
-  assert.equal(text.length, 1_000_000);
-  assert.equal(text.endsWith("b"), true);
-  assert.doesNotMatch(text, /[\uD800-\uDBFF]$/);
-  dom.window.close();
+test("article chunking keeps a valid surrogate pair intact within each paragraph chunk", () => {
+  {
+    const dom = new JSDOM(`<article><h1>t</h1><p id="p">x</p></article>`, { url: "https://example.test/" });
+    const p = dom.window.document.getElementById("p");
+    p.firstChild.textContent = "a".repeat(999_999) + "😀" + "b";
+    const result = extractDocument(dom.window.document);
+    const paragraphs = result.contract.pages[0].blocks.filter(b => b.type === "paragraph");
+    let total = 0;
+    for (const block of paragraphs) {
+      const paragraphText = block.runs.map(run => run.text).join("");
+      assert.ok(paragraphText.length <= 1_000_000, `paragraph chunk exceeds 1,000,000 code units: ${paragraphText.length}`);
+      assert.doesNotMatch(paragraphText, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+      total += paragraphText.length;
+    }
+    const text = paragraphs.flatMap(b => b.runs.map(r => r.text)).join("");
+    assert.equal(total, 1_000_002);
+    assert.equal(text.length, 1_000_002);
+    assert.equal(text.endsWith("😀b"), true);
+    dom.window.close();
+  }
+  {
+    const dom = new JSDOM(`<article><h1>t</h1><p id="p">x</p></article>`, { url: "https://example.test/" });
+    const p = dom.window.document.getElementById("p");
+    p.firstChild.textContent = "a".repeat(999_999) + "\uD800" + "b";
+    const result = extractDocument(dom.window.document);
+    const paragraphs = result.contract.pages[0].blocks.filter(b => b.type === "paragraph");
+    const text = paragraphs.flatMap(b => b.runs.map(r => r.text)).join("");
+    assert.equal(text.length, 1_000_000);
+    assert.equal(text.endsWith("b"), true);
+    assert.doesNotMatch(text, /[\uD800-\uDFFF]/);
+    dom.window.close();
+  }
 });
 
-test("article extraction keeps images inside paragraphs, list items and nested inline elements", () => {
+test("article extraction keeps images and text order inside nested inline elements", () => {
   const html = `<html><body><article>
     <h1>Title</h1>
-    <p>Paragraph with inline image <img id="in-p" src="https://example.test/in-p.png" width="200" height="100"> after text, long enough for article selection.</p>
-    <div>Container text long enough to score the article body content for extraction.<br><span><em><img id="deep" src="https://example.test/deep.png" width="120" height="80"></em></span> more text here.</div>
-    <ul><li>List item with image <img id="in-li" src="https://example.test/in-li.png" width="100" height="60"></li></ul>
+    <p id="nested"><span>前文 <img src="https://example.test/nested.png" width="120" height="80"> 后文</span></p>
     <p><a href="https://example.test/"><span><img id="in-a-span" src="https://example.test/a.png" width="90" height="50"></span></a></p>
+    <ul><li>列表项 <img id="in-li" src="https://example.test/in-li.png" width="100" height="60"></li></ul>
+    <div>Container text long enough to score the article body content for extraction.</div>
   </article></body></html>`;
   const dom = new JSDOM(html, { url: "https://example.test/story" });
   const result = extractDocument(dom.window.document);
   const urls = result.images.map(item => item.url);
-  for (const name of ["in-p.png", "deep.png", "in-li.png", "a.png"]) {
+  for (const name of ["nested.png", "a.png", "in-li.png"]) {
     assert.ok(urls.some(url => url.endsWith(name)), `missing image ${name}: ${JSON.stringify(urls)}`);
   }
   const flat = result.contract.pages[0].blocks.map(block => block.type === "paragraph"
     ? `P:${block.runs.map(run => run.text).join("")}`
     : block.type === "image" ? `I:${block.ref}` : block.type);
-  const before = flat.findIndex(item => item.startsWith("P:") && item.includes("Paragraph with inline image"));
+  const before = flat.findIndex(item => item.startsWith("P:") && item.includes("前文"));
   const imageIndex = flat.findIndex((item, index) => index > before && item.startsWith("I:"));
-  const after = flat.findIndex((item, index) => index > imageIndex && item.startsWith("P:") && item.includes("after text"));
+  const after = flat.findIndex((item, index) => index > imageIndex && item.startsWith("P:") && item.includes("后文"));
   assert.ok(before >= 0 && imageIndex > before && after > imageIndex, JSON.stringify(flat));
   dom.window.close();
 });
