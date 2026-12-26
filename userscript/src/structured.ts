@@ -3,6 +3,7 @@ import type { ExtractionResult, PendingImage } from "./extractor";
 import {
   boundariesOf,
   capturePageWidth,
+  isHorizontalClipShell,
   rasterizeIndependentElement,
   textNodeLines,
   visibleAncestorClipBox,
@@ -213,6 +214,13 @@ export interface StructuredText {
    * browser-measured box and must not be cut (e.g. -0.04em tracking wordmarks).
    */
   clipX: boolean;
+  /**
+   * Optional CSS text-decoration-line tokens resolved for this line ("underline", "line-through",
+   * possibly both). Omitted when the browser paints no decoration (v0.3.16).
+   */
+  textDecoration?: string;
+  /** Optional CSS text-decoration-color (#RRGGBB/#AARRGGBB); omitted when it equals `color`. */
+  textDecorationColor?: string;
 }
 export interface StructuredImage {
   type: "image";
@@ -694,6 +702,13 @@ export function collectStructuredLinks(
         let bottom = top + rectangle.height;
         // Match browser hit testing: an anchor's clickable region never exceeds an
         // overflow-clipped ancestor's box (off-canvas tabs/badges outside it are not clickable).
+        // Every bound below stays in the same DOMRect coordinate space as `rectangle`: borders
+        // are layout px scaled by the ancestor's own rect/offset ratio (CSS zoom).
+        // Page shells (BODY/HTML, the page scroll container we expanded, or any pinned shell)
+        // never narrow the horizontal clip: on a narrow layout viewport (Android desktop-mode
+        // tab: 535 CSS px viewport, 955 px page via min-width + body zoom:0.8) their rects end at
+        // the viewport edge and clipping to them dropped every Ctrip hotspot beyond x=535px.
+        // Same policy as visible text clipping (isHorizontalClipShell in visual.ts).
         let ancestor: Element | null = anchor.parentElement;
         while (ancestor) {
           const style = view.getComputedStyle(ancestor);
@@ -701,17 +716,22 @@ export function collectStructuredLinks(
           const oy = style.overflowY || style.overflow || "";
           const bounds = ancestor.getBoundingClientRect();
           if (bounds.width > 0 && bounds.height > 0) {
-            const padLeft = bounds.left + (ancestor.clientLeft || 0);
-            const padTop = bounds.top + (ancestor.clientTop || 0);
-            const clientW = ancestor.clientWidth > 0 ? ancestor.clientWidth : bounds.width;
-            const clientH = ancestor.clientHeight > 0 ? ancestor.clientHeight : bounds.height;
-            if (ox && ox !== "visible") {
-              left = Math.max(left, padLeft + view.scrollX);
-              right = Math.min(right, padLeft + clientW + view.scrollX);
+            const box = ancestor as HTMLElement;
+            const layoutW = typeof box.offsetWidth === "number" && box.offsetWidth > 0 ? box.offsetWidth : 0;
+            const layoutH = typeof box.offsetHeight === "number" && box.offsetHeight > 0 ? box.offsetHeight : 0;
+            const zoomX = layoutW > 0 ? bounds.width / layoutW : 1;
+            const zoomY = layoutH > 0 ? bounds.height / layoutH : 1;
+            const borderLeft = (Number.parseFloat(style.borderLeftWidth) || 0) * zoomX;
+            const borderRight = (Number.parseFloat(style.borderRightWidth) || 0) * zoomX;
+            const borderTop = (Number.parseFloat(style.borderTopWidth) || 0) * zoomY;
+            const borderBottom = (Number.parseFloat(style.borderBottomWidth) || 0) * zoomY;
+            if (ox && ox !== "visible" && !isHorizontalClipShell(view, ancestor)) {
+              left = Math.max(left, bounds.left + borderLeft + view.scrollX);
+              right = Math.min(right, bounds.right - borderRight + view.scrollX);
             }
             if (oy && oy !== "visible") {
-              top = Math.max(top, padTop + view.scrollY);
-              bottom = Math.min(bottom, padTop + clientH + view.scrollY);
+              top = Math.max(top, bounds.top + borderTop + view.scrollY);
+              bottom = Math.min(bottom, bounds.bottom - borderBottom + view.scrollY);
             }
           }
           if (ancestor === document.body) break;
@@ -816,6 +836,49 @@ export function androidColor(value: string): string | null {
   const hexChannel = (number: number): string => number.toString(16).padStart(2, "0");
   const color = (channels as number[]).map(hexChannel).join("");
   return alpha === 255 ? `#${color}`.toUpperCase() : `#${hexChannel(alpha)}${color}`.toUpperCase();
+}
+
+/**
+ * Resolve the text decorations the browser actually paints for text inside `element`.
+ * `text-decoration-line` is not inherited, but a decoration set on an ancestor propagates to
+ * in-flow descendants (CSS Text Decoration); it does not cross atomic inline-level boxes or
+ * out-of-flow boxes, so the walk stops there. Only underline / line-through are forwarded.
+ */
+function decorationTokens(style: CSSStyleDeclaration): string[] {
+  // Chrome populates textDecorationLine; engines/devtools that only expand the shorthand are
+  // covered by scanning textDecoration as well. Only underline / line-through are forwarded.
+  const tokens = new Set<string>();
+  for (const source of [`${style.textDecorationLine || ""}`, `${style.textDecoration || ""}`]) {
+    for (const token of source.toLowerCase().split(/\s+/)) {
+      if (token === "underline" || token === "line-through") tokens.add(token);
+    }
+  }
+  return Array.from(tokens);
+}
+
+export function resolvedTextDecoration(element: Element, view: Window): { line: string; color: string | null } {
+  const tokens = new Set<string>();
+  let color: string | null = null;
+  let node: Element | null = element;
+  for (let depth = 0; node && depth < 8; depth++, node = node.parentElement) {
+    let style: CSSStyleDeclaration;
+    try { style = view.getComputedStyle(node); } catch { break; }
+    const found = decorationTokens(style);
+    if (found.length) {
+      for (const token of found) tokens.add(token);
+      if (!color) {
+        const candidate = `${style.textDecorationColor || ""}`.trim();
+        if (candidate && candidate !== "currentcolor") color = candidate;
+      }
+    }
+    // Decorations from ancestors do not propagate into atomic inline-level or out-of-flow boxes;
+    // the box's own decoration still paints, so stop only after collecting it.
+    const display = `${style.display || ""}`;
+    const atomic = /inline-block|inline-flex|inline-grid|inline-table|table|flex|grid|flow-root/i.test(display);
+    const outOfFlow = (style.float && style.float !== "none") || style.position === "absolute" || style.position === "fixed";
+    if (atomic || outOfFlow) break;
+  }
+  return { line: Array.from(tokens).join(" "), color };
 }
 
 function splitTopLevelCss(value: string, separator: string): string[] {
@@ -1639,16 +1702,23 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const weight = Number.parseInt(style.fontWeight, 10);
       const bold = /bold/i.test(style.fontWeight) || (Number.isFinite(weight) && weight >= 600);
       const color = androidColor(style.color) || "#111111";
+      const decoration = resolvedTextDecoration(parent, view);
+      const decorationColor = decoration.line && decoration.color ? androidColor(decoration.color) : null;
       for (const line of laidOut.lines) {
         const lineText = truncateUtf16(line.text, MAX_STRUCTURED_TEXT_LINE_CHARS);
         if (lineText.length !== line.text.length) truncatedText = true;
         if (!lineText.trim()) continue;
-        record({
+        const elementOut: StructuredText = {
           type: "text", text: lineText, x: rounded(line.rect.left + view.scrollX),
           y: rounded(line.rect.top + view.scrollY), width: rounded(line.rect.width), height: rounded(line.rect.height),
           fontSize, bold, italic: /italic|oblique/i.test(style.fontStyle), color,
           clipX: line.clipX === true,
-        }, text);
+        };
+        if (decoration.line) {
+          elementOut.textDecoration = decoration.line;
+          if (decorationColor && decorationColor !== color) elementOut.textDecorationColor = decorationColor;
+        }
+        record(elementOut, text);
       }
       current = walker.nextNode();
       continue;

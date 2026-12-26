@@ -85,6 +85,10 @@ sealed interface LayoutElement {
         val color: String = "#111111",
         /** True (legacy default) = browser clipped this line horizontally; false = let the wider bundled font overhang. */
         val clipX: Boolean = true,
+        /** Canonical CSS text-decoration-line tokens actually painted ("underline", "line-through"; space-joined). */
+        val textDecoration: String = "",
+        /** Optional #RRGGBB/#AARRGGBB decoration color; null means "same as text color". */
+        val textDecorationColor: String? = null,
     ) : LayoutElement
 
     data class Image(
@@ -166,6 +170,7 @@ object Limits {
 }
 
 private val supportedColor = Regex("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
+private val TEXT_DECORATION_TOKENS = setOf("underline", "line-through")
 private val supportedDestinationId = Regex("^[A-Za-z0-9._:-]{1,128}$")
 private val supportedUriSchemes = setOf("http", "https")
 private val supportedImageMimes = setOf("image/png", "image/jpeg", "image/webp")
@@ -298,7 +303,10 @@ internal fun validateLayout(layout: Block.Layout) {
             is LayoutElement.Text -> {
                 if (element.text.isBlank() || element.text.length > Limits.MAX_VISUAL_TEXT_RUN_CHARS ||
                     !element.fontSize.isFinite() || element.fontSize !in 1f..512f ||
-                    !supportedColor.matches(element.color)) {
+                    !supportedColor.matches(element.color) ||
+                    (element.textDecoration.isNotEmpty() &&
+                        element.textDecoration.split(" ").any { it !in TEXT_DECORATION_TOKENS }) ||
+                    (element.textDecorationColor != null && !supportedColor.matches(element.textDecorationColor))) {
                     throw ContractException("Invalid structured text element")
                 }
             }
@@ -619,6 +627,15 @@ object ContractParser {
         return color
     }
 
+    /** Optional CSS text-decoration-line: keep only the two line types native draws, in stable order. */
+    private fun textDecorationField(json: JSONObject): String {
+        if (!json.has("textDecoration") || json.isNull("textDecoration")) return ""
+        val raw = json.opt("textDecoration") as? String ?: throw ContractException("Invalid text decoration")
+        val tokens = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.any { it !in TEXT_DECORATION_TOKENS }) throw ContractException("Invalid text decoration")
+        return tokens.distinct().sorted().joinToString(" ")
+    }
+
     private fun strictNumber(json: JSONObject, key: String, default: Double): Float {
         if (!json.has(key) || json.isNull(key)) return default.toFloat()
         val raw = json.opt(key)
@@ -796,6 +813,8 @@ object ContractParser {
                                 item.optBoolean("bold"), item.optBoolean("italic"),
                                 stringField(item, "color", "#111111"),
                                 item.optBoolean("clipX", true),
+                                textDecorationField(item),
+                                optionalColor(item, "textDecorationColor"),
                             )
                         }
                         "image" -> {

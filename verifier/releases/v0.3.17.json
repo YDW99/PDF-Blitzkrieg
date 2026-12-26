@@ -1,0 +1,51 @@
+{
+  "release": "v0.3.17",
+  "profileKind": "record-only",
+  "appVersion": "0.3.17",
+  "versionCode": 26,
+  "packageName": "dev.pdfblitzkrieg",
+  "minSdk": "26",
+  "targetSdk": "35",
+  "deviceInstrumentationRequired": false,
+  "script": {
+    "version": "0.3.17",
+    "sha256": "e9bff34acd403a492a456b91e088c9a0289afd788e00335daa5b2ee55718cb30",
+    "bytes": 240870,
+    "gitBlob": "19370caa0c280850f3f631240814bc7d2188c544"
+  },
+  "apk": {
+    "status": "BUILT",
+    "sha256": "1e6233d555d0c399dd0aebdf86a418c3f0ef6ea87b9aca19997f19cb26fc6487",
+    "bytes": 22589445,
+    "certSha256": "f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba",
+    "packageName": "dev.pdfblitzkrieg",
+    "versionCode": "26",
+    "appVersion": "0.3.17",
+    "minSdk": "26",
+    "targetSdk": "35",
+    "embeddedScriptSha256": "e9bff34acd403a492a456b91e088c9a0289afd788e00335daa5b2ee55718cb30",
+    "embeddedFontSha256": "c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93",
+    "signatureVerified": true
+  },
+  "font": {
+    "sha256": "c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93",
+    "bytes": 13253900
+  },
+  "scriptTestsInRepo": {
+    "tests": 173,
+    "pass": 173,
+    "fail": 0,
+    "skipped": 0,
+    "note": "full userscript suite passes including v0.3.16 decoration/link tests and two v0.3.17 clip-shell regressions"
+  },
+  "coreTestsInRepo": {
+    "tests": 99,
+    "pass": 96,
+    "fail": 2,
+    "skipped": 1,
+    "note": "two pre-existing failures on v0.3.15 main unchanged (PagePreparerEdgeTest.linkFragmentsAndDestinationsAreClippedToVisibleContentTransform, StructuredPagePreparerTest.uniformScaleIsIndependentOfSliceHeight); new v0.3.16 tests (12) all pass"
+  },
+  "deviceVerification": "REAL_DEVICE_PDF_SAMPLES: user-uploaded ctrip.com PDFs from v0.3.15/v0.3.16/v0.3.17; v0.3.17 sample 144 link annots max x1 539.35pt, 0 cross-run collisions, 2 vector strikethroughs; Android instrumentation NOT_RUN (no device/emulator)",
+  "performanceBenchmark": "NOT_RUN (no Android Edge baseline in build environment)",
+  "historicalBaseline": "verifier/runs and verifier/releases/v0.3.4.json, v0.3.5.json, v0.3.14.json, v0.3.15.json, v0.3.16.json remain as historical records"
+}

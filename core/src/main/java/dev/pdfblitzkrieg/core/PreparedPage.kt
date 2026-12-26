@@ -291,6 +291,9 @@ internal class StructuredTextOp(
             paint.color = Style.parseColor(element.color)
             paint.textSize = element.fontSize * transform.scale
             paint.textScaleX = 1f
+            // Unhinted outlines: hinted advances are integers at small text sizes (the v0.3.14
+            // getTextWidths() fix failed for exactly this reason).
+            paint.hinting = Paint.HINTING_OFF
             val metrics = paint.fontMetrics
             val line = transform.rect(element)
             // Keep long CSS-clipped labels (e.g. GitHub file/commit cells with text-overflow)
@@ -305,24 +308,62 @@ internal class StructuredTextOp(
             }
             canvas.clipRect(line.left, transform.clip.top, horizontalLimit, transform.clip.bottom)
             val baseline = line.centerY() - (metrics.ascent + metrics.descent) / 2f
-            if (!drawWithExactGlyphPositions(canvas, element.text, line.left, baseline, paint)) {
+            // Browser-measured line box width (source px -> pt): the run is fitted to it so a
+            // narrower browser glyph (e.g. '1' at 0.445em vs 0.555em) cannot spill into the next run.
+            val targetWidth = element.width * transform.scale
+            val runWidth = drawWithExactGlyphPositions(canvas, element.text, line.left, baseline, paint, targetWidth)
+            val drawnWidth = if (runWidth != null) {
+                runWidth
+            } else {
                 canvas.drawText(element.text, line.left, baseline, paint)
+                paint.measureText(element.text)
             }
+            drawTextDecoration(canvas, element, line.left, baseline, drawnWidth, paint.textSize)
         } finally {
             canvas.restoreToCount(save)
         }
     }
 }
 
+/** Draws CSS underline / line-through for the run from the browser's decoration (`Text.textDecoration`). */
+private fun drawTextDecoration(
+    canvas: Canvas,
+    element: LayoutElement.Text,
+    left: Float,
+    baseline: Float,
+    width: Float,
+    em: Float,
+) {
+    val decoration = element.textDecoration
+    if (decoration.isEmpty() || width <= 0f || em <= 0f) return
+    val color = Style.parseColor(element.textDecorationColor ?: element.color)
+    val thickness = maxOf(em * 0.055f, 0.45f)
+    val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        style = Paint.Style.FILL
+    }
+    if (decoration.split(" ").contains("line-through")) {
+        val y = baseline - em * 0.30f
+        canvas.drawRect(left, y - thickness / 2f, left + width, y + thickness / 2f, linePaint)
+    }
+    if (decoration.split(" ").contains("underline")) {
+        val y = baseline + em * 0.10f
+        canvas.drawRect(left, y, left + width, y + thickness, linePaint)
+    }
+}
+
 /**
- * Skia's PDF backend embeds the bundled CFF font as one-glyph Type3 subsets and advances each
- * glyph with an integer-point `Td`. At 9-14px text that rounding is 5-15% per glyph: CJK gets
- * squeezed, digits grow, and a run spills past the browser box into the next inline run
- * (e.g. Ctrip's "12-26去12-28回" and "2161人出游" collided). Drawing simple-script text one
- * glyph at a time from Paint.getTextWidths() makes every glyph start at an absolute float
- * coordinate, so positioning is exact and no run can overprint its neighbour.
- * Complex scripts (RTL, combining marks, Indic/Arabic shaping, emoji) keep the single-run
- * path so HarfBuzz shaping stays intact.
+ * Skia's PDF backend embeds the bundled CFF font as one-glyph Type3 subsets and rounds each
+ * glyph's advance to a whole PDF point when a string is drawn in one call. At 9-14px text that
+ * rounding is 5-15% per glyph: CJK gets squeezed, digits grow, and a run spills past the browser
+ * box into the next inline run (Ctrip "01-11回" and "2161人出游" collided).
+ *
+ * v0.3.14 already positioned every glyph at an absolute float x from Paint.getTextWidths(), but
+ * that API returns hinted *integer* advances at the drawn size, so the bug survived. v0.3.16
+ * measures the advances at [ADVANCE_MEASURE_SCALE]x and divides back (1/64 pt steps), then fits
+ * the total advance to the browser's line-box width when it is within a sane ratio.
+ * Complex scripts (RTL, combining marks, Indic/Arabic shaping, emoji) keep the single-run path
+ * so HarfBuzz shaping stays intact.
  */
 internal fun usesSimpleGlyphAdvances(text: String): Boolean {
     if (text.length < 2 || text.length > 512) return false
@@ -338,29 +379,57 @@ internal fun usesSimpleGlyphAdvances(text: String): Boolean {
     return true
 }
 
-private fun drawWithExactGlyphPositions(
+private const val ADVANCE_MEASURE_SCALE = 64f
+private const val MIN_FIT_RATIO = 0.6f
+private const val MAX_FIT_RATIO = 1.7f
+
+/** Per-character advances (pt) measured at [ADVANCE_MEASURE_SCALE]x so integer rounding is 1/64 pt. */
+internal fun exactGlyphAdvances(text: String, paint: Paint): FloatArray? {
+    val widths = FloatArray(text.length)
+    val measurePaint = Paint(paint)
+    try {
+        measurePaint.textSize = paint.textSize * ADVANCE_MEASURE_SCALE
+        measurePaint.textScaleX = 1f
+        val measured = measurePaint.getTextWidths(text, widths)
+        if (measured <= 0) return null
+    } finally {
+        measurePaint.reset()
+    }
+    var total = 0f
+    for (index in widths.indices) {
+        val advance = widths[index] / ADVANCE_MEASURE_SCALE
+        if (!advance.isFinite() || advance < 0f) return null
+        widths[index] = advance
+        total += advance
+    }
+    return if (total > 0f) widths else null
+}
+
+/**
+ * Draws [text] one glyph at a time at absolute float positions. Returns the drawn advance width
+ * in pt, or null when the text must go through the single-run shaped path.
+ */
+internal fun drawWithExactGlyphPositions(
     canvas: Canvas,
     text: String,
     left: Float,
     baseline: Float,
     paint: Paint,
-): Boolean {
-    if (!usesSimpleGlyphAdvances(text)) return false
-    val widths = FloatArray(text.length)
-    val measured = paint.getTextWidths(text, widths)
-    if (measured <= 0) return false
+    targetWidth: Float = 0f,
+): Float? {
+    if (!usesSimpleGlyphAdvances(text)) return null
+    val advances = exactGlyphAdvances(text, paint) ?: return null
     var total = 0f
-    for (width in widths) {
-        if (!width.isFinite() || width < 0f) return false
-        total += width
-    }
-    if (total <= 0f) return false
+    for (advance in advances) total += advance
+    if (total <= 0f) return null
+    val ratio = if (targetWidth > 0f) targetWidth / total else 0f
+    val fit = ratio in MIN_FIT_RATIO..MAX_FIT_RATIO
     var x = left
     for (index in text.indices) {
         canvas.drawText(text[index].toString(), x, baseline, paint)
-        x += widths[index]
+        x += if (fit) advances[index] * ratio else advances[index]
     }
-    return true
+    return if (fit) targetWidth else total
 }
 
 internal object VisualTextFont {

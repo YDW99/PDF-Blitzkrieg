@@ -1,0 +1,37 @@
+{
+  "release": "v0.3.16",
+  "profileKind": "record-only",
+  "appVersion": "0.3.16",
+  "versionCode": 25,
+  "packageName": "dev.pdfblitzkrieg",
+  "minSdk": "26",
+  "targetSdk": "35",
+  "deviceInstrumentationRequired": false,
+  "script": {
+    "version": "0.3.16",
+    "sha256": "c67afcc9c4a4d3341ac8eebc3729c8b9dd3bec54582002ce6b1039f95dbd6e24",
+    "bytes": 240686
+  },
+  "apk": {
+    "status": "BUILT",
+    "sha256": "462ff7f5b3c79099fbfbf45ae4ca244cf460685b161d9a26bbd4b9f98822d5e0",
+    "bytes": 22589369,
+    "certSha256": "f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba",
+    "packageName": "dev.pdfblitzkrieg",
+    "versionCode": "25",
+    "appVersion": "0.3.16",
+    "minSdk": "26",
+    "targetSdk": "35"
+  },
+  "font": {
+    "sha256": "c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93",
+    "bytes": 13253900
+  },
+  "scriptTestsInRepo": {
+    "tests": 171,
+    "pass": 171,
+    "fail": 0,
+    "skipped": 0
+  },
+  "note": "intermediate release superseded by v0.3.17; real-device PDF sample fixed D1 (glyph advances) and D2 (strikethrough) but D3 (link clip at 535px page shell) still reproduced"
+}

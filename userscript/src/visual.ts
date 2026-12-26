@@ -169,6 +169,19 @@ export function visibleDecorationParent(element: Element, view: Window): boolean
 }
 
 /**
+ * The printable canvas is the whole page width, so page-level shells never narrow horizontal
+ * clip (neither for drawn text/decoration nor for link hotspots). A narrow viewport (e.g. an
+ * Android desktop-mode tab whose layout viewport is 535 CSS px while the page lays out at
+ * 955 px via min-width + body zoom:0.8) leaves BODY/HTML/#content_container rects ending at
+ * the viewport edge; clipping to them truncated every Ctrip link on the right third.
+ */
+export function isHorizontalClipShell(view: Window, ancestor: Element): boolean {
+  const document = view.document;
+  return ancestor === document.body || ancestor === document.documentElement ||
+    ancestor.getAttribute(EXPAND_ATTR) !== null || isPageScrollContainer(view, ancestor);
+}
+
+/**
  * getBoundingClientRect() reports visual pixels, while clientWidth/clientHeight/offsetWidth
  * stay in layout pixels. Pages such as Ctrip apply CSS `zoom` (e.g. body zoom:0.8), so mixing
  * the two coordinate systems would loosen every overflow clip by 1/zoom. Derive the axis scale
@@ -205,11 +218,10 @@ function ancestorOverflowClipBox(document: Document, parent: Element): { left: n
           const clientW = ancestor.clientWidth > 0 ? ancestor.clientWidth * scale.x : bounds.width;
           const clientH = ancestor.clientHeight > 0 ? ancestor.clientHeight * scale.y : bounds.height;
           // The printable canvas is the whole page width, so the root box never narrows it
-          // horizontally. A page-level vertical scroll shell (native overflow:auto, or one we
-          // expanded and pinned) exposes horizontally scrollable layout that must stay visible;
-          // inner card carousels are not page shells and keep their horizontal clip.
-          const expandsPage = ancestor === document.body || ancestor === document.documentElement ||
-            ancestor.getAttribute(EXPAND_ATTR) !== null || isPageScrollContainer(view, ancestor);
+          // horizontally. A page-level scroll shell (native overflow:auto, or one we expanded
+          // and pinned) exposes horizontally scrollable layout that must stay visible; inner
+          // card carousels are not page shells and keep their horizontal clip.
+          const expandsPage = isHorizontalClipShell(view, ancestor);
           if (overflowX && overflowX !== "visible" && !expandsPage) {
             left = Math.max(left, padLeft);
             right = Math.min(right, padLeft + clientW);

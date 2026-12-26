@@ -2,10 +2,12 @@
 
 **把网页的文本、图片、图标与装饰按浏览器原始顺序直接变成原生 PDF：默认保留独立元素，绕过系统打印 Spooler，以并行准备、单线程写入和有界内存完成本机生成。**
 
-## v0.3.15 范围与当前改进
+## v0.3.17 范围与当前改进
 
-当前版本：**App `0.3.15`（versionCode 24）**、**油猴脚本 `0.3.15`**、Contract v1／v2／v3。默认元素保真布局不变，v0.3.6–v0.3.14 针对真实站点（minimax.io、ctrip.com）逐轮上传的缺陷 PDF 做定点根因修复；v0.3.15 为全量代码库审查与 PR #5 评审意见修正，覆盖用户脚本、Android/Bridge/Core 与验证工具链：
+当前版本：**App `0.3.17`（versionCode 26）**、**油猴脚本 `0.3.17`**、Contract v1／v2／v3。默认元素保真布局不变，v0.3.6–v0.3.15 针对真实站点（minimax.io、ctrip.com）与代码库审查逐轮修复；v0.3.16–v0.3.17 针对真机上传的携程 PDF 样本逐项修复三类缺陷（逐字步进取整／挤字、原价删除线丢失、链接热区截断），并首次在构建环境中生成 debug APK 且完成签名与真机样本闭环验证：
 
+- **v0.3.17**：链接热区截断根因修复——真机样本（v0.3.16 生成）仍 95 条链接全部截在 327.59pt（= 页面外壳右缘 535px）。根因：窄布局视口（535 CSS px，页面靠 min-width + `body{zoom:.8}` 排成 955px）下，被展开的页壳 `html`／`body`／`#content_container` 的矩形右缘 = 视口右缘 535px，v0.3.16 的链接祖先裁剪把页壳也当成溢出容器。修复：`visual.ts` 新增并导出 `isHorizontalClipShell()`（body／documentElement／带展开标记的页壳／页面级滚动容器），`ancestorOverflowClipBox` 与 `collectStructuredLinks` 共用，链接循环对页壳跳过水平裁剪（垂直裁剪与内部 `overflow:hidden` 卡片裁剪不变）。真机样本复核：**144 条链接注解（P1 20 / P2 124）**，x1 分布 112.7–539.35pt，仅 3 条自然顶到右缘，与实抓契约 144 片段／940.61px 吻合；油猴脚本测试 173/173。
+- **v0.3.16**：① 逐字步进取整／挤字（`PreparedPage.kt`）：`paint.hinting = HINTING_OFF`，`exactGlyphAdvances()` 以 `textSize×64` 取 `getTextWidths()` 再除 64 得 1/64pt 级步进，绕开 PDF 文本对每字步进的整 pt 量化；`drawWithExactGlyphPositions()` 在浏览器行盒宽／自然宽 ∈ [0.6, 1.7] 时按行盒宽等比拟合（复杂脚本与无宽度时回退原单 run `drawText` 路径）。② 原价删除线（`structured.ts`／`Contract.kt`／`PreparedPage.kt`）：`resolvedTextDecoration()` 向上最多 8 层读 `text-decoration-line`／`text-decoration` 简写，在 atomic inline-block／flex／grid／table 与 out-of-flow 处止步；契约新增可选 `textDecoration`（白名单 `underline`／`line-through`，归一化排序去重）与 `textDecorationColor`（仅与文字色不同才写，`#RRGGBB`／`#AARRGGBB` 校验）；`drawTextDecoration()` 画矢量线（line-through baseline−0.30em、underline baseline+0.10em、线宽 max(0.055em, 0.45pt)）。③ 链接祖先 overflow 裁剪改为纯 rect 空间（`bounds.right − borderRight×zoomX`，zoom 由 `bounds.width / offsetWidth` 自洽推出，修复 CSS `zoom` 下混用布局像素与 rect 量纲）。
 - **v0.3.15**：① 用户脚本：修复文章模式 1M 字符切块边界拆散合法代理对/孤立代理项死循环、`<p>/<li>` 及嵌套行内元素图片丢失与刷新缓冲引用失效；结构化模式采集 `html`/`body` 背景色与背景图（背景图 fallback 不再重复叠加半透明背景色，`body` 根节点按全画布 `rootBox` 规范化）；visual 模式单页文本满额不再阻断后续页，`canvas` 栅格化增加 4096/8192/6MP 与 5 MiB 上限；伪元素图标增加 512px/512² 与 5 MiB/总量保护；修正 `verticalFadeMask` 角度语义、`pollJob` 401 快速失败、`::placeholder` opacity 与 hex/现代颜色 `box-shadow`。② Android/Bridge/Core：直出 PDF 取消与提交线性化；前台服务启动-销毁竞态确保 `BridgeServer` 释放；旋转屏幕不再重复处理启动 Intent，深链待确认配对状态可恢复，分享正文落盘应用私有文件避免 Binder 1 MB 限制；契约/页面准备去重校验，`JobStore` 保留已有取消原因，`BridgeAuth` 拒绝空令牌；benchmark 删除临时 PDF 前记录 `sizeBytes`。③ 工具链：验证脚本使用脚本专属环境变量与相对路径，忽略并清理 `__pycache__`，record-only release profile 明确拒绝执行。
 - **v0.3.14**：① 伪元素 iconfont 图标栅格化（`drawPseudoIcons`）——读取 `::before/::after` 的私用区单字符 `content`、字体、颜色、尺寸与祖先 `zoom`，2× canvas 绘制为 `img://pseudo-icon-N` 图像元素，修复携程顶部放大镜、左侧 16 个导航图标、手机/无障碍/敬老图标与下拉箭头共 24 个图标全部缺失；② 逐字形精确绝对定位——`PreparedPage.kt` 对普通文本用 `Paint.getTextWidths()` 取每字真实 advance 并逐字符 `drawText`，消除 Skia Type3 整数 `Td` 步进累积误差导致的小字号相邻 run 字形碰撞（`12-26去12-28回`、`2161人出游`、`1.1折`、页脚 ICP 文案）。
 - **v0.3.13**：`box-shadow` 近似渲染（`boxShadowRects`，跳过 inset/全透明/极端模糊）、`visibleAncestorClipBox` 裁剪修复，恢复酒店卡片等透明底卡片的淡阴影轮廓；控件文字支持 CSS `text-indent`。
@@ -17,9 +19,9 @@
 - **v0.3.7**：契约 `meta.scriptVersion`、按钮版本显示、Bridge `JobStore.EXPECTED_SCRIPT_VERSION` 校验与不匹配告警，防止新旧 App/脚本混用而不自知。
 - **v0.3.6**：首轮 MiniMax 样本修复（文字编码、引号/连字、mask、尾页处理等）；自 v0.3.6 起 debug 签名证书变更为下方所列指纹，与 v0.3.5 及更早版本不兼容覆盖安装。
 
-交付文件：`Blitzkrieg-Extractor-v0.3.15.user.js`（238,329 字节，SHA-256 `89ad6a201d5de8fd9d7a79cd7b08866250f84fb7bac74cc55f220c1e21928580`，Git blob `1cbc91ce72ee317a90862cafa8c13c2ff0f930d7`）；仓库内 `userscript/dist/Blitzkrieg-Extractor.user.js` 与 App 内嵌 `app/src/main/res/raw/blitzkrieg_extractor_user.js` 已同步为该版本并逐字节一致。App 版本已升至 `0.3.15`（versionCode 24）；本环境没有 Android SDK／JDK 17，**未重新生成 v0.3.15 APK**，需在具备构建环境时执行 `gradle :app:assembleDebug`，再核验 `PDF-Blitzkrieg-v0.3.15-调试版.apk` 的字节数、SHA-256、签名证书与内嵌脚本并补记到 `verifier/releases/v0.3.15.json` 与本段。**v0.3.15 APK 的签名证书指纹与覆盖安装结论尚未验证，构建后需重新验签确认**；历史 v0.3.14 APK 为 `PDF-Blitzkrieg-v0.3.14-调试版.apk`（22,583,725 字节，SHA-256 `0cbd89179d687ad4a5afc07a14e44c0326ba4cc3a5ae8269f6ad2cf37da0ab4b`），v0.3.6–v0.3.14 各版 debug 证书 SHA-256 为 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`。APK 二进制按 `.gitignore` 不纳入 Git 仓库。
+交付文件：`Blitzkrieg-Extractor-v0.3.17.user.js`（240,870 字节，SHA-256 `e9bff34acd403a492a456b91e088c9a0289afd788e00335daa5b2ee55718cb30`，Git blob `19370caa0c280850f3f631240814bc7d2188c544`）；仓库内 `userscript/dist/Blitzkrieg-Extractor.user.js` 与 App 内嵌 `app/src/main/res/raw/blitzkrieg_extractor_user.js` 已同步为该版本并逐字节一致。App 版本 0.3.17（versionCode 26）；debug APK 已在构建环境生成、验签并完成真机样本复核：`PDF-Blitzkrieg-v0.3.17-debug.apk`（22,589,445 字节，SHA-256 `1e6233d555d0c399dd0aebdf86a418c3f0ef6ea87b9aca19997f19cb26fc6487`，`versionCode 26 / versionName 0.3.17 / minSdk 26 / targetSdk 35`，内嵌脚本 SHA-256 `e9bff34a…18cb30`，`assets/blitzkrieg_text.otf` SHA-256 `c8b30cd0…52f93`，debug 证书 `f4454d9c…92ba` 与 v0.3.6–v0.3.14 相同，可覆盖安装）。中间版本 v0.3.16（versionCode 25；脚本 240,686 字节，SHA-256 `c67afcc9…d6e24`；APK 22,589,369 字节，SHA-256 `462ff7f5…22d5e0`）经真机样本验证已修好 D1／D2、但 D3 仍复现，由 v0.3.17 取代。APK 二进制按 `.gitignore` 不纳入 Git 仓库。
 
-### v0.3.4 基线技术改进（已全部继承到 v0.3.15）
+### v0.3.4 基线技术改进（已全部继承到 v0.3.17）
 
 v0.3.4 基线版本为 App `0.3.4`（versionCode 13）与油猴脚本 `0.3.4`。当时在全项目逐行代码审查基础上实施了全部 162 项去重改进措施（bug 修复、健壮性巩固、功能完善、性能突破、冗余与注释清理、代码简化），核心边界保持不削弱：
 
@@ -67,7 +69,7 @@ gradle :core:assembleDebugAndroidTest :app:assembleDebugAndroidTest :benchmark:r
 
 1. 安装 APK（minSdk 26／Android 8.0+），打开 PDF Blitzkrieg。
 2. 点击“生成测试 PDF”验证核心与 Downloads 输出；生成期间按钮变为“取消正在生成的 PDF”。直出任务在屏幕旋转时继续执行，超过 6 分钟未完成会按看门狗取消清理。
-3. 在油猴管理器安装本次交付的 `Blitzkrieg-Extractor-v0.3.15.user.js`（仓库内正式构建产物与 App 内嵌副本文件名仍为 `userscript/dist/Blitzkrieg-Extractor.user.js`／`res/raw/blitzkrieg_extractor_user.js`，两者与交付脚本逐字节一致；也可使用 App 内“分享油猴脚本”导出）。公开分发仓库 `YDW99/PDF-Blitzkrieg-Userscript` 的 v0.3.15 固定提交安装地址**尚未发布**，需在同步该仓并更新其 README 后才可使用；当前请使用本地构建产物或 App 内分享导出安装。App 与脚本必须同时为 v0.3.15，混用会在桥侧被版本校验拒绝或告警。
+3. 在油猴管理器安装本次交付的 `Blitzkrieg-Extractor-v0.3.17.user.js`（仓库内正式构建产物与 App 内嵌副本文件名仍为 `userscript/dist/Blitzkrieg-Extractor.user.js`／`res/raw/blitzkrieg_extractor_user.js`，两者与交付脚本逐字节一致；也可使用 App 内“分享油猴脚本”导出）。公开分发仓库 `YDW99/PDF-Blitzkrieg-Userscript` 的 v0.3.17 固定提交安装地址**尚未发布**，需在同步该仓并更新其 README 后才可使用；当前请使用本地构建产物或 App 内分享导出安装。App 与脚本必须同时为 v0.3.17，混用会在桥侧被版本校验拒绝或告警。
 4. 保持 App 的本地桥已启动；点击网页“生成 PDF”时脚本尝试通过 `pdfblitzkrieg://connect` 深链拉起 App 并带令牌参数。深链配对规则为安全确认模型：
    - 深链未带 token、或 token 与 App 当前 token 相同：直接启动本地桥，不打扰用户（保留一键配对体验）。
    - 深链携带的是另一个格式合法的新 token：**弹模态对话框展示来源与新旧令牌尾号**，只有用户点击“替换并启动”后才写入新 token；点“保留原令牌启动”则保持旧 token 启动；点“取消”两者都不动。**未确认前绝不改变持久化 token**。
@@ -79,23 +81,24 @@ gradle :core:assembleDebugAndroidTest :app:assembleDebugAndroidTest :benchmark:r
 
 **签名与升级矩阵（重要）：**
 
-**v0.3.15 APK 尚未构建，其签名证书指纹与覆盖安装兼容性待构建后验签确认**；下表与历史证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`（v0.3.6–v0.3.14 各版）仅作为历史参考，若新构建沿用同一调试密钥则可覆盖安装，否则需先卸载。v0.3.5 及更早版本使用 `e1758d37…` 等旧证书，不能覆盖安装。
+**v0.3.17 APK 已构建并验签**：debug 证书 SHA-256 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`（与 v0.3.6–v0.3.14 同一调试密钥），`apksigner verify` 通过，`versionCode 26`，可从 v0.3.6–v0.3.16 直接覆盖安装。v0.3.5 及更早版本使用 `e1758d37…` 等旧证书，不能覆盖安装。
 
-| 设备上已装版本 | 历史证书 SHA-256 | 覆盖 v0.3.15（待构建后验签确认） | 处理方式 |
+| 设备上已装版本 | 证书 SHA-256 | 覆盖 v0.3.17 | 处理方式 |
 |---|---|---|---|
-| v0.3.6 – v0.3.14 | `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba` | **预期能**（若 v0.3.15 沿用同证书，`versionCode` 15→24，保留 App 内令牌与设置） | 验签确认后 `adb install -r` |
+| v0.3.14 – v0.3.16 | `f4454d9c…92ba` | **能**（`versionCode` 23/24/25 → 26，保留 App 内令牌与设置） | `adb install -r` |
+| v0.3.6 – v0.3.13 | `f4454d9c…92ba` | **能**（`versionCode` 15–22 → 26） | `adb install -r` |
 | v0.3.5 / v0.3.4 | `e1758d37cef7a95d888580b0f522524c2481bb764e1dbd5d4093d3344a91f436` | **否**（证书不同） | 先卸载再安装 |
 | v0.3.0 – v0.3.3 | `99d340db…` / `21d8e1cc…` | **否** | 先卸载再安装 |
 | v0.2.0 / v0.1.6 / v0.1.5 | `c0fcb58d…` / `aa1687c2…` / `a79bcbb3…` | **否** | 先卸载再安装 |
 
-v0.3.15 APK 构建并验签后，从 v0.3.6–v0.3.14 覆盖安装：
+从 v0.3.6–v0.3.16 覆盖安装：
 ```bash
-adb install -r PDF-Blitzkrieg-v0.3.15-调试版.apk
+adb install -r PDF-Blitzkrieg-v0.3.17-debug.apk
 ```
 从 v0.3.5 或更早版本升级：
 ```bash
 adb uninstall dev.pdfblitzkrieg
-adb install PDF-Blitzkrieg-v0.3.15-调试版.apk
+adb install PDF-Blitzkrieg-v0.3.17-debug.apk
 ```
 
 卸载会清除 App 私有存储中的桥令牌与偏好设置；**Downloads 中已生成的 PDF 不会被主动删除**。重装后打开 App 查看新令牌并在油猴菜单更新，或在深链确认框中点“替换并启动”完成配对。请勿使用非官方改包绕过签名检查。
@@ -122,19 +125,21 @@ gradle :app:assembleDebug
 cd userscript && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-- **v0.3.15 本轮实际执行**：用户脚本 `npm run typecheck` 通过；`npm test` **167/167 通过**（含 v0.3.15 新增回归用例，覆盖文章切块逐段代理对完整性、嵌套行内图片前后文本、html/body 背景色与背景图 fallback/rootBox/去重、带 margin body 背景图、canvas 超限缩小重编码、visual 跨切片文本预算、伪元素图标上限、fade 角度、`pollJob` 401、placeholder opacity、hex box-shadow 等）；`npm run build` 成功并同步 `userscript/dist` 与 `app/src/main/res/raw`（238,329 字节，SHA-256 `89ad6a20…928580`，两处逐字节一致）；`python3 -m unittest discover -s verifier/tool -p 'test_*.py'` **18/18 通过**；全部 Python 脚本 `py_compile` 通过；`verify_release.py --profile verifier/releases/v0.3.15.json` 按 record-only 语义返回退出码 2 并列出缺失的可运行 profile 字段。
-- **v0.3.15 未实测项**：本环境没有 Android SDK／JDK 17／模拟器与 Chromium，未执行 Gradle `:app:assembleDebug`、Core／Bridge／App JVM 单测、仪器测试、真实 Chromium 采集与真机端到端；Kotlin 改动仅经人工代码审查与语法核对，未编译。APK 未重建，`verifier/releases/v0.3.15.json` 中 APK 字段明确标为 `NOT_BUILT`，不得将脚本通过等同于 APK／设备通过。
+- **v0.3.17 本轮实际执行**：用户脚本 `npm run typecheck` 通过；`npm test` **173/173 通过**（v0.3.16 的 171 条 + 2 条页壳裁剪回归）；`npm run build` 成功并同步 `userscript/dist` 与 `app/src/main/res/raw`（240,870 字节，SHA-256 `e9bff34a…18cb30`，两处逐字节一致）；Core JVM 单测（Robolectric）**99 条：96 通过 / 2 预存失败 / 1 跳过**（新增 `TextDecorationContractTest`(6)、`TextDecorationDrawTest`(4)、`GlyphAdvanceBehaviourTest`(2) 全过，`contract-parity/ctrip-v0316-trimmed.json` 通过 `ContractParityTest`）；Headless Chromium 146 实抓 `https://www.ctrip.com/`（955×768）得 2 页 955×1408 / 955×1028、142 条链接 / 144 片段、`max(x+w)=940.61px`、`¥268`/`¥489` 带 `line-through`，并在 535×800 视口 + `body{zoom:.8}` + 内部滚动容器复现页壳截断、验证修复；真机样本闭环（用户上传的携程 PDF）：v0.3.15 样本 95 条链接全部 ≤327.41pt、步进全为整 pt、碰撞 13 处、删除线 0 处 → v0.3.16 样本步进去量化（CJK 贴齐 1em）、碰撞 0 处、删除线 1 处但链接仍 95 条全部 ≤327.59pt → v0.3.17 样本 **144 条链接注解（P1 20 / P2 124，x1 112.7–539.35pt，仅 3 条自然顶右缘）、碰撞 0 处、删除线 2 处（¥268、¥489）**，D1／D2／D3 全部通过；APK 以 JDK 17 + Android SDK 35 + Gradle 8.11.1 离线构建 `:app:assembleDebug` 成功，`aapt2` 读得 `versionCode 26 / versionName 0.3.17 / minSdk 26 / targetSdk 35`，`apksigner verify` 通过（cert `f4454d9c…92ba`），内嵌脚本与 `assets/blitzkrieg_text.otf` SHA-256 与仓库一致。
+- **v0.3.17 未实测项**：本环境无 Android 真机／模拟器，Android instrumentation、真实阅读器中的触摸选择与链接点击跳转均 `NOT_RUN`（真机样本 PDF 由用户上传，本环境只做文本／矢量／链接注解层面的体检与 PyMuPDF 渲染核对）；Robolectric 下 `getTextWidths` 返回 0，1/64pt 步进与等比拟合逻辑由真机 PDF 样本与实抓契约间接验证；基线遗留的 2 条 core 单测失败（`PagePreparerEdgeTest.linkFragmentsAndDestinationsAreClippedToVisibleContentTransform`、`StructuredPagePreparerTest.uniformScaleIsIndependentOfSliceHeight`）未修；未运行 `verifier/tool` Python 单测与真实油猴宿主装载；公开仓未同步。
+- **v0.3.16 历史执行记录**：用户脚本 `npm test` 171/171 通过（含 `v0316-decoration-and-links.test.mjs` 4 条）；core 99 条同结果（新增 12 条全过）；headless 实抓 142 条链接 / 144 片段、max 940.61px；真机样本修好 D1／D2、D3 仍复现。
+- **v0.3.15 历史执行记录**：用户脚本 `npm test` 167/167 通过；本环境无 Android SDK／JDK 17，未构建 APK、未跑 Core 单测与真实 Chromium 采集。
 - **v0.3.14 历史执行记录**：Gradle `:app:assembleDebug` BUILD SUCCESSFUL；用户脚本 `npm test` 26/26 通过（含新增 `v0314-pseudo-icons.test.mjs`），仓库全量用户脚本回归（含 v0.3.5 历史用例）已修正两处过时断言（尾页 8% 吸收与版本号 0.3.14）；Headless Chromium 146 实抓 `https://www.ctrip.com/`（955×768）得到 24 个 `img://pseudo-icon-*`，与页面探针列出的 24 个私用区伪元素一一对应；同视口契约与 v0.3.13 对比：2 页 / 布局 955×1408 / 111 rect / 401 text 不变，image 85→109（+24 图标），无新增 warning；MiniMax（668×768）回归 4 页 / 668×765 / 90 text / 25 image / 0 伪图标，与 v0.3.13 一致。
-- **APK 核验**：v0.3.15 APK 尚未构建（`NOT_RUN`），证书指纹与覆盖安装兼容性待构建后验签确认；v0.3.14 历史 APK 经 `aapt2` 读得 `versionCode 23 / versionName 0.3.14 / minSdk 26 / targetSdk 35`，`apksigner` 验签通过，证书 `f4454d9c…92ba`，内嵌脚本 SHA-256 `2faa3aec…f0a66`，APK 内 `assets/blitzkrieg_text.otf` SHA-256 `c8b30cd0…52f93`。
-- **诚实边界**：v0.3.15 未重新运行 Core／Bridge／App 的 JVM 单测与仪器测试，未在 Android 设备或真实浏览器上运行端到端；`docs/`、`verifier/README.md`、`benchmark/README.md` 已加 v0.3.15 版本说明，新增 `verifier/releases/v0.3.15.json` 记录脚本哈希与脚本测试结果，历史 `verifier/runs/` 与 v0.3.4／v0.3.5／v0.3.14 profile 保留为历史记录；v0.3.6–v0.3.14 各轮已分别以用户上传 PDF 与桌面 Chromium 契约回查验证，逐轮报告未入库。**本环境没有 Android 真机或模拟器**：v0.3.15 的 Kotlin 改动（取消/提交线性化、服务停止竞态、旋转状态恢复、文件落盘分享正文与写入失败回退、校验去重等）未编译、未在 Android Skia 上实渲染；逐字符输出的 PDF 文本可搜索/可复制性未经真机阅读器验证（属推测）；真实油猴宿主装载、真机端到端生成、与 Android Edge 原生打印同条件性能对比（≥10× 目标）均为 `NOT_RUN`，不能声称性能超越系统打印。
+- **APK 核验**：v0.3.17 APK 已构建并验签——`PDF-Blitzkrieg-v0.3.17-debug.apk` 22,589,445 字节，SHA-256 `1e6233d555d0c399dd0aebdf86a418c3f0ef6ea87b9aca19997f19cb26fc6487`，`versionCode 26 / versionName 0.3.17 / minSdk 26 / targetSdk 35`，证书 `f4454d9c…92ba`，内嵌脚本 SHA-256 `e9bff34a…18cb30`，`assets/blitzkrieg_text.otf` SHA-256 `c8b30cd0…52f93`（13,253,900 字节）；v0.3.16 APK（versionCode 25，22,589,369 字节，SHA-256 `462ff7f5…22d5e0`）为中间版本、已被 v0.3.17 取代；v0.3.14 历史 APK 经 `aapt2`／`apksigner` 核验记录保留。
+- **诚实边界**：v0.3.17 的 Kotlin 改动已通过 Robolectric 单测与 `:app:assembleDebug` 编译，但未在 Android 真机上由本环境直接运行端到端；真机样本 PDF 由用户上传，D1／D2 的渲染结论基于文本步进、字形框重叠与矢量删除线图层核对及 PyMuPDF 放大渲染，真实阅读器触摸选择与链接点击跳转未验证；`docs/`、`verifier/README.md`、`benchmark/README.md` 页首已更新 v0.3.17 版本说明，正文仍为 v0.3.5 基线；新增 `verifier/releases/v0.3.17.json`（`v0.3.16.json` 为中间版本记录），历史 `verifier/runs/` 与 v0.3.4／v0.3.5／v0.3.14 profile 保留为历史记录；逐轮 PDF 体检报告未入库。
 
 ### 远端同步状态
 
-- **私有源码仓 `YDW99/PDF-Blitzkrieg`**：PR #5 已合并；本分支已更新到 **v0.3.15**（App `0.3.15`／versionCode 24、用户脚本源码/测试/正式构建产物、App 内嵌脚本、README 与各文档版本说明、`verifier/releases/v0.3.15.json`）。`userscript/dist` 中旧的 v0.3.5 测试 bundle 已删除，历史回归用例断言已按当前版本修正；历史 `verifier/runs/` 保留。APK 二进制与 OTF 字体按 `.gitignore` 不入库。
-- **公开分发仓 `YDW99/PDF-Blitzkrieg-Userscript`**：v0.3.15 正式脚本为 `Blitzkrieg-Extractor.user.js`（238,329 字节，SHA-256 `89ad6a20…928580`），**尚未同步到公开仓**；需在发布时推送该脚本并更新其 README 的安装说明与固定提交安装地址，届时上述安装步骤中的公开地址才可用。本轮未执行公开仓推送；APK 不在公开仓分发。
+- **私有源码仓 `YDW99/PDF-Blitzkrieg`**：main 已更新到 **v0.3.17**（App `0.3.17`／versionCode 26；用户脚本源码/测试/正式构建产物与 App 内嵌脚本；core 契约、渲染与新增测试及 `contract-parity/ctrip-v0316-trimmed.json`；`bridge` 的 `EXPECTED_SCRIPT_VERSION`；README 与各文档版本说明；`verifier/releases/v0.3.16.json`、`v0.3.17.json`），经一次性 GitHub Actions 工作流落库并在 Runner 内重跑 `npm ci`、`typecheck`、`test`、`build` 并逐字节校验脚本 SHA-256。APK 二进制与 OTF 字体按 `.gitignore` 不入库。
+- **公开分发仓 `YDW99/PDF-Blitzkrieg-Userscript`**：v0.3.17 正式脚本（240,870 字节，SHA-256 `e9bff34a…18cb30`，Git blob `19370caa…`）**尚未同步到公开仓**；需在发布时推送该脚本并更新其 README 的安装说明与固定提交安装地址，届时上述安装步骤中的公开地址才可用。本轮未执行公开仓推送；APK 不在公开仓分发。
 
 ## 隐私与安全边界
 
 桥只监听回环，不监听局域网；token 使用 `MessageDigest.isEqual` 常量时间比较；不记录请求正文；`sourceUrl` 仅作为元数据保存，不会触发重新抓取；App 无遥测。油猴的 `@connect *` 仅用于读取当前网页引用的跨域图片资源（油猴不支持动态扩域，删成仅回环会使图床图片全部失败），本地桥固定回环访问由代码中的 `127.0.0.1` 约束；脚本自身不再声明未使用的 `GM_notification` 权限。链接 URI 禁止 `userinfo` 内嵌凭据、非 HTTP/HTTPS scheme 与 NUL/C0/DEL 控制字符；链接本身 App 从不预取或访问。
 
-详见 `docs/契约与桥接口.md`、`docs/支持矩阵与LNA.md`、`docs/发布检查.md` 和 `benchmark/README.md`（正文主体写于 v0.3.5，页首均已附 v0.3.15 版本说明；增量以本 README 为准）。
+详见 `docs/契约与桥接口.md`、`docs/支持矩阵与LNA.md`、`docs/发布检查.md` 和 `benchmark/README.md`（正文主体写于 v0.3.5，页首均已附 v0.3.17 版本说明；增量以本 README 为准）。

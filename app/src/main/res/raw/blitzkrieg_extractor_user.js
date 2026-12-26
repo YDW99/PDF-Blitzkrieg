@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.3.15
+// @version      0.3.17
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -1109,6 +1109,10 @@
   function visibleDecorationParent(element, view) {
     return visibleParent(element, view, true);
   }
+  function isHorizontalClipShell(view, ancestor) {
+    const document2 = view.document;
+    return ancestor === document2.body || ancestor === document2.documentElement || ancestor.getAttribute(EXPAND_ATTR) !== null || isPageScrollContainer(view, ancestor);
+  }
   function layoutScale(element) {
     const rect = element.getBoundingClientRect();
     const size = element;
@@ -1137,7 +1141,7 @@
             const padTop = bounds.top + (ancestor.clientTop || 0) * scale.y;
             const clientW = ancestor.clientWidth > 0 ? ancestor.clientWidth * scale.x : bounds.width;
             const clientH = ancestor.clientHeight > 0 ? ancestor.clientHeight * scale.y : bounds.height;
-            const expandsPage = ancestor === document2.body || ancestor === document2.documentElement || ancestor.getAttribute(EXPAND_ATTR) !== null || isPageScrollContainer(view, ancestor);
+            const expandsPage = isHorizontalClipShell(view, ancestor);
             if (overflowX && overflowX !== "visible" && !expandsPage) {
               left = Math.max(left, padLeft);
               right = Math.min(right, padLeft + clientW);
@@ -3313,17 +3317,22 @@ ${JSON.stringify(items)}`;
             const oy = style.overflowY || style.overflow || "";
             const bounds = ancestor.getBoundingClientRect();
             if (bounds.width > 0 && bounds.height > 0) {
-              const padLeft = bounds.left + (ancestor.clientLeft || 0);
-              const padTop = bounds.top + (ancestor.clientTop || 0);
-              const clientW = ancestor.clientWidth > 0 ? ancestor.clientWidth : bounds.width;
-              const clientH = ancestor.clientHeight > 0 ? ancestor.clientHeight : bounds.height;
-              if (ox && ox !== "visible") {
-                left = Math.max(left, padLeft + view.scrollX);
-                right = Math.min(right, padLeft + clientW + view.scrollX);
+              const box = ancestor;
+              const layoutW = typeof box.offsetWidth === "number" && box.offsetWidth > 0 ? box.offsetWidth : 0;
+              const layoutH = typeof box.offsetHeight === "number" && box.offsetHeight > 0 ? box.offsetHeight : 0;
+              const zoomX = layoutW > 0 ? bounds.width / layoutW : 1;
+              const zoomY = layoutH > 0 ? bounds.height / layoutH : 1;
+              const borderLeft = (Number.parseFloat(style.borderLeftWidth) || 0) * zoomX;
+              const borderRight = (Number.parseFloat(style.borderRightWidth) || 0) * zoomX;
+              const borderTop = (Number.parseFloat(style.borderTopWidth) || 0) * zoomY;
+              const borderBottom = (Number.parseFloat(style.borderBottomWidth) || 0) * zoomY;
+              if (ox && ox !== "visible" && !isHorizontalClipShell(view, ancestor)) {
+                left = Math.max(left, bounds.left + borderLeft + view.scrollX);
+                right = Math.min(right, bounds.right - borderRight + view.scrollX);
               }
               if (oy && oy !== "visible") {
-                top = Math.max(top, padTop + view.scrollY);
-                bottom = Math.min(bottom, padTop + clientH + view.scrollY);
+                top = Math.max(top, bounds.top + borderTop + view.scrollY);
+                bottom = Math.min(bottom, bounds.bottom - borderBottom + view.scrollY);
               }
             }
             if (ancestor === document2.body) break;
@@ -3429,6 +3438,41 @@ ${JSON.stringify(items)}`;
     const hexChannel = (number) => number.toString(16).padStart(2, "0");
     const color = channels.map(hexChannel).join("");
     return alpha === 255 ? `#${color}`.toUpperCase() : `#${hexChannel(alpha)}${color}`.toUpperCase();
+  }
+  function decorationTokens(style) {
+    const tokens = /* @__PURE__ */ new Set();
+    for (const source of [`${style.textDecorationLine || ""}`, `${style.textDecoration || ""}`]) {
+      for (const token2 of source.toLowerCase().split(/\s+/)) {
+        if (token2 === "underline" || token2 === "line-through") tokens.add(token2);
+      }
+    }
+    return Array.from(tokens);
+  }
+  function resolvedTextDecoration(element, view) {
+    const tokens = /* @__PURE__ */ new Set();
+    let color = null;
+    let node = element;
+    for (let depth = 0; node && depth < 8; depth++, node = node.parentElement) {
+      let style;
+      try {
+        style = view.getComputedStyle(node);
+      } catch (e) {
+        break;
+      }
+      const found = decorationTokens(style);
+      if (found.length) {
+        for (const token2 of found) tokens.add(token2);
+        if (!color) {
+          const candidate = `${style.textDecorationColor || ""}`.trim();
+          if (candidate && candidate !== "currentcolor") color = candidate;
+        }
+      }
+      const display = `${style.display || ""}`;
+      const atomic = /inline-block|inline-flex|inline-grid|inline-table|table|flex|grid|flow-root/i.test(display);
+      const outOfFlow = style.float && style.float !== "none" || style.position === "absolute" || style.position === "fixed";
+      if (atomic || outOfFlow) break;
+    }
+    return { line: Array.from(tokens).join(" "), color };
   }
   function splitTopLevelCss(value, separator) {
     const parts = [];
@@ -4243,11 +4287,13 @@ ${JSON.stringify(items)}`;
         const weight = Number.parseInt(style2.fontWeight, 10);
         const bold = /bold/i.test(style2.fontWeight) || Number.isFinite(weight) && weight >= 600;
         const color = androidColor(style2.color) || "#111111";
+        const decoration2 = resolvedTextDecoration(parent, view);
+        const decorationColor = decoration2.line && decoration2.color ? androidColor(decoration2.color) : null;
         for (const line of laidOut2.lines) {
           const lineText = truncateUtf162(line.text, MAX_STRUCTURED_TEXT_LINE_CHARS);
           if (lineText.length !== line.text.length) truncatedText = true;
           if (!lineText.trim()) continue;
-          record({
+          const elementOut = {
             type: "text",
             text: lineText,
             x: rounded2(line.rect.left + view.scrollX),
@@ -4259,7 +4305,12 @@ ${JSON.stringify(items)}`;
             italic: /italic|oblique/i.test(style2.fontStyle),
             color,
             clipX: line.clipX === true
-          }, text);
+          };
+          if (decoration2.line) {
+            elementOut.textDecoration = decoration2.line;
+            if (decorationColor && decorationColor !== color) elementOut.textDecorationColor = decorationColor;
+          }
+          record(elementOut, text);
         }
         current = walker.nextNode();
         continue;
@@ -4600,7 +4651,7 @@ ${JSON.stringify(items)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.3.15";
+  var SCRIPT_VERSION = "0.3.17";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
   var STYLE_ID = "pdf-blitzkrieg-style";
   var IMAGE_CONCURRENCY = 4;
