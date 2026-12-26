@@ -1,5 +1,0 @@
-1565:# tests 156
-1567:# pass 156
-1568:# fail 0
-1570:# skipped 0
-EXIT=0
