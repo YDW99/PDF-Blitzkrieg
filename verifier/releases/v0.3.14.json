@@ -28,9 +28,10 @@
   },
   "scriptTestsInRepo": {
     "tests": 156,
-    "pass": 154,
-    "failBeforeAlignment": 2,
-    "note": "two stale v0.3.5 assertions updated for v0.3.14 behavior"
+    "pass": 156,
+    "fail": 0,
+    "skipped": 0,
+    "note": "full userscript suite passes after updating two stale v0.3.5 assertions"
   },
   "deviceVerification": "NOT_RUN (no Android device/emulator in build environment)",
   "performanceBenchmark": "NOT_RUN (no Android Edge baseline in build environment)",
