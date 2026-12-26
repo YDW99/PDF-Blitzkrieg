@@ -1,0 +1,39 @@
+5:TAP version 13
+348:not ok 69 - BUG-50 / PERF-04: planStructuredSlices merges overlapping spans, caps slice heights, normalizes maxPages and cancels
+426:not ok 74 - RED-08 / ROB-57: metadata and globals drop notification grant, redundant connect and keep required grants
+1603:# tests 156
+1605:# pass 154
+1606:# fail 2
+1608:# skipped 0
+1611:NPM_TEST_EXIT=1
+--- tail ---
+# Subtest: ROB-57: install registers menus idempotently even when button already exists
+ok 154 - ROB-57: install registers menus idempotently even when button already exists
+  ---
+  duration_ms: 8.310624
+  ...
+# Subtest: ROB-07: 409 BUSY and FAILED job states surface non-cancel failure status without downloading
+ok 155 - ROB-07: 409 BUSY and FAILED job states surface non-cancel failure status without downloading
+  ---
+  duration_ms: 7.545536
+  ...
+# Subtest: ROB-36: deep link keeps pdfblitzkrieg://connect scheme with token and user-gesture anchor fallback
+ok 156 - ROB-36: deep link keeps pdfblitzkrieg://connect scheme with token and user-gesture anchor fallback
+  ---
+  duration_ms: 17.778469
+  ...
+1..156
+# tests 156
+# suites 0
+# pass 154
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17929.170957
+NPM_TEST_EXIT=1
+--- npm ci tail ---
+npm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+
+added 67 packages in 4s
+NPM_CI_EXIT=0
