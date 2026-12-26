@@ -1,0 +1,30 @@
+name: Sync v0.3.14 source
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-v0314.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download, verify and extract v0.3.14 source archive
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/src.zip "https://aka.doubaocdn.com/s/hhb6MzgOc9"
+          echo "7c7bab44ce710a32ecbea5407baeeabc4cb20bf595dba839a0ddffd3263494fa  /tmp/src.zip" | sha256sum -c -
+          unzip -oq /tmp/src.zip -d .
+      - name: Commit synced files
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "sync: upload PDF-Blitzkrieg v0.3.14 source, userscript and README"
+          git push
