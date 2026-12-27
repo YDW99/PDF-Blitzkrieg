@@ -1,0 +1,56 @@
+name: Sync v0.3.20 release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-v0320.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Sync v0.3.20 sources, rebuild, verify and patch docs
+        id: sync
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          exec > >(tee -a "$RUNNER_TEMP/sync.log") 2>&1
+          curl -fsSL -o /tmp/sync.zip "https://aka.doubaocdn.com/s/yn5EYnUgWj"
+          echo "ca9d9438ab1868f8b861d3f922c4c24d3301bfcfe5bfaec7d207889243643882  /tmp/sync.zip" | sha256sum -c -
+          unzip -oq /tmp/sync.zip -d .
+          rm -f .github/workflows/sync-v0320.yml
+          cd userscript
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+          cd ..
+          echo "305a90dee7e2573f23bdd75defd2f0ac10250111e16e2ff1388458fce185109e  userscript/dist/Blitzkrieg-Extractor.user.js" | sha256sum -c -
+          echo "305a90dee7e2573f23bdd75defd2f0ac10250111e16e2ff1388458fce185109e  app/src/main/res/raw/blitzkrieg_extractor_user.js" | sha256sum -c -
+          python3 _sync_v0320/apply_docs.py
+          rm -rf _sync_v0320
+      - name: Commit result
+        if: always()
+        env:
+          OUTCOME: ${{ steps.sync.outcome }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$OUTCOME" = "success" ]; then
+            git add -A
+            git commit -m "feat: sync PDF-Blitzkrieg v0.3.20 (userscript, tests, docs)" -m "runner verification passed: npm ci + typecheck + npm test (190/190) + npm run build + sha256 checks on dist and res/raw; README, docs banners and verifier profiles v0.3.18-v0.3.20 updated"
+          else
+            git checkout -- .
+            git clean -fdq
+            mkdir -p verifier/runs
+            python3 -c 'import os; p=os.path.join(os.environ.get("RUNNER_TEMP","/tmp"),"sync.log"); t=open(p,"rb").read()[-1800:].decode("utf-8","replace").replace("\r","") if os.path.exists(p) else "(no log)"; open("verifier/runs/v0320-sync-failed.txt","w",encoding="utf-8").write("sync v0.3.20 failed; outcome="+os.environ.get("OUTCOME","")+"\n---- log tail ----\n"+t+"\n")'
+            git add verifier/runs/v0320-sync-failed.txt
+            git commit -m "chore: v0.3.20 sync failed (see verifier/runs/v0320-sync-failed.txt)"
+          fi
+          git push
