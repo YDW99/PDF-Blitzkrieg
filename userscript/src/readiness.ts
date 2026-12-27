@@ -150,6 +150,45 @@ function instantScroll(document: Document, view: Window, x: number, y: number): 
 }
 
 /**
+ * Scroll-reveal libraries (Microsoft's `.animation--effect-N-scroll`, AOS, WOW, …) keep sections at
+ * `opacity: 0` until an IntersectionObserver callback fires while the section is on screen. A fast
+ * programmatic scroll — or a throttled mobile WebView — can leave those sections invisible at
+ * capture time, so the PDF silently loses whole heading/paragraph/QR blocks. Force only elements
+ * whose own class/attribute declares an entrance animation and that are still transparent into
+ * their revealed end state (opacity 1, no transform); ordinary hidden overlays are untouched.
+ */
+export function revealAnimatedContent(document: Document): number {
+  const view = document.defaultView;
+  if (!view || !document.body || typeof document.body.querySelectorAll !== "function") return 0;
+  const selector = [
+    '[class*="animation"]', '[class*="animate"]', '[class*="reveal"]', '[class*="aos"]',
+    '[data-aos]', '[data-animate]', '[data-reveal]', '[data-scroll-reveal]',
+  ].join(", ");
+  let revealed = 0;
+  let candidates: Element[] = [];
+  try { candidates = Array.from(document.body.querySelectorAll(selector)).slice(0, 4000); } catch { return 0; }
+  for (const element of candidates) {
+    if (element.closest(OWN_UI_SELECTOR)) continue;
+    let style: CSSStyleDeclaration;
+    try { style = view.getComputedStyle(element); } catch { continue; }
+    if (!style || style.display === "none") continue;
+    const opacity = Number.parseFloat(style.opacity);
+    if (!(Number.isFinite(opacity) && opacity < 0.99)) continue;
+    const inline = (element as HTMLElement).style;
+    if (!inline || typeof inline.setProperty !== "function") continue;
+    // CSS animations outrank `!important` declarations while running, so cancel them first.
+    inline.setProperty("animation", "none", "important");
+    inline.setProperty("transition", "none", "important");
+    inline.setProperty("opacity", "1", "important");
+    if (style.transform && style.transform !== "none") inline.setProperty("transform", "none", "important");
+    revealed++;
+  }
+  return revealed;
+}
+
+const OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+
+/**
  * Bounded DOM stabilization and lazy-load expansion. It never clicks "load more" and always
  * restores the user's viewport, including on timeout or unexpected host DOM errors.
  */
@@ -194,7 +233,11 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
       if (rounds >= options.maxRounds) truncated = true;
     }
     if (Date.now() - started >= options.budgetMs) truncated = true;
+    revealAnimatedContent(document);
     await waitForVisibleImages(document, Math.min(options.imageQuietMs, Math.max(options.budgetMs - (Date.now() - started), 0)));
+    // Revealed sections may have just started decoding their (lazy) images: give them a bounded
+    // extra drain so a QR code / illustration inside a revealed block is complete before capture.
+    await waitForVisibleImages(document, Math.min(2_000, Math.max(600, options.budgetMs - (Date.now() - started))));
     return { mutations, scrollRounds: rounds, truncated };
   } finally {
     try { instantScroll(document, view, originalX, originalY); } catch { /* a detached document cannot be restored */ }

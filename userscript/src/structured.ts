@@ -1,4 +1,5 @@
 import { imageSource } from "./extractor";
+import { revealAnimatedContent } from "./readiness";
 import type { ExtractionResult, PendingImage } from "./extractor";
 import {
   boundariesOf,
@@ -177,7 +178,7 @@ export function planStructuredSlices(
     // Avoid a tiny trailing slice after this cut: if the leftover would be under 22% of a
     // page, split the remaining two pages evenly at a safe boundary near the midpoint.
     const leftover = sourceHeight - end;
-    if (leftover > 0 && leftover < idealHeight * 0.22 && remaining >= idealHeight * 1.5) {
+    if (leftover > 0 && leftover < idealHeight * 0.22 && remaining >= idealHeight * 1.08) {
       const midpoint = top + remaining / 2;
       let balanced: number | null = null;
       for (const candidate of sorted) {
@@ -277,7 +278,8 @@ export interface StructuredLinkPages {
   truncated: boolean;
 }
 
-interface OrderedElement { order: number; key: number[]; element: StructuredElement }
+interface PaintAnchor { tier: number; z: number; preorder: number }
+interface OrderedElement { order: number; anchors: PaintAnchor[]; element: StructuredElement }
 interface FallbackTask {
   element: Element;
   ref: string;
@@ -398,14 +400,23 @@ export function layoutStructuredElements(
     for (const index of indices) {
       if (budgetExhausted) break;
       const slice = slices[index];
-      if (element.type === "image" && indices.length > 1) {
-        // Never paint a hair-thin cross-page image remnant (a few pixels of scrim/edge) as a stray
-        // bar at the top or bottom of an adjacent slice.
-        const effTop = element.clipTop !== undefined ? Math.max(element.y, element.clipTop) : element.y;
-        const effBottom = element.clipBottom !== undefined ? Math.min(element.y + element.height, element.clipBottom) : element.y + element.height;
+      if (!isText && indices.length > 1) {
+        // Never paint a hair-thin cross-page remnant (a few pixels of scrim/edge/border — e.g. a
+        // button whose 52px box overhangs the slice by 0.125px, or a 40px pill straddling a cut by
+        // 3px) as a stray bar at the top or bottom of an adjacent slice. Images keep their 8% rule
+        // (capped at 16px); shapes (rects, buttons, fills) are dropped only when the visible part
+        // is a hairline: below 25% of their height and at most 6px. Wider continuations (a section
+        // background or card that genuinely continues onto the next page) are still drawn.
+        const image = element.type === "image" ? element : null;
+        const effTop = image && image.clipTop !== undefined ? Math.max(element.y, image.clipTop) : element.y;
+        const effBottom = image && image.clipBottom !== undefined ? Math.min(element.y + element.height, image.clipBottom) : element.y + element.height;
         const effHeight = effBottom - effTop;
         const visibleH = Math.min(effBottom, slice.top + slice.height) - Math.max(effTop, slice.top);
-        if (visibleH <= 0 || visibleH < Math.max(2, Math.min(16, effHeight * 0.08))) continue;
+        if (visibleH <= 0) continue;
+        const minimumVisible = element.type === "image"
+          ? Math.max(2, Math.min(16, effHeight * 0.08))
+          : Math.max(2, Math.min(6, effHeight * 0.25));
+        if (visibleH < minimumVisible) continue;
       }
       if (pages[index].length >= MAX_STRUCTURED_ELEMENTS_PER_PAGE) { truncated = true; continue; }
       if (total >= MAX_STRUCTURED_ELEMENTS || characters >= MAX_STRUCTURED_TEXT_CHARS) {
@@ -1055,6 +1066,13 @@ export function collectCardKeepSpans(
   options: CaptureOptions = {},
 ): Array<{ top: number; bottom: number }> {
   const spans: Array<{ top: number; bottom: number }> = [];
+  const add = (el: Element, rect: DOMRect): void => {
+    const top = Math.max(0, Math.min(sourceHeight, rect.top + view.scrollY));
+    const bottom = Math.max(0, Math.min(sourceHeight, rect.bottom + view.scrollY));
+    if (bottom - top >= 44) spans.push({ top: rounded(top), bottom: rounded(bottom) });
+  };
+  // Leg 1 (v0.3.5): anchors wrapping a real thumbnail plus text, and article/list-item cards.
+  const thumbnailHosts = new Set<Element>();
   const candidates = Array.from(document.body.querySelectorAll("a[href], article, li")).slice(0, 4000);
   for (const el of candidates) {
     checkpoint(options);
@@ -1071,9 +1089,163 @@ export function collectCardKeepSpans(
     });
     if (!hasThumbnail) continue;
     if ((el.textContent || "").replace(/\s+/g, "").length < 2) continue;
-    const top = Math.max(0, Math.min(sourceHeight, rect.top + view.scrollY));
-    const bottom = Math.max(0, Math.min(sourceHeight, rect.bottom + view.scrollY));
-    if (bottom - top >= 44) spans.push({ top: rounded(top), bottom: rounded(bottom) });
+    add(el, rect);
+    thumbnailHosts.add(el);
+  }
+  // Leg 2 (v0.3.19): generic "card chrome" containers — rounded, filled, shadowed/bordered blocks
+  // (Outlook's pricing cards, download tiles, resource/news cards are plain <div class="card">, not
+  // links or list items). Only the innermost card of a nested wrapper is kept so a grid/carousel
+  // wrapper never blocks every cut inside its own cards.
+  const chromeCards: Array<{ el: Element; rect: DOMRect }> = [];
+  const all = Array.from(document.body.querySelectorAll("*"));
+  const limit = Math.min(all.length, 12000);
+  for (let index = 0; index < limit; index++) {
+    if (index % 100 === 0) checkpoint(options);
+    const el = all[index];
+    if (thumbnailHosts.has(el) || options.omitElements?.has(el) || el.matches(OWN_UI) || el.closest(OWN_UI)) continue;
+    if (/^(IMG|VIDEO|SVG|CANVAS|IFRAME|OBJECT|EMBED|INPUT|TEXTAREA|SELECT|BUTTON|P|SPAN|A|LI|UL|OL|H[1-6]|BR|HR|TABLE|TR|TD|TH)$/.test(el.tagName)) continue;
+    const rect = el.getBoundingClientRect();
+    if (!(rect.width >= sourceWidth * 0.18 && rect.width <= sourceWidth + 1 && rect.height >= 44 && rect.height <= idealHeight * 0.85)) continue;
+    if (isInFixedTree(el, view)) continue;
+    const style = view.getComputedStyle(el);
+    if (!style || style.display === "inline" || style.display === "contents" || style.display === "none") continue;
+    if (style.position === "fixed" || style.position === "sticky") continue;
+    const fill = androidColor(style.backgroundColor);
+    const borderWidth = (["borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth"] as const)
+      .reduce((sum, key) => sum + Math.max(0, Number.parseFloat(style[key]) || 0), 0);
+    const shadow = Boolean(style.boxShadow && style.boxShadow !== "none");
+    const radius = Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0);
+    const chrome = (fill ? 1 : 0) + (borderWidth > 0 ? 1 : 0) + (shadow ? 1 : 0) + (radius >= 4 ? 1 : 0);
+    if (chrome < 2) continue;
+    if (!visibleTextParent(el, view)) continue;
+    if ((el.textContent || "").replace(/\s+/g, "").length < 2) continue;
+    chromeCards.push({ el, rect });
+  }
+  for (const outer of chromeCards) {
+    if (chromeCards.some(inner => inner !== outer && outer.el.contains(inner.el))) continue;
+    add(outer.el, outer.rect);
+  }
+  // Leg 3 (v0.3.19): short semantic list items (footnote entries, menu rows) stay atomic so a
+  // footnote marker/label is never stranded on the previous page without its body text.
+  const items = Array.from(document.body.querySelectorAll("li, dd, dt")).slice(0, 2000);
+  for (const el of items) {
+    checkpoint(options);
+    if (options.omitElements?.has(el) || el.matches(OWN_UI) || el.closest(OWN_UI)) continue;
+    if (el.querySelector("ul, ol")) continue;
+    if (!visibleTextParent(el, view) || isInFixedTree(el, view)) continue;
+    const rect = el.getBoundingClientRect();
+    if (!(rect.width >= sourceWidth * 0.18 && rect.height >= 24 && rect.height <= idealHeight * 0.3)) continue;
+    if ((el.textContent || "").replace(/\s+/g, "").length < 2) continue;
+    add(el, rect);
+  }
+  // Leg 4 (v0.3.20): heading blocks stay together. A heading (h1–h6) may sit under an eyebrow
+  // label and above a lead paragraph that live in wrapper divs (Outlook's "开始导览" eyebrow +
+  // "查看 Outlook 的实际操作" H2 + paragraph are all inside one `.block-heading` box). Treat the
+  // highest ancestor that still belongs to the heading block (<= 60% of an ideal page and starting
+  // at most 140px above the heading, with <= 600 chars of text) as the atomic unit; when no such
+  // wrapper exists, bind the heading (plus a short eyebrow directly above it) to the first text line
+  // of the next sibling block so a bare title is never stranded at a page bottom.
+  const firstTextLineBottom = (el: Element): number | null => {
+    const textWalker = document.createTreeWalker(el, 4 /* text */);
+    let node = textWalker.nextNode();
+    for (let guard = 0; node && guard < 80; guard++, node = textWalker.nextNode()) {
+      const textNode = node as Text;
+      if (!(textNode.textContent || "").trim()) continue;
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        const box = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0)[0];
+        if (box) return box.bottom + view.scrollY;
+      } catch { /* no Range support */ }
+      return null;
+    }
+    return null;
+  };
+  const headingNodes = Array.from(document.body.querySelectorAll("h1, h2, h3, h4, h5, h6")).slice(0, 500);
+  for (const heading of headingNodes) {
+    checkpoint(options);
+    if (options.omitElements?.has(heading) || heading.matches(OWN_UI) || heading.closest(OWN_UI)) continue;
+    if (isInFixedTree(heading, view)) continue;
+    const headingRect = heading.getBoundingClientRect();
+    if (!(headingRect.width >= 40 && headingRect.height >= 12)) continue;
+    let headingStyle: CSSStyleDeclaration | null = null;
+    try { headingStyle = view.getComputedStyle(heading); } catch { headingStyle = null; }
+    if (headingStyle && (headingStyle.display === "none" || headingStyle.visibility === "hidden")) continue;
+    const headingTop = headingRect.top + view.scrollY;
+    const headingBottom = headingRect.bottom + view.scrollY;
+    let unit: Element = heading;
+    let top = headingTop;
+    let bottom = headingBottom;
+    let node: Element | null = heading.parentElement;
+    for (let depth = 0; node && node !== document.body && depth < 5; depth++, node = node.parentElement) {
+      const rect = node.getBoundingClientRect();
+      const nodeTop = rect.top + view.scrollY;
+      const nodeBottom = rect.bottom + view.scrollY;
+      const nodeHeight = nodeBottom - nodeTop;
+      if (!(rect.width >= 40 && rect.width <= sourceWidth + 1)) break;
+      if (nodeTop < headingTop - 140 || nodeHeight > Math.min(idealHeight * 0.6, 560)) break;
+      if (nodeBottom < headingBottom - 1) break;
+      if ((node.textContent || "").replace(/\s+/g, " ").trim().length > 600) break;
+      const nodeStyle = view.getComputedStyle(node);
+      if (nodeStyle.display === "inline" || nodeStyle.display === "contents") break;
+      unit = node; top = nodeTop; bottom = nodeBottom;
+    }
+    const unitHeight = bottom - top;
+    if (unit === heading || bottom - headingBottom < 12 || unitHeight < 44) {
+      // No wrapper: bind the heading to a short eyebrow above and the next text block's first line.
+      const prev = heading.previousElementSibling;
+      if (prev) {
+        const prevRect = prev.getBoundingClientRect();
+        const gap = headingRect.top - prevRect.bottom;
+        const label = (prev.textContent || "").replace(/\s+/g, "");
+        if (prevRect.height >= 8 && prevRect.height <= 48 && label.length >= 1 && label.length <= 24 && gap >= -4 && gap <= 28) {
+          top = Math.min(top, prevRect.top + view.scrollY);
+        }
+      }
+      const anchorBottom = bottom - view.scrollY;
+      let next: Element | null = unit.nextElementSibling;
+      for (let guard = 0; next && guard < 6 && !(next.textContent || "").trim(); guard++) next = next.nextElementSibling;
+      if (next) {
+        const nextRect = next.getBoundingClientRect();
+        const gap = nextRect.top - anchorBottom;
+        const firstLine = firstTextLineBottom(next);
+        if (nextRect.height > 0 && gap >= -4 && gap <= 40 && firstLine !== null) {
+          bottom = Math.max(bottom, Math.min(firstLine, nextRect.bottom + view.scrollY));
+        }
+      }
+    }
+    if (bottom - top >= 44) {
+      spans.push({ top: rounded(Math.max(0, top)), bottom: rounded(Math.min(sourceHeight, bottom)) });
+    }
+  }
+  // Leg 5 (v0.3.20): a narrow link list (footer navigation column) is one atomic column — cutting
+  // inside it leaves a single stray link (e.g. "面向学生的 Azure") alone at the top of the next
+  // page without its column heading. Only narrow, short lists qualify; wide or tall lists
+  // (FAQ question lists, tables of contents) must still be allowed to break across pages.
+  const lists = Array.from(document.body.querySelectorAll("ul, ol")).slice(0, 600);
+  for (const list of lists) {
+    checkpoint(options);
+    if (options.omitElements?.has(list) || list.matches(OWN_UI) || list.closest(OWN_UI)) continue;
+    if (isInFixedTree(list, view)) continue;
+    const listItems = Array.from(list.children).filter(child => /^(LI|DD|DT)$/.test(child.tagName.toUpperCase()) && (child.textContent || "").trim().length > 0);
+    if (listItems.length < 3) continue;
+    if (listItems.some(item => item.querySelector("ul, ol"))) continue;
+    const rect = list.getBoundingClientRect();
+    if (!(rect.width >= sourceWidth * 0.1 && rect.width <= sourceWidth * 0.45)) continue;
+    if (!(rect.height >= 44 && rect.height <= idealHeight * 0.85)) continue;
+    const listStyle = view.getComputedStyle(list);
+    if (listStyle.display === "none" || listStyle.visibility === "hidden") continue;
+    if ((list.textContent || "").replace(/\s+/g, "").length > 400) continue;
+    let target: Element = list;
+    const parent = list.parentElement;
+    if (parent && parent !== document.body && parent !== document.documentElement && parent.children.length <= 3) {
+      const parentRect = parent.getBoundingClientRect();
+      const heading = Array.from(parent.children).find(child => child !== list && /^H[1-6]$/.test(child.tagName));
+      if (heading && parentRect.width >= sourceWidth * 0.1 && parentRect.width <= sourceWidth * 0.45 &&
+        parentRect.height >= 44 && parentRect.height <= idealHeight * 0.85 &&
+        (parent.textContent || "").replace(/\s+/g, "").length <= 400) target = parent;
+    }
+    add(target, target.getBoundingClientRect());
   }
   return spans;
 }
@@ -1288,6 +1460,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
   checkpoint(options);
+  // Capture is also called without preparePage() (tests, local harness): make sure scroll-reveal
+  // sections are in their revealed state before measuring any opacity/visibility.
+  revealAnimatedContent(document);
   const bodyRect = document.body.getBoundingClientRect();
   const height = Math.ceil(expanded
     ? Math.max(document.documentElement.scrollHeight, bodyRect.bottom + view.scrollY)
@@ -1308,42 +1483,59 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   let truncatedText = false;
   let unsupported = 0;
   let fallbackOverflow = 0;
-  // CSS paints positioned / stacked elements above in-flow siblings regardless of DOM order
-  // (e.g. an absolutely positioned placeholder label before a white input).  Tag every record
-  // with the flattened CSS paint path of its source node so the final order matches the browser.
-  const paintKeys = new WeakMap<Node, number[]>();
-  const paintKeyFor = (node: Node): number[] => {
-    const cached = paintKeys.get(node);
+  // CSS paints in stacking order, never plain DOM order: in-flow content first, then
+  // positioned descendants (z-index auto/0) in tree order, negative z-index contexts below and
+  // positive above. Flattening every ancestor into a [layer, z, index] triple ranked *any*
+  // positioned element above all non-positioned content at every depth, so an absolutely
+  // positioned section background image (z-index auto, e.g. Microsoft's
+  // `section-master__image`) outranked the relatively positioned cards it sits behind and was
+  // emitted last, covering every card/text painted before it.
+  // Keep the chain of positioning anchors (root -> node instead): the deepest differing anchor
+  // decides (tier: negative z < in-flow < positioned auto/z0 < positive z), ties break on
+  // document (tree) order, and a chain that ends earlier is in-flow content of the shared
+  // anchor, which paints below any positioned descendant (except negative z-index).
+  const domPreorder = new WeakMap<Node, number>();
+  let preorderReady = false;
+  const preorderOf = (node: Node): number => {
+    if (!preorderReady) {
+      preorderReady = true;
+      let index = 0;
+      for (const element of Array.from(document.querySelectorAll("*"))) domPreorder.set(element, index++);
+    }
+    return domPreorder.get(node) ?? Number.MAX_SAFE_INTEGER;
+  };
+  const isStackingContext = (style: CSSStyleDeclaration): boolean => {
+    const opacity = Number.parseFloat(style.opacity);
+    return (Number.isFinite(opacity) && opacity < 1) ||
+      Boolean((style.transform && style.transform !== "none") || (style.filter && style.filter !== "none") ||
+        (style.perspective && style.perspective !== "none")) ||
+      style.isolation === "isolate" || Boolean(style.mixBlendMode && style.mixBlendMode !== "normal") ||
+      Boolean(style.contain && /\b(paint|layout|strict|content)\b/.test(style.contain));
+  };
+  const anchorCache = new WeakMap<Node, PaintAnchor[]>();
+  const anchorsFor = (node: Node): PaintAnchor[] => {
+    const cached = anchorCache.get(node);
     if (cached) return cached;
     const parent = node.parentElement;
-    let key: number[] = [];
-    if (parent) {
-      let index = 0;
-      for (let sibling = node.previousSibling; sibling; sibling = sibling.previousSibling) index++;
-      let layer = 0;
-      let z = 0;
-      if (node.nodeType === 1) {
-        const style = view.getComputedStyle(node as Element);
-        const opacity = Number.parseFloat(style.opacity);
-        const positioned = Boolean(style.position && style.position !== "static") ||
-          (Number.isFinite(opacity) && opacity < 1) ||
-          Boolean((style.transform && style.transform !== "none") || (style.filter && style.filter !== "none") ||
-            (style.perspective && style.perspective !== "none")) ||
-          style.isolation === "isolate" || Boolean(style.mixBlendMode && style.mixBlendMode !== "normal") ||
-          Boolean(style.contain && /\b(paint|layout|strict|content)\b/.test(style.contain));
-        if (positioned) {
-          const parsed = Number.parseInt(style.zIndex, 10);
-          z = Number.isFinite(parsed) ? parsed : 0;
-          layer = z < 0 ? -1 : 1;
-        }
+    const chain = parent ? anchorsFor(parent).slice() : [];
+    if (node.nodeType === 1) {
+      const element = node as Element;
+      const style = view.getComputedStyle(element);
+      const positioned = Boolean(style.position && style.position !== "static");
+      const stacked = isStackingContext(style);
+      if (positioned || stacked) {
+        const parsed = Number.parseInt(style.zIndex, 10);
+        const hasZ = positioned && Number.isFinite(parsed);
+        const z = hasZ ? parsed : 0;
+        const tier = hasZ && parsed < 0 ? 0 : (!hasZ || parsed === 0) ? 2 : 3;
+        chain.push({ tier, z, preorder: preorderOf(element) });
       }
-      key = paintKeyFor(parent).concat(layer, z, index);
     }
-    paintKeys.set(node, key);
-    return key;
+    anchorCache.set(node, chain);
+    return chain;
   };
   const record = (element: StructuredElement, source?: Node): void => {
-    records.push({ order: order++, key: source ? paintKeyFor(source) : [], element });
+    records.push({ order: order++, anchors: source ? anchorsFor(source) : [], element });
   };
   const sourceUrl = document.location?.href || document.baseURI || "";
 
@@ -1488,9 +1680,70 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   let pseudoIcons = 0;
   let pseudoIconFailures = 0;
   let pseudoIconCharacters = 0;
+  let pseudoIconDropped = 0;
+  // v0.3.20: the old hard cap of 64 silently dropped every icon-font pseudo element after the
+  // first 64 (Outlook's long FAQ/carousel pages paint 77). 256 keeps whole pages intact while
+  // still bounding the canvas/PNG work; anything beyond the cap is reported as a warning.
+  const MAX_PSEUDO_ICONS = 256;
   const MAX_PSEUDO_ICON_SIDE = 512;
   const MAX_PSEUDO_ICON_PIXELS = MAX_PSEUDO_ICON_SIDE * MAX_PSEUDO_ICON_SIDE;
   const MAX_PSEUDO_ICON_BYTES = 5 * 1024 * 1024;
+  // Effective opacity of the host box: CSS `opacity` multiplies down the ancestor chain and the
+  // browser composites ::before/::after with it (Outlook's disabled carousel arrow is
+  // `opacity: 0.2`, so its glyph must fade with the ring instead of staying solid).
+  const composedOpacity = (element: Element): number => {
+    let product = 1;
+    let node: Element | null = element;
+    for (let depth = 0; node && depth < 64; depth++, node = node.parentElement) {
+      let raw = Number.NaN;
+      try { raw = Number.parseFloat(view.getComputedStyle(node).opacity); } catch { raw = Number.NaN; }
+      if (Number.isFinite(raw)) product *= Math.max(0, Math.min(1, raw));
+      if (product <= 0.0005) return 0;
+    }
+    return product;
+  };
+  // Compose a computed CSS colour with an extra alpha factor into a canvas-ready rgba() string.
+  const cssRgba = (color: string | undefined, alpha: number): string | null => {
+    const trimmed = (color || "").trim();
+    if (!trimmed || /^transparent$/i.test(trimmed)) return null;
+    const rgbMatch = /^rgba?\(([^)]+)\)$/.exec(trimmed);
+    if (rgbMatch) {
+      const parts = rgbMatch[1].split(/[\s,/]+/).filter(Boolean);
+      const r = Number.parseFloat(parts[0] || ""), g = Number.parseFloat(parts[1] || ""), b = Number.parseFloat(parts[2] || "");
+      if (![r, g, b].every(Number.isFinite)) return null;
+      const ownRaw = parts.length >= 4
+        ? (parts[3].trim().endsWith("%") ? Number.parseFloat(parts[3]) / 100 : Number.parseFloat(parts[3]))
+        : 1;
+      const own = Number.isFinite(ownRaw) ? Math.max(0, Math.min(1, ownRaw)) : 1;
+      const a = Math.max(0, Math.min(1, own * alpha));
+      if (a <= 0.002) return null;
+      return `rgba(${r}, ${g}, ${b}, ${Math.round(a * 1000) / 1000})`;
+    }
+    const hexMatch = /^#([0-9a-f]{3,8})$/i.exec(trimmed);
+    if (hexMatch) {
+      let digits = hexMatch[1];
+      if (digits.length === 3 || digits.length === 4) digits = digits.split("").map(c => c + c).join("");
+      if (digits.length === 6 || digits.length === 8) {
+        const r = Number.parseInt(digits.slice(0, 2), 16);
+        const g = Number.parseInt(digits.slice(2, 4), 16);
+        const b = Number.parseInt(digits.slice(4, 6), 16);
+        const own = digits.length === 8 ? Number.parseInt(digits.slice(6, 8), 16) / 255 : 1;
+        const a = Math.max(0, Math.min(1, own * alpha));
+        if (a <= 0.002) return null;
+        return `rgba(${r}, ${g}, ${b}, ${Math.round(a * 1000) / 1000})`;
+      }
+    }
+    // Modern colour syntax (color(srgb …), oklch(), color-mix()) — let the canvas normalise it.
+    if (measureContext) {
+      try {
+        measureContext.fillStyle = "#000000";
+        measureContext.fillStyle = trimmed;
+        const normalized = String(measureContext.fillStyle);
+        if (normalized && normalized !== trimmed && !/^#/.test(normalized)) return cssRgba(normalized, alpha);
+      } catch { /* ignore */ }
+    }
+    return null;
+  };
   const elementZoom = (element: Element): number => {
     let zoom = 1;
     for (let node: Element | null = element; node; node = node.parentElement) {
@@ -1501,12 +1754,86 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     return zoom;
   };
   type FontChecker = { check?: (font: string, text?: string) => boolean };
+  const pseudoBox = (
+    element: Element,
+    style: CSSStyleDeclaration,
+    ps: CSSStyleDeclaration,
+    pseudo: "::before" | "::after",
+    rect: DOMRect,
+  ): { x: number; y: number; width: number; height: number } => {
+    const px = (raw: string | undefined): number => {
+      if (!raw) return 0;
+      const value = Number.parseFloat(raw);
+      return Number.isFinite(value) ? value : 0;
+    };
+    // Flex/grid items report their used box through computed width/height; plain inline pseudo
+    // boxes report `auto` and keep the historical behaviour of painting over their host box.
+    const gw = px(ps.width), gh = px(ps.height);
+    const usedBox = gw >= 2 && gh >= 2 && gw <= MAX_PSEUDO_ICON_SIDE && gh <= MAX_PSEUDO_ICON_SIDE && gw * gh <= MAX_PSEUDO_ICON_PIXELS;
+    if (!usedBox) return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+    if (ps.position === "absolute") {
+      const left = ps.left && ps.left !== "auto" ? rect.left + px(ps.left) : rect.left + (rect.width - gw) / 2;
+      const top = ps.top && ps.top !== "auto" ? rect.top + px(ps.top) : rect.top + (rect.height - gh) / 2;
+      return { x: left, y: top, width: gw, height: gh };
+    }
+    const display = style.display || "";
+    if (/flex/.test(display)) {
+      const direction = style.flexDirection || "row";
+      const reverse = /-reverse$/.test(direction);
+      const column = /^column/.test(direction);
+      const before = pseudo === "::before";
+      // In a row the pseudo box sits before/after the host's own children; row-reverse flips
+      // which visual side `::before` and `::after` land on (Outlook's accordion chevron).
+      const leftSide = reverse ? !before : before;
+      const gap = Math.max(0, px(column ? style.rowGap : (style.columnGap || style.gap)) || px(style.gap));
+      const borderLeft = Math.max(0, px(style.borderLeftWidth)), borderRight = Math.max(0, px(style.borderRightWidth));
+      const borderTop = Math.max(0, px(style.borderTopWidth)), borderBottom = Math.max(0, px(style.borderBottomWidth));
+      const contentLeft = rect.left + borderLeft + Math.max(0, px(style.paddingLeft));
+      const contentRight = rect.right - borderRight - Math.max(0, px(style.paddingRight));
+      const contentTop = rect.top + borderTop + Math.max(0, px(style.paddingTop));
+      const contentBottom = rect.bottom - borderBottom - Math.max(0, px(style.paddingBottom));
+      let kidLeft = Number.POSITIVE_INFINITY, kidRight = Number.NEGATIVE_INFINITY;
+      let kidTop = Number.POSITIVE_INFINITY, kidBottom = Number.NEGATIVE_INFINITY;
+      for (const child of Array.from(element.children)) {
+        const childRect = child.getBoundingClientRect();
+        if (childRect.width < 2 || childRect.height < 2) continue;
+        if (childRect.right <= rect.left + 0.5 || childRect.left >= rect.right - 0.5) continue;
+        kidLeft = Math.min(kidLeft, childRect.left); kidRight = Math.max(kidRight, childRect.right);
+        kidTop = Math.min(kidTop, childRect.top); kidBottom = Math.max(kidBottom, childRect.bottom);
+      }
+      const hasKids = kidRight > kidLeft;
+      const justify = style.justifyContent || "normal";
+      let x: number;
+      if (hasKids) {
+        x = leftSide ? kidLeft - gap - gw : kidRight + gap;
+        if (leftSide && x < contentLeft - 0.5) x = contentLeft;
+        if (!leftSide && x + gw > contentRight + 0.5) x = contentRight - gw;
+      } else if (/center/.test(justify)) {
+        x = contentLeft + (contentRight - contentLeft - gw) / 2;
+      } else if (/flex-end|end|right/.test(justify)) {
+        x = (reverse ? contentLeft : contentRight) - gw;
+      } else {
+        x = reverse ? contentRight - gw : contentLeft;
+      }
+      const align = style.alignItems || "";
+      const kidCenter = hasKids ? (kidTop + kidBottom) / 2 : (contentTop + contentBottom) / 2;
+      let y = kidCenter - gh / 2;
+      if (/flex-start|start/.test(align)) y = hasKids ? kidTop : contentTop;
+      else if (/flex-end|end/.test(align)) y = (hasKids ? kidBottom : contentBottom) - gh;
+      return { x, y, width: gw, height: gh };
+    }
+    if (/grid/.test(display)) return { x: rect.left, y: rect.top, width: gw, height: gh };
+    // Block/inline host: centre the glyph box inside the host box.
+    return { x: (rect.left + rect.right) / 2 - gw / 2, y: (rect.top + rect.bottom) / 2 - gh / 2, width: gw, height: gh };
+  };
   const drawPseudoIcons = (element: Element, rect: DOMRect, visible: VisibleBox): void => {
-    if (pseudoIcons >= 64) return;
+    if (pseudoIcons >= MAX_PSEUDO_ICONS) { pseudoIconDropped++; return; }
     const tag = element.tagName.toUpperCase();
     if (["IMG", "VIDEO", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED"].includes(tag)) return;
+    const hostStyle = view.getComputedStyle(element);
+    const hostOpacity = composedOpacity(element);
     for (const pseudo of ["::before", "::after"] as const) {
-      if (pseudoIcons >= 64) return;
+      if (pseudoIcons >= MAX_PSEUDO_ICONS) { pseudoIconDropped++; return; }
       const ps = view.getComputedStyle(element, pseudo);
       if (!ps) continue;
       const content = (ps.content || "").trim();
@@ -1519,8 +1846,12 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       if (!isPrivateUse) continue;
       if (ps.visibility === "hidden" || ps.display === "none") continue;
       if (ps.color && colorAlpha(ps.color) === 0) continue;
-      const width = rect.width;
-      const height = rect.height;
+      const psOpacityRaw = Number.parseFloat(ps.opacity);
+      const glyphAlpha = hostOpacity * (Number.isFinite(psOpacityRaw) ? Math.max(0, Math.min(1, psOpacityRaw)) : 1);
+      if (glyphAlpha <= 0.002) continue;
+      const box = pseudoBox(element, hostStyle, ps, pseudo, rect);
+      const width = box.width;
+      const height = box.height;
       if (!(width >= 2 && height >= 2)) continue;
       if (width > MAX_PSEUDO_ICON_SIDE || height > MAX_PSEUDO_ICON_SIDE || width * height > MAX_PSEUDO_ICON_PIXELS) {
         pseudoIconFailures++;
@@ -1545,8 +1876,52 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       try {
         if (typeof context.scale === "function") context.scale(scale, scale);
         if (typeof context.clearRect === "function") context.clearRect(0, 0, width, height);
+        // The ::before/::after box can paint its own rounded background and border (Outlook's FAQ
+        // "+/−" toggles are a 40x40 #091F2C rounded-8 box behind a white glyph). Previously only the
+        // glyph was drawn, leaving white "+" signs on a white page with no visible button.
+        if (typeof context.beginPath === "function") {
+          const radiusRaw = Number.parseFloat(ps.borderTopLeftRadius) || 0;
+          const radius = Math.max(0, Math.min(Math.min(width, height) / 2, radiusRaw));
+          const boxPath = (): void => {
+            context.beginPath();
+            if (radius > 0.5 && typeof context.roundRect === "function") {
+              context.roundRect(0, 0, width, height, radius);
+            } else if (radius > 0.5 && typeof context.arcTo === "function") {
+              context.moveTo(radius, 0);
+              context.arcTo(width, 0, width, height, radius);
+              context.arcTo(width, height, 0, height, radius);
+              context.arcTo(0, height, 0, 0, radius);
+              context.arcTo(0, 0, width, 0, radius);
+              context.closePath();
+            } else if (typeof context.rect === "function") {
+              context.rect(0, 0, width, height);
+            }
+          };
+          const background = cssRgba(ps.backgroundColor, glyphAlpha);
+          if (background && typeof context.fill === "function") {
+            boxPath();
+            context.fillStyle = background;
+            context.fill();
+          }
+          const borderWidth = Math.max(
+            Number.parseFloat(ps.borderTopWidth || "0") || 0,
+            Number.parseFloat(ps.borderRightWidth || "0") || 0,
+            Number.parseFloat(ps.borderBottomWidth || "0") || 0,
+            Number.parseFloat(ps.borderLeftWidth || "0") || 0,
+          );
+          const borderColor = cssRgba(ps.borderTopColor, glyphAlpha);
+          if (borderWidth > 0.25 && borderColor && typeof context.stroke === "function") {
+            boxPath();
+            context.lineWidth = borderWidth;
+            context.strokeStyle = borderColor;
+            context.stroke();
+          }
+        }
         context.font = fontSpec;
-        context.fillStyle = ps.color || "#000000";
+        // Only rewrite the glyph colour when it actually needs alpha (disabled arrows at 0.2);
+        // an opaque computed colour is handed to the canvas unchanged.
+        const glyphColor = cssRgba(ps.color || "#000000", glyphAlpha);
+        context.fillStyle = glyphAlpha >= 0.999 ? (ps.color || "#000000") : (glyphColor || ps.color || "#000000");
         context.textAlign = "center";
         context.textBaseline = "middle";
         context.fillText(glyphs[0], width / 2, height / 2 + fontPx * 0.02);
@@ -1564,7 +1939,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const ref = `img://pseudo-icon-${pseudoIcons++}`;
       resources[ref] = { mime: "image/png", data: iconData };
       record({
-        type: "image", ref, x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
+        type: "image", ref, x: rounded(box.x + view.scrollX), y: rounded(box.y + view.scrollY),
         width: rounded(width), height: rounded(height), role: "icon", fit: "fill",
         radius: Math.max(0, Number.parseFloat(ps.borderTopLeftRadius) || 0),
         ...clipFieldsFor(rect, visible),
@@ -1671,6 +2046,60 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     }
   };
 
+  // Media players built as custom elements (e.g. Microsoft's <universal-media-player>) keep their
+  // <video> inside an open shadow root that the body-scoped TreeWalker never enters. Extract only
+  // the shadow root's rendered media; report `true` when a poster/img was recorded so the host's
+  // own dark backdrop is not painted as an opaque slab underneath it.
+  const addShadowMedia = (host: Element): boolean => {
+    const root = (host as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+    if (!root || typeof root.querySelectorAll !== "function") return false;
+    let added = false;
+    let sawMedia = false;
+    const candidates = Array.from(root.querySelectorAll("video, img, svg, canvas")).slice(0, 16);
+    for (const node of candidates) {
+      const mediaTag = node.tagName.toUpperCase();
+      const mediaRect = node.getBoundingClientRect();
+      if (!(mediaRect.width >= 8 && mediaRect.height >= 8)) continue;
+      const mediaStyle = view.getComputedStyle(node);
+      if (mediaStyle.display === "none" || mediaStyle.visibility === "hidden") continue;
+      // A media shell host is handled even when nothing could be rasterized (unstarted video,
+      // tainted canvas): its backdrop must never be painted as a black block.
+      sawMedia = true;
+      if (mediaTag === "VIDEO") {
+        const video = node as HTMLVideoElement;
+        const poster = (video.poster || "").trim();
+        if (poster) {
+          try { addImage(node, new URL(poster, sourceUrl).href, "image", mediaStyle); added = true; }
+          catch { /* invalid poster URL */ }
+        } else if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+          // No poster: snapshot the current frame; never fall back to the player's black backdrop.
+          try {
+            const frame = document.createElement("canvas");
+            frame.width = Math.min(1024, video.videoWidth);
+            frame.height = Math.max(1, Math.round(frame.width * video.videoHeight / video.videoWidth));
+            const context = typeof frame.getContext === "function" ? frame.getContext("2d") : null;
+            if (context) {
+              context.drawImage(video, 0, 0, frame.width, frame.height);
+              const dataUrl = typeof frame.toDataURL === "function" ? frame.toDataURL("image/png") : "";
+              if (dataUrl.startsWith("data:image/png;base64,")) {
+                addImage(node, dataUrl, "image", mediaStyle);
+                added = true;
+              }
+            }
+          } catch { /* tainted or unstarted video: skip rather than paint a black block */ }
+        }
+      } else if (mediaTag === "IMG") {
+        const imageUrl = imageSource(node as HTMLImageElement);
+        if (imageUrl) {
+          try { addImage(node, new URL(imageUrl, sourceUrl).href, "image", mediaStyle); added = true; }
+          catch { /* invalid image URL */ }
+        }
+      } else if (mediaTag === "SVG") addFallback(node, "icon", false, false);
+      else if (mediaTag === "CANVAS") addFallback(node, "fallback", false, true);
+    }
+    return added || sawMedia;
+  };
+
   const omittedFixedOverlays = findOverlappingFixedOverlays(document, view);
   const omittedNodes = new WeakSet<Element>();
   let omittedNodeBudget = 5000;
@@ -1681,6 +2110,30 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       omittedNodes.add(sub);
     }
   }
+
+  // Text lines are grouped by their nearest block container so the slice planner can keep the
+  // first/last two lines of every multi-line paragraph together (no orphan or widow lines).
+  const blockContainerCache = new WeakMap<Element, Element>();
+  const blockContainerOf = (element: Element): Element => {
+    const cached = blockContainerCache.get(element);
+    if (cached) return cached;
+    let result = element;
+    let node: Element | null = element;
+    for (let depth = 0; node && depth < 10; depth++) {
+      let display = "";
+      try { display = view.getComputedStyle(node).display || ""; } catch { display = ""; }
+      if (display && display !== "inline" && display !== "contents" && !/^inline-/.test(display)) { result = node; break; }
+      node = node.parentElement;
+    }
+    blockContainerCache.set(element, result);
+    return result;
+  };
+  const containerLines = new Map<Element, Array<{ top: number; bottom: number }>>();
+  // v0.3.20: when SSR splits one visual phrase across text siblings ("© Microsoft <!-- -->2026"),
+  // the next sibling's first line is merged into the previous run instead of emitting a separate
+  // run. The merged run spans the browser's own start-to-end extent, so the space between the two
+  // fragments is laid out at its true width instead of being absorbed by the native glyph spreader.
+  let pendingJoin: { target: Text; element: StructuredText } | null = null;
 
   const walker = document.createTreeWalker(document.body, 1 | 4 /* element and text nodes */);
   let current = walker.nextNode();
@@ -1699,18 +2152,67 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       if (fontSize > 512) { truncatedText = true; current = walker.nextNode(); continue; }
       const laidOut = textNodeLines(document, text, options);
       if (!laidOut.complete) truncatedText = true;
+      if (pendingJoin && pendingJoin.target !== text) pendingJoin = null;
+      // SSR frameworks split one visual phrase into several text nodes ("© Microsoft <!-- -->2026").
+      // normalizedText trims each node's trailing whitespace, so when the node ends with a space and
+      // the next text sibling resumes the same line right after it, the sibling's first line is
+      // merged into this run (same parent element = same computed style) so the phrase is laid out
+      // as one string with the browser's own start-to-end width.
+      let joinNextSpace = false;
+      let joinSibling: Text | null = null;
+      if (/\s$/.test(text.textContent || "") && laidOut.lines.length) {
+        let sibling: Node | null = text.nextSibling;
+        while (sibling && sibling.nodeType !== 3 && (sibling.nodeType === 8 || !(sibling.textContent || "").trim())) sibling = sibling.nextSibling;
+        if (sibling && sibling.nodeType === 3 && (sibling.textContent || "").trim()) {
+          const rawNext = sibling.textContent || "";
+          let firstIndex = 0;
+          while (firstIndex < rawNext.length && /\s/.test(rawNext[firstIndex])) firstIndex++;
+          try {
+            const probe = document.createRange();
+            probe.setStart(sibling as Text, firstIndex);
+            probe.setEnd(sibling as Text, Math.min(rawNext.length, firstIndex + 1));
+            const nextBox = Array.from(probe.getClientRects()).filter(r => r.width > 0 && r.height > 0)[0];
+            const lastLine = laidOut.lines[laidOut.lines.length - 1];
+            const lastCenter = (lastLine.rect.top + lastLine.rect.bottom) / 2;
+            const nextCenter = nextBox ? (nextBox.top + nextBox.bottom) / 2 : Number.NaN;
+            if (nextBox && Math.abs(nextCenter - lastCenter) <= Math.max(3, lastLine.rect.height * 0.6) &&
+              nextBox.left >= lastLine.rect.right - 2 && nextBox.left <= lastLine.rect.right + fontSize * 0.75 &&
+              (sibling as Text).parentElement === parent) {
+              joinNextSpace = true;
+              joinSibling = sibling as Text;
+            }
+          } catch { /* minimal Range mocks: no sibling probe */ }
+        }
+      }
       const weight = Number.parseInt(style.fontWeight, 10);
       const bold = /bold/i.test(style.fontWeight) || (Number.isFinite(weight) && weight >= 600);
       const color = androidColor(style.color) || "#111111";
       const decoration = resolvedTextDecoration(parent, view);
       const decorationColor = decoration.line && decoration.color ? androidColor(decoration.color) : null;
-      for (const line of laidOut.lines) {
+      for (let lineIndex = 0; lineIndex < laidOut.lines.length; lineIndex++) {
+        const line = laidOut.lines[lineIndex];
         const lineText = truncateUtf16(line.text, MAX_STRUCTURED_TEXT_LINE_CHARS);
         if (lineText.length !== line.text.length) truncatedText = true;
         if (!lineText.trim()) continue;
+        const container = blockContainerOf(parent);
+        if (lineIndex === 0 && pendingJoin && pendingJoin.target === text) {
+          const merged = pendingJoin.element;
+          pendingJoin = null;
+          merged.text = `${merged.text}${lineText}`;
+          merged.width = rounded(line.rect.right + view.scrollX - merged.x);
+          const bucket = containerLines.get(container);
+          const lineBand = { top: merged.y, bottom: merged.y + merged.height };
+          if (bucket) bucket.push(lineBand); else containerLines.set(container, [lineBand]);
+          continue;
+        }
+        const joinSpace = joinNextSpace && lineIndex === laidOut.lines.length - 1 && !/\s$/.test(lineText);
         const elementOut: StructuredText = {
-          type: "text", text: lineText, x: rounded(line.rect.left + view.scrollX),
-          y: rounded(line.rect.top + view.scrollY), width: rounded(line.rect.width), height: rounded(line.rect.height),
+          type: "text", text: joinSpace ? `${lineText} ` : lineText, x: rounded(line.rect.left + view.scrollX),
+          y: rounded(line.rect.top + view.scrollY),
+          // The browser's line box width already includes a trailing space that was stripped from
+          // `line.text`; padding it further made native's exact-glyph spreader stretch the visible
+          // glyphs into the gap ("© Microsoft2026" on v0.3.19).
+          width: rounded(line.rect.width), height: rounded(line.rect.height),
           fontSize, bold, italic: /italic|oblique/i.test(style.fontStyle), color,
           clipX: line.clipX === true,
         };
@@ -1718,7 +2220,11 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           elementOut.textDecoration = decoration.line;
           if (decorationColor && decorationColor !== color) elementOut.textDecorationColor = decorationColor;
         }
+        const bucket = containerLines.get(container);
+        const lineBand = { top: elementOut.y, bottom: elementOut.y + elementOut.height };
+        if (bucket) bucket.push(lineBand); else containerLines.set(container, [lineBand]);
         record(elementOut, text);
+        if (joinSpace && joinSibling) pendingJoin = { target: joinSibling, element: elementOut };
       }
       current = walker.nextNode();
       continue;
@@ -1735,6 +2241,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       (!textVisible && !decorationOnly)) { current = walker.nextNode(); continue; }
     const rect = element.getBoundingClientRect();
     const style = view.getComputedStyle(element);
+    // Custom elements may render their content inside an open shadow root (invisible to the
+    // body-scoped TreeWalker). Extract shadow media before treating the host as a plain box.
+    const shadow = (element as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+    if (shadow && tag.includes("-") && typeof shadow.querySelectorAll === "function" && addShadowMedia(element)) {
+      current = walker.nextNode();
+      continue;
+    }
     if (tag === "IMG") {
       const source = imageSource(element as HTMLImageElement);
       if (!source) warnings.push("已跳过无有效地址的占位图片");
@@ -1754,8 +2267,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     else if (rect.width > 0 && rect.height > 0) {
       const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none") ||
         (style.clipPath && style.clipPath !== "none") || (style.maskImage && style.maskImage !== "none"));
-      if (complex) addFallback(element, "fallback", true, true);
-      else {
+      if (complex) {
+        addFallback(element, "fallback", true, true);
+        // The local snapshot is decoration-only (no children/pseudo boxes), so icon-font pseudo
+        // glyphs painted by ::before/::after (e.g. Outlook's carousel arrows) are rasterized on top.
+        const visible = elementVisibleBox(element);
+        if (visible) drawPseudoIcons(element, rect, visible);
+      } else {
         const visible = elementVisibleBox(element);
         if (visible) {
           // Shadows extend beyond the element's own border box, so clip them to ancestor overflow
@@ -1826,11 +2344,31 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, fallbackTasks.length) }, worker));
+  const compareAnchors = (a: PaintAnchor | null, b: PaintAnchor | null): number => {
+    // A missing anchor is plain in-flow content of the shared anchor (block/inline tier 1).
+    const ta = a ? a.tier : 1;
+    const tb = b ? b.tier : 1;
+    if (ta !== tb) return ta - tb;
+    if (a && b) {
+      if ((ta === 0 || ta === 3) && a.z !== b.z) return a.z - b.z;
+      if (a.preorder !== b.preorder) return a.preorder - b.preorder;
+    }
+    return 0;
+  };
   const comparePaintOrder = (a: OrderedElement, b: OrderedElement): number => {
-    const shared = Math.min(a.key.length, b.key.length);
-    for (let i = 0; i < shared; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i];
-    if (a.key.length !== b.key.length) return a.key.length - b.key.length;
-    return a.order - b.order;
+    const shared = Math.min(a.anchors.length, b.anchors.length);
+    for (let i = 0; i < shared; i++) {
+      const left = a.anchors[i];
+      const right = b.anchors[i];
+      if (left.preorder !== right.preorder || left.tier !== right.tier || left.z !== right.z) {
+        return compareAnchors(left, right);
+      }
+    }
+    const result = compareAnchors(
+      a.anchors.length > shared ? a.anchors[shared] : null,
+      b.anchors.length > shared ? b.anchors[shared] : null,
+    );
+    return result !== 0 ? result : a.order - b.order;
   };
   // Keep DOM order (it matches reading order) and only hoist a record past a later-DOM
   // record when CSS paint order says it sits above it AND the two actually overlap on screen.
@@ -1868,7 +2406,25 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     .filter((element): element is StructuredText => element.type === "text")
     .map(element => ({ top: element.y, bottom: element.y + element.height }));
   const cardKeepSpans = collectCardKeepSpans(document, view, width, height, idealHeight, { ...options, omitElements: omittedNodes });
-  const keepSpans = [...textLineSpans, ...cardKeepSpans];
+  // Orphan/widow protection: for each block container with >= 2 text rows, protect [row0.top,
+  // row1.bottom] (never leave a single first line at a page bottom) and, for >= 3 rows,
+  // [row(n-2).top, row(n-1).bottom] (never strand the last line alone on the next page). A 3-row
+  // paragraph therefore becomes one interval; longer paragraphs still split after row 2.
+  const paragraphKeepSpans: Array<{ top: number; bottom: number }> = [];
+  for (const lines of Array.from(containerLines.values())) {
+    if (lines.length < 2) continue;
+    const rows: Array<{ top: number; bottom: number }> = [];
+    for (const line of [...lines].sort((a, b) => a.top - b.top || a.bottom - b.bottom)) {
+      const last = rows[rows.length - 1];
+      if (last && line.top < last.bottom - 2 && Math.abs(line.top - last.top) < Math.max(4, (last.bottom - last.top) * 0.5)) {
+        last.bottom = Math.max(last.bottom, line.bottom);
+      } else rows.push({ top: line.top, bottom: line.bottom });
+    }
+    if (rows.length < 2) continue;
+    paragraphKeepSpans.push({ top: rows[0].top, bottom: rows[1].bottom });
+    if (rows.length >= 3) paragraphKeepSpans.push({ top: rows[rows.length - 2].top, bottom: rows[rows.length - 1].bottom });
+  }
+  const keepSpans = [...textLineSpans, ...cardKeepSpans, ...paragraphKeepSpans];
   const plan = planStructuredSlices(height, idealHeight, boundaryHints, options.maxPages ?? MAX_STRUCTURED_PAGES, keepSpans, options);
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
   if (plan.truncated) warnings.push("页面过长，结构化元素已达到页数上限");
@@ -1876,6 +2432,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   if (omittedFixedOverlays.length) warnings.push("已省略遮挡正文的悬浮固定引导条或弹窗（如 App 下载悬浮按钮、Cookie 同意弹窗）");
   if (budgetStopped) warnings.push("局部图像资源达到总预算上限，已保留文本与已完成图像并跳过后续局部降级图");
   if (pseudoIconFailures) warnings.push(`${pseudoIconFailures} 个图标字体伪元素无法栅格化，已跳过`);
+  if (pseudoIconDropped) warnings.push(`${pseudoIconDropped} 个图标字体伪元素超出数量上限（${MAX_PSEUDO_ICONS}），已跳过`);
   for (const warning of fallbackWarnings) warnings.push(warning);
   const laidOut = layoutStructuredElements(finalElements, plan.slices, width);
   const collectedLinks = collectStructuredLinks(document, view, width, height, { ...options, omitElements: omittedNodes });

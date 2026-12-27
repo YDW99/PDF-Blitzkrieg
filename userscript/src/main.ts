@@ -16,7 +16,7 @@ import {
   validatePrintOptions,
 } from "./print-options";
 
-const SCRIPT_VERSION = "0.3.17";
+const SCRIPT_VERSION = "0.3.20";
 const BUTTON_ID = "pdf-blitzkrieg-generate";
 const STYLE_ID = "pdf-blitzkrieg-style";
 const IMAGE_CONCURRENCY = 4;

@@ -525,6 +525,30 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
   // CSS line-clamp and ancestor overflow truncate DOM text without emitting a text-node ellipsis.
   // Append a real U+2026 glyph (advance = 1em in bundled OTF) inside the visible box using real
   // per-character widths so neither readers nor copy-paste mistake a cut sentence for full text.
+  // `text-overflow: clip` (without line-clamp) cuts the glyph run at the overflow edge and draws
+  // no U+2026 marker; only ellipsis/clamp truncation may synthesize one.
+  const cssDrawsEllipsis = (): boolean => {
+    let current: Element | null = node.parentElement;
+    let lineClamped = false;
+    let ellipsis = false;
+    while (current) {
+      try {
+        const style = document.defaultView?.getComputedStyle(current) as (CSSStyleDeclaration & { webkitLineClamp?: string }) | undefined;
+        if (style) {
+          const clampRaw = style.webkitLineClamp || (typeof style.getPropertyValue === "function" ? style.getPropertyValue("-webkit-line-clamp") : "");
+          if (clampRaw && clampRaw !== "none" && clampRaw !== "0") lineClamped = true;
+          const overflowX = style.overflowX || style.overflow || "";
+          const textOverflow = style.textOverflow || "";
+          // Browsers always report `clip` or `ellipsis`; an empty value (minimal DOM mocks) keeps
+          // the historical ellipsis behaviour. Explicit leaf-only `clip` draws no U+2026 marker.
+          if (/hidden|clip/.test(overflowX) && (textOverflow === "ellipsis" || textOverflow === "")) ellipsis = true;
+        }
+      } catch { /* detached node: keep defaults */ }
+      if (current === document.body) break;
+      current = current.parentElement;
+    }
+    return ellipsis || lineClamped;
+  };
   const appendEllipsisIfClamped = (): void => {
     if (!lines.length || !node.parentElement || !lineIndexSpans.length) return;
     let globalLast = value.length - 1;
@@ -536,6 +560,26 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
     const maxW = clipBox.right - last.rect.left;
     if (!Number.isFinite(maxW) || maxW < cssFontSize * 1.4) return;
     const [spanStart, spanEnd] = lineIndexSpans[lineIndexSpans.length - 1];
+    if (!cssDrawsEllipsis()) {
+      // Hard clip: keep only the characters that fit inside the clip box, never synthesize `…`.
+      let clipEnd = Math.max(spanStart, spanEnd);
+      let clipBody = normalizedText(value.slice(spanStart, clipEnd));
+      let guard = 0;
+      while (clipBody && spanWidth(spanStart, clipEnd) > maxW && clipEnd > spanStart && guard++ < 400) {
+        clipEnd--;
+        while (clipEnd > spanStart && /\s/.test(value[clipEnd - 1])) clipEnd--;
+        clipBody = normalizedText(value.slice(spanStart, clipEnd));
+      }
+      if (!clipBody) return;
+      last.text = clipBody;
+      last.clipX = true;
+      const fitted = Math.min(maxW, Math.max(spanWidth(spanStart, clipEnd), cssFontSize * 0.5));
+      const newWidth = Math.min(maxW, Math.max(last.rect.width, fitted));
+      last.rect.width = newWidth;
+      last.rect.right = last.rect.left + newWidth;
+      last.rect.x = last.rect.left;
+      return;
+    }
     let endIdx = Math.max(spanStart, spanEnd);
     let body = normalizedText(value.slice(spanStart, endIdx));
     let drops = 0;
@@ -899,7 +943,7 @@ export function boundariesOf(document: Document, width: number, ratio = PDF_CONT
 
 // Critical rendering properties only: serializing all ~350 longhands per node produced 8–20KB
 // inline style strings per element and ran url() regexes on values that cannot contain URLs.
-const STYLE_PROPERTIES = [
+export const STYLE_PROPERTIES = [
   "display", "position", "top", "right", "bottom", "left", "float", "clear",
   "width", "height", "min-width", "min-height", "max-width", "max-height", "box-sizing", "aspect-ratio",
   "margin-top", "margin-right", "margin-bottom", "margin-left",
@@ -922,6 +966,7 @@ const STYLE_PROPERTIES = [
   "object-fit", "object-position", "vertical-align", "writing-mode", "isolation", "mix-blend-mode",
   "list-style-type", "list-style-position", "list-style-image", "table-layout", "caption-side", "empty-cells",
   "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset",
+  "d", "clip-rule",
   "stop-color", "stop-opacity", "flood-color", "flood-opacity", "shape-rendering", "paint-order", "vector-effect",
   "-webkit-line-clamp", "-webkit-box-orient",
 ];
