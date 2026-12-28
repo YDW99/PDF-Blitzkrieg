@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 YDW99
 """G3 acceptance: real-Chromium capture of a GitHub-like fixture page.
 
 Checks, against the built userscript bundles:

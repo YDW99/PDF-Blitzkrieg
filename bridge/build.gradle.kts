@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 plugins { id("com.android.library"); kotlin("android") }
 android {
     namespace = "dev.pdfblitzkrieg.bridge"

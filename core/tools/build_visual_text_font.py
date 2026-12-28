@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 YDW99
 """Build the OFL-licensed visual-text font with unambiguous CJK cmap entries.
 
 Input: the upstream NotoSansCJK-Regular.ttc (Simplified Chinese face index 2).

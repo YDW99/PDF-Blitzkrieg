@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 import java.io.FileInputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest

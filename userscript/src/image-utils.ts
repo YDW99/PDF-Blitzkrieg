@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 /** Shared srcset and placeholder-image helpers for readiness and extraction. */
 
 export function bestSrcset(value: string | null): string {

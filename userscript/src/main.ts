@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 import { findBridge, jsonRequest, readValue, writeValue } from "./bridge";
 import type { JsonRequestOptions } from "./bridge";
 import { extractDocument, imageResource } from "./extractor";

@@ -1,0 +1,30 @@
+version = 1
+SPDX-PackageName = "PDF Blitzkrieg"
+SPDX-PackageSupplier = "YDW99"
+SPDX-PackageDownloadLocation = "https://github.com/YDW99/PDF-Blitzkrieg"
+
+# Default rule for every file that does not carry its own SPDX header:
+# source code and build/config files are MPL-2.0. Later annotations win, so the
+# more specific rules below override this catch-all for the listed paths.
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 YDW99"
+SPDX-License-Identifier = "MPL-2.0"
+
+# Documentation and prose are CC-BY-4.0 (see docs/ and TRADEMARK.md).
+[[annotations]]
+path = ["docs/**", "README.md", "CONTRIBUTING.md", "TRADEMARK.md"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 YDW99"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Frozen verifier tooling (verifier/v1..v6, verify_artifact.py), historical
+# verification runs, uploaded review samples and CI workflow definitions are
+# MPL-2.0. `override` is used so that text embedded in logs cannot change the
+# declared license of a file.
+[[annotations]]
+path = ["verifier/**", ".uploads/**", ".github/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 YDW99"
+SPDX-License-Identifier = "MPL-2.0"

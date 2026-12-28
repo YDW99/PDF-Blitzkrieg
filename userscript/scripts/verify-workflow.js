@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 // Full userscript workflow over mocked HTTP bridge. Not an Android device test.
 // Open 06-portal-visual.html over HTTP (or pass fixtureUrl via __BK_VERIFY_CONFIG__) and run build.
 async page => {

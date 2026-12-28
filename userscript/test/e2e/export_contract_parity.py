@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 YDW99
 """Export real-Chromium collector contracts for Kotlin ContractParser.parse parity tests.
 
 Writes ONLY to --out (default /tmp/parity-payloads), clearing stale *.json first.

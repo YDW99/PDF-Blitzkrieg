@@ -9,21 +9,21 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.3.34",
-    "sha256": "2f367e10635b9a92ca14b82d6cb127448b67e6c559399b870944b3c7ca6a8858",
-    "bytes": 328530,
-    "gitBlob": "92b54ea4c4dc5955b68cd71f813a926402089b95"
+    "sha256": "f00d5b9248e8a81b5488496ca266ba9950a33a554316ec95ac9bdad14af68345",
+    "bytes": 328619,
+    "gitBlob": "bf051cb986861c9989adcbc57bb800e719b6228c"
   },
   "apk": {
     "status": "BUILT",
-    "sha256": "6b70eb8dc3565d66fb96e8a611caee3b5790ba69819e085e1ecb90412bbd0521",
-    "bytes": 22607673,
+    "sha256": "a1abded8bf7077726b309ca043869e8b9a6cab33ec2ee160185e15c94f94f7bf",
+    "bytes": 22607677,
     "certSha256": "f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "43",
     "appVersion": "0.3.34",
     "minSdk": "26",
     "targetSdk": "35",
-    "embeddedScriptSha256": "2f367e10635b9a92ca14b82d6cb127448b67e6c559399b870944b3c7ca6a8858",
+    "embeddedScriptSha256": "f00d5b9248e8a81b5488496ca266ba9950a33a554316ec95ac9bdad14af68345",
     "embeddedFontSha256": "c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93",
     "signatureVerified": true
   },
@@ -47,5 +47,7 @@
   },
   "deviceVerification": "NOT_RUN in this automation environment: Android instrumentation NOT_RUN (no device/emulator); real-device sample evidence for v0.3.21-v0.3.34 is recorded in the recovery guide chapter 31 (user-uploaded PDFs/feedback)",
   "performanceBenchmark": "NOT_RUN (no Android Edge baseline in build environment)",
-  "historicalBaseline": "verifier/runs and verifier/releases/v0.3.4.json..v0.3.20.json remain historical records; this record-only profile does not replace device/performance verification"
+  "historicalBaseline": "verifier/runs and verifier/releases/v0.3.4.json..v0.3.20.json remain historical records; this record-only profile does not replace device/performance verification",
+  "buildNote": "Open-source license build of v0.3.34: userscript meta gains `@license MPL-2.0` plus SPDX/copyright header comments only; logic unchanged. First sync commit carries original v0.3.34 bytes (script 2f367e10…, APK 6b70eb8d…); this profile reflects the post-license-rebuild artifacts.",
+  "license": "MPL-2.0 (code); documentation CC-BY-4.0"
 }

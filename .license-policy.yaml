@@ -1,0 +1,13 @@
+# PDF Blitzkrieg 依赖许可证策略（由 `gradle licensesCheck` 读取）
+#
+# permit 条目按「许可证名称包含该子串（不区分大小写的实现由插件正则完成）」匹配
+# gradle-license-report 输出的 moduleLicense 字段。任何不在 allowlist 中命中的
+# 依赖都会导致门禁失败，防止 GPL/AGPL 等许可证经传递依赖混入。
+permit:
+  - Apache
+  - MIT
+  - BSD
+  - MPL
+  - ISC
+  - CC-BY
+  - Bouncy Castle

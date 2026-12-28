@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 YDW99
 """Merge per-cell benchmark JSON and verify matrix completeness and schema strictly by default."""
 import argparse
 import csv

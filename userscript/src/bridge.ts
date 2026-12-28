@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 const PORTS = Array.from({ length: 11 }, (_, index) => 47500 + index);
 
 export type RawResponse = { status: number; responseText: string; response: unknown; responseHeaders?: string; error?: string };

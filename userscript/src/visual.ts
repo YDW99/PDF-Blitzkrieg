@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 import { imageResource, imageSource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
 import { rawRequest } from "./bridge";

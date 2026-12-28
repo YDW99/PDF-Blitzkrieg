@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 // Cover image resource browser regression. Run scripts/build-test.mjs first.
 async page => {
   const injected = (typeof globalThis !== "undefined" && globalThis.__BK_VERIFY_CONFIG__) || {};

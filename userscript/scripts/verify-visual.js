@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 // Visual browser regression. Run build-test first, then via playwright-cli:
 // playwright-cli run-code --filename=scripts/verify-visual.js
 // Optional config via globalThis.__BK_VERIFY_CONFIG__ / window.__BK_VERIFY_CONFIG__:

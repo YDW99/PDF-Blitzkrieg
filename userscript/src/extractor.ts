@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 import { rawRequest } from "./bridge";
 import { bestSrcset } from "./image-utils";
 

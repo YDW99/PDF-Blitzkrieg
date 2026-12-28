@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
