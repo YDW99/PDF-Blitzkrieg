@@ -21,7 +21,7 @@
 - **G4 原生绘制与几何门禁**：Core Robolectric/JVM 测试证明不同 `sourceHeight` 的切片得到完全相同的 `scale` 与 `left`，`StructuredTextOp` 的 `textScaleX == 1f`，文本绘制不创建整页 Bitmap，链接坐标与可见元素使用同一变换。
 - **G5 干净构建与产物门禁**：在本地 `/tmp` 隔离源码副本和本地 SDK 下执行 `clean`、字体哈希校验、Core/Bridge JVM 测试、`:app:assembleDebug`、Core/App AndroidTest APK 编译；`--no-build-cache` 且真实退出码 0。产物为 `versionCode=10`、`versionName=0.3.1`，APK 通过 `zipalign -c` 与 `apksigner verify`，内嵌脚本、dist 脚本、交付脚本三者 SHA-256 一致，OTF 与许可证存在。
 - **G6 GitHub 同步与交付门禁**：
-  - 私有仓 `YDW99/PDF-Blitzkrieg` 只顺序推送本次实际修改的小文本文件；在固定新 main 提交上用独立回读核对远端 blob `sha` 和 `size` 与本地 `git hash-object`/字节数一致。
+  - 主仓 `YDW99/PDF-Blitzkrieg` 只顺序推送本次实际修改的小文本文件；在固定新 main 提交上用独立回读核对远端 blob `sha` 和 `size` 与本地 `git hash-object`/字节数一致。
   - 不改动 117（远端仍为 blob `9176905431945f86e9d444d4e7d5d293671e90ec`、size 158687）、dependabot 分支、`verifier/sync-payload`；不上传 APK、OTF、`local.properties` 或凭据。
   - 公开仓 `YDW99/PDF-Blitzkrieg-Userscript` 只含脚本和 README；脚本先提交，README 后更新为该固定提交的安装链接并回读核验。
   - `/mnt/agents/output/` 下交付新 debug APK 和 `.user.js` 文件并持久化到 artifact 库，校验本地文件哈希与构建产物一致。

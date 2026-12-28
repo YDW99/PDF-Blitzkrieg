@@ -5,9 +5,9 @@
 App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖云服务。
 
 - 当前版本：**App `0.3.34`（versionCode 43） / 油猴脚本 `@version 0.3.34`**
-- 源码仓库（私有，本仓库）：`YDW99/PDF-Blitzkrieg`
+- 源码仓库（公开，本仓库）：`YDW99/PDF-Blitzkrieg`
 - 公开分发仓库（脚本 + 固定提交链接）：`YDW99/PDF-Blitzkrieg-Userscript`
-- 许可证：代码 **MPL-2.0**，文档 **CC-BY-4.0**，名称与 Logo 保留商标权（见下文「许可证与合规」）
+- 许可证：代码 **MPL-2.0**，文档 **CC-BY-4.0**（见下文「许可证与合规」）
 
 ---
 
@@ -84,18 +84,17 @@ CI 环境缺少 Android SDK 缓存时由 `gradle/actions/setup-gradle` 提供 Gr
 ## 五、许可证与合规
 
 - 代码：**Mozilla Public License 2.0**（`LICENSE`、`LICENSES/MPL-2.0.txt`）。修改本项目源文件再分发时，这些文件需继续以 MPL-2.0 开放。
-- 文档（`docs/**`、本 README、`CONTRIBUTING.md`、`TRADEMARK.md`）：**CC-BY-4.0**（`LICENSES/CC-BY-4.0.txt`）。
-- 名称与 Logo："PDF Blitzkrieg" 为保留商标；改版分发请使用不同名称（预留备用名 "PDF Blitz"）。细则见 `TRADEMARK.md`。
+- 文档（`docs/**`、本 README、`CONTRIBUTING.md`）：**CC-BY-4.0**（`LICENSES/CC-BY-4.0.txt`）。
 - 贡献：采用 DCO（`git commit -s`），当前**不要求 CLA**；贡献即按 MPL-2.0 授权。详见 `CONTRIBUTING.md`。
 - 依赖清单：`NOTICE`；第三方组件完整声明见 `core/src/main/assets/third_party_notices.txt` 与内嵌字体 OFL 文本 `assets/blitzkrieg_text_OFL.txt`。
-- 合规文件：`LICENSE`、`LICENSES/`、`NOTICE`、`REUSE.toml`（REUSE 3.3 标注）、`.license-policy.yaml`（permit: Apache / MIT / BSD / MPL / ISC / CC-BY / Bouncy Castle）、`CONTRIBUTING.md`、`TRADEMARK.md`、`docs/ADR-002-开源许可与CLA策略.md`。
+- 合规文件：`LICENSE`、`LICENSES/`、`NOTICE`、`REUSE.toml`（REUSE 3.3 标注）、`.license-policy.yaml`（permit: Apache / MIT / BSD / MPL / ISC / CC-BY / Bouncy Castle）、`CONTRIBUTING.md`、`docs/ADR-002-开源许可与CLA策略.md`。
 - 门禁：每个源码文件带 SPDX 头（`// SPDX-License-Identifier: MPL-2.0`）；油猴元数据 `@license MPL-2.0`；CI 执行 `gradle licensesCheck`（扫描 31 个生产运行时依赖，全部命中 allowlist）与 `reuse lint`。
 
 ## 六、同步状态
 
 | 仓库 | 可见性 | v0.3.34 状态 |
 |---|---|---|
-| `YDW99/PDF-Blitzkrieg`（本仓库） | 私有 | `main` 已同步 v0.3.21–v0.3.34 全部源码/测试/文档/verifier 记录，并完成 MPL-2.0 开源合规落地 |
+| `YDW99/PDF-Blitzkrieg`（本仓库） | 公开 | `main` 已同步 v0.3.21–v0.3.34 全部源码/测试/文档/verifier 记录，并完成 MPL-2.0 开源合规落地 |
 | `YDW99/PDF-Blitzkrieg-Userscript` | 公开 | 已推送 v0.3.34 脚本（固定提交链接、哈希与安装方式见其 README） |
 
 ## 七、诚实边界与已知限制

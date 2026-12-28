@@ -17,7 +17,7 @@
 | `clean_build.py` | 干净隔离构建编排：非 FUSE `/tmp` 全新工作区（不存在或为空目录）、`flock` 全局构建锁；分开执行 Gradle `clean` 与带 `--no-build-cache` 的构建/测试调用；在干净副本跑 `npm run typecheck` → `npm test` → `npm run build` 后才生成双向 `inputManifest`，并同步 `app/src/main/res/raw`；输出 `build-result.json`（记录 argv、退出码、XML 与 APK 哈希、步骤日志 SHA-256） |
 | `verify_release.py` | 配置驱动的产物验收器：每个检查独立捕获异常并支持惰性计算详情（缺文件也输出完整 JSON `FAIL` 而不崩溃）；校验 `REPO == ws == inputManifest` **双向集合与哈希完全相等**；交付脚本、`dist`、`raw`、干净构建新产出、APK 内嵌 `res/raw` **六方字节一致**；JUnit XML 集合与哈希绑定构建清单、精确总数/跳过白名单与必需测试方法 0 跳过校验；Node TAP 失败与跳过计数；`apksigner` 返回码与钉死证书 SHA-256、`aapt2 badging`/`xmltree` 包名/版本/SDK/scheme/FileProvider；字体 `font_audit` 端到端检查；117 与 655 个历史基线文件哈希保全；验收工具自测门禁；无设备时 `deviceInstrumentation` 明确输出 `"NOT_RUN"`、总体结果为 `PASS_LOCAL_ONLY_DEVICE_NOT_RUN`（绝不冒充设备通过） |
 | `font_audit.py` | 独立字体审计：fontTools `bestCmap` 映射一一对应（0 重复 glyph）+ MuPDF/FreeType 实际嵌入 PDF 后 `get_text()` 码点逐一回环一致（已在旧 OTF 上红灯验证能抓出 `•`→`・` U+30FB 错映射） |
-| `verify_remote_sync.py` | 未来远端同步回读校验器（离线函数，本工具自身不访问 GitHub）：要求私有仓所有文件在**同一目标 commit** 回读、117 等不变量精确匹配、公网脚本固定 commit 与 README 引用一致、`dependabot` 等受保护引用不变、远端无根 APK/`local.properties` 等禁传文件。已含正反例单元自测 |
+| `verify_remote_sync.py` | 未来远端同步回读校验器（离线函数，本工具自身不访问 GitHub）：要求主仓所有文件在**同一目标 commit** 回读、117 等不变量精确匹配、公网脚本固定 commit 与 README 引用一致、`dependabot` 等受保护引用不变、远端无根 APK/`local.properties` 等禁传文件。已含正反例单元自测 |
 
 ### 复现命令
 
