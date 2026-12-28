@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 YDW99
+name: license-compliance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  license-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Dependency license allowlist (gradle licensesCheck)
+        run: gradle licensesCheck --no-daemon --console=plain
+
+      - name: REUSE lint
+        run: |
+          python3 -m pip install --quiet "reuse==6.3.0"
+          reuse lint
