@@ -76,12 +76,6 @@ Notes:
 - Do not add a `v0.3.25` test file: the v0.3.25 transition fix is asserted in
   `v0324-fixes.test.mjs` (P3).
 
-## Trademark
-
-MPL-2.0 grants copyright and patent rights, not trademark rights. Modified
-versions distributed to others must not use the "PDF Blitzkrieg" name as their
-own product name. See `TRADEMARK.md`.
-
 ## Security and privacy
 
 Please report sensitive issues privately to the maintainer instead of opening a

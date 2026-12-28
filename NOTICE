@@ -3,13 +3,9 @@ Copyright (c) 2026 YDW99
 
 This repository is licensed under the Mozilla Public License 2.0 (MPL-2.0).
 The full license text is in LICENSE and LICENSES/MPL-2.0.txt.
-Documentation files (docs/**, README.md, CONTRIBUTING.md, TRADEMARK.md) are
+Documentation files (docs/**, README.md, CONTRIBUTING.md) are
 licensed under Creative Commons Attribution 4.0 International (CC-BY-4.0):
 see LICENSES/CC-BY-4.0.txt.
-
-The "PDF Blitzkrieg" name and logo are reserved trademarks; MPL-2.0 does not
-grant permission to distribute modified versions under that name. See
-TRADEMARK.md.
 
 Third-party components
 ======================

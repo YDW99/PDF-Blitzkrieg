@@ -12,9 +12,9 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2026 YDW99"
 SPDX-License-Identifier = "MPL-2.0"
 
-# Documentation and prose are CC-BY-4.0 (see docs/ and TRADEMARK.md).
+# Documentation and prose are CC-BY-4.0 (see docs/ and CONTRIBUTING.md).
 [[annotations]]
-path = ["docs/**", "README.md", "CONTRIBUTING.md", "TRADEMARK.md"]
+path = ["docs/**", "README.md", "CONTRIBUTING.md"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 YDW99"
 SPDX-License-Identifier = "CC-BY-4.0"
