@@ -7,6 +7,8 @@ export interface PreparationOptions {
   stepDelayMs: number;
   mutationQuietMs: number;
   imageQuietMs: number;
+  /** v0.3.21: extra budget spent waiting for framework placeholders such as `[popover:]` to render. */
+  hydrationBudgetMs: number;
   shouldCancel: () => boolean;
 }
 
@@ -14,6 +16,10 @@ export interface PreparationResult {
   mutations: number;
   scrollRounds: number;
   truncated: boolean;
+  /** v0.3.21: count of framework placeholders still present after the hydration wait (0 = hydrated). */
+  pendingPlaceholders?: number;
+  /** v0.3.21: first remaining placeholder token, e.g. `[popover:]`, for the warning message. */
+  placeholderSample?: string | null;
 }
 
 const defaults: PreparationOptions = {
@@ -23,8 +29,113 @@ const defaults: PreparationOptions = {
   stepDelayMs: 160,
   mutationQuietMs: 180,
   imageQuietMs: 900,
+  hydrationBudgetMs: 8_000,
   shouldCancel: () => false,
 };
+
+/**
+ * Framework placeholders that only exist until client-side JavaScript hydrates the page:
+ * Angular `[popover:]`/`[tabs:]`, `<ng-container>` text nodes in SSR HTML, Lit/Vue leftovers.
+ * Capturing them produces literal `[popover:]` paragraphs and missing icons/controls.
+ */
+const PLACEHOLDER_SOURCE = /\[[a-z][a-z0-9-]{1,24}:\]/;
+const PLACEHOLDER_SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA", "TITLE"]);
+
+/** Count framework placeholders in visible page text (bounded walk, excludes the tool's own UI). */
+export function countUnhydratedPlaceholders(document: Document): { count: number; sample: string | null } {
+  const body = document.body;
+  if (!body || typeof body.childNodes === "undefined") return { count: 0, sample: null };
+  const view = document.defaultView;
+  let count = 0;
+  let sample: string | null = null;
+  let visited = 0;
+  const hiddenHost = (element: Element): boolean => {
+    for (let node: Element | null = element; node && node !== body.parentElement; node = node.parentElement) {
+      if (node.hasAttribute && (node.hasAttribute("hidden") || node.getAttribute("aria-hidden") === "true")) return true;
+      if (view && typeof view.getComputedStyle === "function") {
+        try {
+          const style = view.getComputedStyle(node);
+          if (style && (style.display === "none" || style.visibility === "hidden")) return true;
+        } catch { /* detached or exotic node: treat as visible */ }
+      }
+    }
+    return false;
+  };
+  const stack: Node[] = [body];
+  while (stack.length && visited < 40000) {
+    const node = stack.pop() as Node;
+    visited++;
+    if (node.nodeType === 3) {
+      const text = node.nodeValue || "";
+      if (!text || text.indexOf("[") < 0) continue;
+      const match = PLACEHOLDER_SOURCE.exec(text);
+      if (!match) continue;
+      const parent = node.parentElement;
+      if (parent && !hiddenHost(parent)) {
+        count++;
+        if (!sample) sample = match[0];
+      }
+      continue;
+    }
+    if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) continue;
+    const element = node as Element;
+    if (element.nodeType === 1) {
+      const tag = element.tagName.toUpperCase();
+      if (PLACEHOLDER_SKIP_TAGS.has(tag)) continue;
+      if (element.id === "pdf-blitzkrieg-generate" || element.id === "pdf-blitzkrieg-style") continue;
+      if (element.id === "pdf-blitzkrieg-root") continue;
+    }
+    const children = node.childNodes;
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  }
+  return { count, sample };
+}
+
+/** Wait until placeholders vanish (hydration finished) or the budget runs out; polls + observes. */
+async function waitForPlaceholdersClear(document: Document, budgetMs: number, options: PreparationOptions): Promise<void> {
+  if (budgetMs <= 0 || countUnhydratedPlaceholders(document).count === 0) return;
+  const Observer = document.defaultView?.MutationObserver;
+  await new Promise<void>((resolve) => {
+    let done = false;
+    let lastScan = 0;
+    let scheduled: ReturnType<typeof setTimeout> | undefined;
+    let pollTimer: ReturnType<typeof setInterval> | undefined;
+    let observer: MutationObserver | undefined;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (scheduled !== undefined) clearTimeout(scheduled);
+      if (pollTimer !== undefined) clearInterval(pollTimer);
+      clearTimeout(deadline);
+      try { observer?.disconnect(); } catch { /* already disconnected */ }
+      resolve();
+    };
+    const scan = () => {
+      if (done) return;
+      lastScan = Date.now();
+      try {
+        if (options.shouldCancel && options.shouldCancel()) { finish(); return; }
+        if (countUnhydratedPlaceholders(document).count === 0) finish();
+      } catch { finish(); }
+    };
+    const requestScan = () => {
+      if (done) return;
+      const elapsed = Date.now() - lastScan;
+      if (elapsed >= 80) { scan(); return; }
+      if (scheduled === undefined) {
+        scheduled = setTimeout(() => { scheduled = undefined; scan(); }, 80 - elapsed);
+      }
+    };
+    const deadline = setTimeout(finish, Math.max(1, budgetMs));
+    pollTimer = setInterval(requestScan, 200);
+    if (Observer) {
+      try {
+        observer = new Observer(requestScan);
+        observer.observe(document.documentElement || document, { childList: true, subtree: true, characterData: true });
+      } catch { observer = undefined; }
+    }
+  });
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -195,7 +306,7 @@ const OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
 export async function preparePage(document: Document, overrides: Partial<PreparationOptions> = {}): Promise<PreparationResult> {
   const options = { ...defaults, ...overrides };
   const view = document.defaultView;
-  if (!view) return { mutations: 0, scrollRounds: 0, truncated: false };
+  if (!view) return { mutations: 0, scrollRounds: 0, truncated: false, pendingPlaceholders: 0, placeholderSample: null };
   const started = Date.now();
   const originalX = view.scrollX;
   const originalY = view.scrollY;
@@ -203,24 +314,42 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
   let rounds = 0;
   let stable = 0;
   let truncated = false;
+  // v0.3.21: time spent waiting for client-side hydration does not eat the scroll/image budget.
+  let hydrationSpent = 0;
+  let hydrationDeadline = 0;
+  const waitForHydration = async (): Promise<void> => {
+    if (options.hydrationBudgetMs <= 0) return;
+    const state = countUnhydratedPlaceholders(document);
+    if (state.count === 0) { hydrationDeadline = 0; return; }
+    if (!hydrationDeadline) hydrationDeadline = Date.now() + options.hydrationBudgetMs;
+    const remaining = hydrationDeadline - Date.now();
+    if (remaining <= 0) return;
+    const before = Date.now();
+    await waitForPlaceholdersClear(document, remaining, options);
+    hydrationSpent += Date.now() - before;
+  };
   try {
     if (options.shouldCancel()) throw new Error("CANCELLED");
     promoteLazyImages(document);
-    mutations += await observeQuiet(document, options.mutationQuietMs, Math.min(1_200, options.budgetMs));
+    mutations += await observeQuiet(document, options.mutationQuietMs, Math.min(1_200, options.budgetMs + hydrationSpent));
+    // Hydration gate: SSR shells such as Microsoft's Angular pages ship literal `[popover:]`
+    // text until their JavaScript boots. Wait for those placeholders to disappear before
+    // scrolling, otherwise the capture documents the unhydrated skeleton.
+    await waitForHydration();
     let previousHeight = heightOf(document);
     if (originalY !== 0) instantScroll(document, view, originalX, 0);
     while (rounds < options.maxRounds) {
       if (options.shouldCancel()) throw new Error("CANCELLED");
-      const elapsed = Date.now() - started;
+      const elapsed = Date.now() - started - hydrationSpent;
       if (elapsed >= options.budgetMs) { truncated = true; break; }
       const viewport = Math.max(view.innerHeight || 800, 200);
       const current = view.scrollY;
       const height = heightOf(document);
       const next = Math.min(current + viewport * 0.85, Math.max(height - viewport * 0.15, 0));
-      const observation = observeQuiet(document, options.mutationQuietMs, Math.min(800, Math.max(options.budgetMs - (Date.now() - started), 0)));
+      const observation = observeQuiet(document, options.mutationQuietMs, Math.min(800, Math.max(options.budgetMs - (Date.now() - started - hydrationSpent), 0)));
       instantScroll(document, view, 0, next);
       rounds++;
-      await sleep(Math.min(options.stepDelayMs, Math.max(options.budgetMs - (Date.now() - started), 0)));
+      await sleep(Math.min(options.stepDelayMs, Math.max(options.budgetMs - (Date.now() - started - hydrationSpent), 0)));
       if (options.shouldCancel()) throw new Error("CANCELLED");
       promoteLazyImages(document);
       const changed = await observation;
@@ -232,13 +361,17 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
       if (stable >= options.stableRounds) break;
       if (rounds >= options.maxRounds) truncated = true;
     }
-    if (Date.now() - started >= options.budgetMs) truncated = true;
+    // Scrolling itself can trigger hydration of lazy sections: give placeholders a second look
+    // within the same hydration deadline before declaring the page unhydrated.
+    await waitForHydration();
+    if (Date.now() - started - hydrationSpent >= options.budgetMs) truncated = true;
     revealAnimatedContent(document);
-    await waitForVisibleImages(document, Math.min(options.imageQuietMs, Math.max(options.budgetMs - (Date.now() - started), 0)));
+    await waitForVisibleImages(document, Math.min(options.imageQuietMs, Math.max(options.budgetMs - (Date.now() - started - hydrationSpent), 0)));
     // Revealed sections may have just started decoding their (lazy) images: give them a bounded
     // extra drain so a QR code / illustration inside a revealed block is complete before capture.
-    await waitForVisibleImages(document, Math.min(2_000, Math.max(600, options.budgetMs - (Date.now() - started))));
-    return { mutations, scrollRounds: rounds, truncated };
+    await waitForVisibleImages(document, Math.min(2_000, Math.max(600, options.budgetMs - (Date.now() - started - hydrationSpent))));
+    const pending = countUnhydratedPlaceholders(document);
+    return { mutations, scrollRounds: rounds, truncated, pendingPlaceholders: pending.count, placeholderSample: pending.sample };
   } finally {
     try { instantScroll(document, view, originalX, originalY); } catch { /* a detached document cannot be restored */ }
   }

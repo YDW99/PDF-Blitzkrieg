@@ -4,6 +4,9 @@ import type { ExtractionResult, PendingImage } from "./extractor";
 import {
   boundariesOf,
   capturePageWidth,
+  contentClipBox,
+  visibleAriaHiddenTickerText,
+  detectAriaHiddenContentTrap,
   isHorizontalClipShell,
   rasterizeIndependentElement,
   textNodeLines,
@@ -15,7 +18,7 @@ import {
 } from "./visual";
 import type { CaptureOptions, VisualSlice } from "./visual";
 
-export { normalizedFallbackRootCss, visibleTextParent } from "./visual";
+export { detectAriaHiddenContentTrap, normalizedFallbackRootCss, visibleTextParent } from "./visual";
 
 const MAX_STRUCTURED_PAGES = 200;
 const MAX_DOM_NODES = 60_000;
@@ -49,10 +52,25 @@ function truncateUtf16(value: string, max: number): string {
   return /[\uD800-\uDBFF]$/.test(sliced) ? sliced.slice(0, -1) : sliced;
 }
 
-export interface SlicePlanOptions { shouldCancel?: () => boolean }
+export interface SlicePlanOptions {
+  shouldCancel?: () => boolean;
+  /**
+   * Preferred-keep (soft) spans: cards/tiles that should stay whole when a safe gap exists, but
+   * unlike text lines may be split when they are tall media cards (>= 42% of a page) and no other
+   * boundary fits. Keeping them out of the hard spans prevents half-empty pages before a board.
+   */
+  softSpans?: Array<{ top: number; bottom: number; atomic?: boolean }>;
+}
+
+/** Tall cards may be split when no safe boundary exists; shorter cards remain atomic. */
+const SPLITTABLE_SOFT_SPAN_RATIO = 0.42;
+
+/** Last-resort elastic page: prefer a clean boundary slightly past the page bottom (native renderer
+ *  scales the whole slice down uniformly) over slicing through an atomic board/media card. */
+const ELASTIC_FALLBACK_OVERFLOW_RATIO = 0.14;
 
 /** Final slice may overflow one page by up to this fraction; native renderer shrinks it to fit. */
-const FINAL_SLICE_OVERFLOW_RATIO = 0.08;
+const FINAL_SLICE_OVERFLOW_RATIO = 0.14;
 
 /**
  * Protected spans are merged into disjoint intervals first so overlapping em-boxes cannot
@@ -81,6 +99,22 @@ export function planStructuredSlices(
     if (last && span.top <= last.bottom) last.bottom = Math.max(last.bottom, span.bottom);
     else merged.push({ ...span });
   }
+  const softRaw = (options.softSpans ?? [])
+    .filter(span => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top)
+    .map(span => ({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom), ...(span.atomic ? { atomic: true } : {}) }))
+    .filter(span => span.bottom > span.top)
+    .sort((a, b) => a.top - b.top || a.bottom - b.bottom);
+  const softCut = (candidate: number): { cuts: boolean; hasShort: boolean } => {
+    let cuts = false;
+    let hasShort = false;
+    for (const span of softRaw) {
+      if (span.top - candidate > 0.5) break;
+      if (!(span.top + 0.5 < candidate && candidate < span.bottom - 0.5)) continue;
+      cuts = true;
+      if (span.atomic || span.bottom - span.top < idealHeight * SPLITTABLE_SOFT_SPAN_RATIO) hasShort = true;
+    }
+    return { cuts, hasShort };
+  };
   // Last interval index with interval.top < candidate.
   const upperBoundTop = (candidate: number): number => {
     let lo = 0, hi = merged.length;
@@ -108,9 +142,155 @@ export function planStructuredSlices(
     return lo;
   };
   const lineBottoms = merged.map(span => Math.ceil(span.bottom - 1e-6));
-  const sorted = Array.from(new Set([...boundaries, ...lineBottoms]
+  const softEdges = softRaw.flatMap(span => [Math.round(span.top), Math.round(span.bottom)]);
+  const sorted = Array.from(new Set([...boundaries, ...lineBottoms, ...softEdges]
     .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
     .map(value => Math.round(value)))).sort((a, b) => a - b);
+  // v0.3.21: below this height a slice is a phantom page (almost always just the page backdrop).
+  const tinySlice = Math.min(44, idealHeight * 0.08);
+
+  // v0.3.29: split the single-page boundary computation out of the stateful loop so the planner
+  // can simulate greedy pagination from candidate boundaries (look-ahead) without duplicating the
+  // rules. Returns the end of the next non-final page and whether that cut would split a
+  // short/atomic soft span (which the native renderer cannot repair by scaling one page).
+  const computeCoreEnd = (pageTop: number): { end: number; cutShort: boolean } => {
+    const remaining = sourceHeight - pageTop;
+    const height = Math.min(idealHeight, remaining);
+    const minimum = Math.min(idealHeight * 0.72, remaining);
+    const startIndex = lowerBoundSorted(sorted, Math.max(pageTop + minimum, pageTop + 1.001));
+    let best: number | null = null;
+    let bestTallCard: number | null = null;
+    for (let index = startIndex; index < sorted.length; index++) {
+      if ((index - startIndex) % 64 === 0) check();
+      const candidate = sorted[index];
+      if (candidate > pageTop + height) break;
+      if (sourceHeight - candidate < 8) continue;
+      if (cutsTextLine(candidate)) continue;
+      const soft = softCut(candidate);
+      if (!soft.cuts) {
+        if (best === null || candidate > best) best = candidate;
+      } else if (!soft.hasShort) {
+        // v0.3.24: splitting a tall media card (TV board / puzzle board) fills the page instead
+        // of retreating before the card and leaving 1/3-1/2 of the page blank.
+        if (bestTallCard === null || candidate > bestTallCard) bestTallCard = candidate;
+      }
+    }
+    let end = best ?? bestTallCard ?? (pageTop + height);
+    let endCap = pageTop + idealHeight;
+    if (best === null && bestTallCard === null && (merged.length || softRaw.length)) {
+      const ideal = pageTop + height;
+      // v0.3.27: before slicing through an atomic board/media card, take the earliest clean
+      // boundary just past the page bottom (bounded elastic page). The native renderer scales
+      // this slice uniformly to fit, so the board stays whole instead of being cut in half.
+      const elasticLimit = Math.min(sourceHeight - 8, pageTop + height * (1 + ELASTIC_FALLBACK_OVERFLOW_RATIO));
+      let elastic: number | null = null;
+      for (const candidate of sorted) {
+        if (candidate <= ideal + 0.5) continue;
+        if (candidate > elasticLimit) break;
+        if (cutsTextLine(candidate)) continue;
+        const soft = softCut(candidate);
+        if (soft.cuts && soft.hasShort) continue;
+        elastic = candidate;
+        break;
+      }
+      if (elastic !== null) {
+        end = elastic;
+        endCap = elasticLimit;
+      }
+      const straddleIdx = upperBoundTop(ideal);
+      const straddle = straddleIdx >= 0 && merged[straddleIdx].bottom > ideal ? merged[straddleIdx] : null;
+      let fallback: number | null = elastic;
+      if (fallback === null && straddle) {
+        const safe = Math.floor(straddle.top);
+        if (safe > pageTop + 1 && !cutsTextLine(safe) && !softCut(safe).hasShort) fallback = safe;
+      }
+      if (fallback === null) {
+        // Search neighbouring merged intervals for a gap boundary inside the current page.
+        const startSpan = Math.max(0, straddleIdx >= 0 ? straddleIdx : merged.length - 1);
+        for (let offset = 0; offset < 128; offset++) {
+          const candidates: number[] = [];
+          const back = startSpan - offset;
+          const fwd = startSpan + offset;
+          if (back >= 0 && back < merged.length) candidates.push(Math.floor(merged[back].top), Math.ceil(merged[back].bottom));
+          if (offset > 0 && fwd < merged.length) candidates.push(Math.floor(merged[fwd].top), Math.ceil(merged[fwd].bottom));
+          if (softRaw.length) {
+            for (const span of softRaw) {
+              if (span.bottom < pageTop + minimum || span.top > ideal) continue;
+              candidates.push(Math.floor(span.top), Math.ceil(span.bottom));
+            }
+          }
+          let chosen: number | null = null;
+          for (const candidate of candidates) {
+            // v0.3.24: never retreat below the 0.72 page fill minimum for a card; only text
+            // lines keep the stricter gap search. Cutting at ideal through a tall media card
+            // is preferable to emitting a page that is mostly blank.
+            if (candidate <= pageTop + Math.max(1, minimum) || candidate > ideal) continue;
+            if (cutsTextLine(candidate)) continue;
+            if (softCut(candidate).hasShort) continue;
+            if (chosen === null || candidate > chosen) chosen = candidate;
+          }
+          if (chosen !== null) { fallback = chosen; break; }
+        }
+      }
+      if (fallback !== null) end = fallback;
+    }
+    // Never merge a tiny tail beyond idealHeight; a small tail may be its own final slice.
+    end = Math.min(sourceHeight, end, endCap);
+    if (end - pageTop <= 1e-6) {
+      end = Math.min(sourceHeight, pageTop + idealHeight);
+    }
+    // Avoid a tiny trailing slice after this cut: if the leftover would be under 22% of a
+    // page, split the remaining two pages evenly at a safe boundary near the midpoint.
+    const leftover = sourceHeight - end;
+    if (end - pageTop > 1e-6 && leftover > 0 && leftover < idealHeight * 0.22 && remaining >= idealHeight * 1.08) {
+      const midpoint = pageTop + remaining / 2;
+      let balanced: number | null = null;
+      for (const candidate of sorted) {
+        if (candidate <= pageTop + idealHeight * 0.5 || candidate >= sourceHeight - 8) continue;
+        if (cutsTextLine(candidate)) continue;
+        if (softCut(candidate).hasShort) continue;
+        if (Math.abs(candidate - midpoint) > idealHeight * 0.12) continue;
+        if (balanced === null || Math.abs(candidate - midpoint) < Math.abs(balanced - midpoint)) balanced = candidate;
+      }
+      if (balanced !== null) end = balanced;
+    }
+    const endSoft = softCut(end);
+    return { end, cutShort: endSoft.cuts && endSoft.hasShort };
+  };
+
+  // v0.3.29: greedy look-ahead. A greedy cut that ends a page early (e.g. before a card that
+  // misses the page by a few pixels) can strand the next page and force a later atomic card to be
+  // cut or a mostly-empty final page. Simulate greedy pagination from the candidate boundary and
+  // from a clean elastic boundary just past this page; only extend when it reduces the remaining
+  // page count or avoids splitting a short/atomic span. Extension is capped at the same 14%
+  // overflow the native renderer already handles by scaling the slice uniformly.
+  const simulateCache = new Map<number, { pages: number; shortCuts: number }>();
+  const simulateGreedy = (startTop: number): { pages: number; shortCuts: number } => {
+    const cached = simulateCache.get(startTop);
+    if (cached) return cached;
+    let at = startTop;
+    let pages = 0;
+    let shortCuts = 0;
+    const guard = Math.min(400, Math.max(limit + 2, 64));
+    while (at < sourceHeight - 0.001 && pages <= guard) {
+      const remaining = sourceHeight - at;
+      if (remaining <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
+        pages++;
+        at = sourceHeight;
+        break;
+      }
+      const step = computeCoreEnd(at);
+      pages++;
+      if (step.cutShort) shortCuts++;
+      if (step.end <= at + 0.5) { pages = 99999; break; }
+      at = step.end;
+    }
+    if (at < sourceHeight - 0.5) pages = 99999;
+    const result = { pages, shortCuts };
+    simulateCache.set(startTop, result);
+    return result;
+  };
+
   const slices: VisualSlice[] = [];
   let top = 0;
   let linesCut = 0;
@@ -120,74 +300,72 @@ export function planStructuredSlices(
     check();
     const remaining = sourceHeight - top;
     const height = Math.min(idealHeight, remaining);
-    const minimum = Math.min(idealHeight * 0.72, remaining);
     // A tail that exceeds one page by only a few percent (e.g. a 1040px footer on a 998px
     // page) should not be cut into "998px + a 42px phantom page". The native renderer scales
     // an overflowing final slice down uniformly so the last section stays on one page.
     if (remaining <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
-      slices.push({ top, height: remaining });
+      const previous = slices[slices.length - 1];
+      const mergedHeight = previous ? sourceHeight - previous.top : Infinity;
+      if (previous && remaining < tinySlice && mergedHeight <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
+        // v0.3.21: a sliver-sized remainder is folded into the previous slice instead of becoming
+        // its own (nearly blank) page.
+        previous.height = mergedHeight;
+      } else {
+        slices.push({ top, height: remaining });
+      }
       top = sourceHeight;
       break;
     }
-    const startIndex = lowerBoundSorted(sorted, Math.max(top + minimum, top + 1.001));
-    let best: number | null = null;
-    for (let index = startIndex; index < sorted.length; index++) {
-      if ((index - startIndex) % 64 === 0) check();
-      const candidate = sorted[index];
-      if (candidate > top + height) break;
-      if (sourceHeight - candidate < 8) continue;
-      if (cutsTextLine(candidate)) continue;
-      if (best === null || candidate > best) best = candidate;
-    }
-    let end = best ?? (top + height);
-    if (best === null && merged.length) {
-      const ideal = top + height;
-      const straddleIdx = upperBoundTop(ideal);
-      const straddle = straddleIdx >= 0 && merged[straddleIdx].bottom > ideal ? merged[straddleIdx] : null;
-      let fallback: number | null = null;
-      if (straddle) {
-        const safe = Math.floor(straddle.top);
-        if (safe > top + 1 && !cutsTextLine(safe)) fallback = safe;
+    const step = computeCoreEnd(top);
+    let end = step.end;
+    // Look-ahead only when the greedy page ends early inside the ideal page (an under-filled page).
+    if (end < top + height - 0.5 && end < sourceHeight - 0.5) {
+      const elasticLimit = Math.min(sourceHeight - 8, top + height * (1 + ELASTIC_FALLBACK_OVERFLOW_RATIO));
+      const baseSim = simulateGreedy(end);
+      for (const candidate of sorted) {
+        if (candidate <= top + height + 0.5) continue;
+        if (candidate > elasticLimit) break;
+        if (sourceHeight - candidate < 8) continue;
+        if (cutsTextLine(candidate)) continue;
+        const soft = softCut(candidate);
+        if (soft.cuts) continue; // only a whole-card/clean boundary may extend a page
+        const altSim = simulateGreedy(candidate);
+        const improves = altSim.pages < baseSim.pages
+          || (altSim.pages === baseSim.pages && altSim.shortCuts < baseSim.shortCuts);
+        if (improves) { end = candidate; break; }
       }
-      if (fallback === null) {
-        // Search neighbouring merged intervals for a gap boundary inside the current page.
-        const startSpan = Math.max(0, straddleIdx >= 0 ? straddleIdx : merged.length - 1);
-        for (let offset = 0; offset < 128; offset++) {
-          const candidates: number[] = [];
-          const back = startSpan - offset;
-          const fwd = startSpan + offset;
-          if (back >= 0) candidates.push(Math.floor(merged[back].top), Math.ceil(merged[back].bottom));
-          if (offset > 0 && fwd < merged.length) candidates.push(Math.floor(merged[fwd].top), Math.ceil(merged[fwd].bottom));
-          let chosen: number | null = null;
-          for (const candidate of candidates) {
-            if (candidate <= top + Math.max(1, minimum * 0.5) || candidate > ideal) continue;
-            if (cutsTextLine(candidate)) continue;
-            if (chosen === null || candidate > chosen) chosen = candidate;
-          }
-          if (chosen !== null) { fallback = chosen; break; }
+    }
+    // Last-resort safety (v0.3.29): never slice through an atomic/short card. If no clean
+    // boundary or elastic page was available, retreat to the top of the card being cut even if
+    // that leaves more blank space than the 0.72 fill minimum.
+    const finalSoft = softCut(end);
+    if (finalSoft.cuts && finalSoft.hasShort) {
+      let retreat: number | null = null;
+      for (const span of softRaw) {
+        if (span.top >= end - 0.5) break;
+        if (end < span.bottom - 0.5 && span.top > top + 0.5 && (span.atomic || span.bottom - span.top < idealHeight * SPLITTABLE_SOFT_SPAN_RATIO)) {
+          if (retreat === null || span.top > retreat) retreat = span.top;
         }
       }
-      if (fallback !== null) end = fallback;
+      if (retreat !== null && retreat > top + 1 && !cutsTextLine(retreat)) end = retreat;
     }
-    // Never merge a tiny tail beyond idealHeight; a small tail may be its own final slice.
-    end = Math.min(sourceHeight, end, top + idealHeight);
-    if (end - top <= 1e-6) {
-      end = Math.min(sourceHeight, top + idealHeight);
-      if (end - top <= 1e-6) break;
+    // Phantom-slice guard (v0.3.21): when protected spans leave a tiny gap right after this cut
+    // (e.g. the overview tabs end at 1046 and the next card starts at 1069), folding the 23px
+    // sliver into the previous slice is far better than emitting an almost-empty page that only
+    // carries the page background. Only fold when the merged slice stays within the existing
+    // final-slice overflow tolerance the native renderer already scales uniformly.
+    const trailing = sourceHeight - end;
+    if (trailing > 0 && trailing < tinySlice && (sourceHeight - top) <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
+      end = sourceHeight;
     }
-    // Avoid a tiny trailing slice after this cut: if the leftover would be under 22% of a
-    // page, split the remaining two pages evenly at a safe boundary near the midpoint.
-    const leftover = sourceHeight - end;
-    if (leftover > 0 && leftover < idealHeight * 0.22 && remaining >= idealHeight * 1.08) {
-      const midpoint = top + remaining / 2;
-      let balanced: number | null = null;
-      for (const candidate of sorted) {
-        if (candidate <= top + idealHeight * 0.5 || candidate >= sourceHeight - 8) continue;
-        if (cutsTextLine(candidate)) continue;
-        if (Math.abs(candidate - midpoint) > idealHeight * 0.12) continue;
-        if (balanced === null || Math.abs(candidate - midpoint) < Math.abs(balanced - midpoint)) balanced = candidate;
+    if (slices.length && end - top < tinySlice) {
+      const previous = slices[slices.length - 1];
+      const mergedHeight = end - previous.top;
+      if (mergedHeight <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
+        previous.height = mergedHeight;
+        top = end;
+        continue;
       }
-      if (balanced !== null) end = balanced;
     }
     const cutSpans = countCutSpans(end);
     if (cutSpans > 0) linesCut += cutSpans;
@@ -612,7 +790,10 @@ export function toNativeUri(url: URL): string | null {
 }
 
 export function cleanLinkDescription(raw: string): string {
-  const cleaned = raw.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+  // v0.3.33: keep only tab/LF among C0 controls; CR (U+000D) is rejected by Android's
+  // Contract.validateLayout ("Invalid structured link"), so a stray \r in aria-label/text
+  // aborted PDF generation on sites such as m.sohu.com.
+  const cleaned = raw.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").trim();
   let out = "";
   for (const ch of cleaned) {
     if (out.length + ch.length > 500) break;
@@ -647,7 +828,7 @@ export function collectStructuredLinks(
     checkpoint(options);
     const anchor = item as HTMLAnchorElement;
     if (options.omitElements?.has(anchor)) { skipped++; continue; }
-    if (!visibleTextParent(anchor, view)) continue;
+    if (!visibleTextParent(anchor, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
     const anchorStyle = view.getComputedStyle(anchor);
     if (anchorStyle.pointerEvents === "none" || anchor.getAttribute("aria-disabled") === "true") { skipped++; continue; }
     if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) { truncated = true; break; }
@@ -663,7 +844,7 @@ export function collectStructuredLinks(
         let id: string;
         try { id = decodeURIComponent(url.hash.slice(1)); } catch { skipped++; continue; }
         const target = document.getElementById(id) || Array.from(document.getElementsByName(id))[0];
-        if (!target || !visibleTextParent(target, view)) { skipped++; continue; }
+        if (!target || !visibleTextParent(target, view, { ignoreAriaHidden: options.ignoreAriaHidden })) { skipped++; continue; }
         let destination = destinationTargets.get(target);
         if (!destination) {
           if (destinations.length >= MAX_STRUCTURED_DESTINATIONS) { truncated = true; skipped++; continue; }
@@ -1064,8 +1245,8 @@ export function collectCardKeepSpans(
   sourceHeight: number,
   idealHeight: number,
   options: CaptureOptions = {},
-): Array<{ top: number; bottom: number }> {
-  const spans: Array<{ top: number; bottom: number }> = [];
+): Array<{ top: number; bottom: number; atomic?: boolean }> {
+  const spans: Array<{ top: number; bottom: number; atomic?: boolean }> = [];
   const add = (el: Element, rect: DOMRect): void => {
     const top = Math.max(0, Math.min(sourceHeight, rect.top + view.scrollY));
     const bottom = Math.max(0, Math.min(sourceHeight, rect.bottom + view.scrollY));
@@ -1077,7 +1258,7 @@ export function collectCardKeepSpans(
   for (const el of candidates) {
     checkpoint(options);
     if (options.omitElements?.has(el) || el.matches(OWN_UI) || el.closest(OWN_UI)) continue;
-    if (!visibleTextParent(el, view) || isInFixedTree(el, view)) continue;
+    if (!visibleTextParent(el, view, { ignoreAriaHidden: options.ignoreAriaHidden }) || isInFixedTree(el, view)) continue;
     const rect = el.getBoundingClientRect();
     if (!(rect.width >= sourceWidth * 0.18 && rect.height >= 44 && rect.height <= idealHeight * 0.85)) continue;
     if (el.querySelector("article") || (el.tagName === "LI" && el.querySelector("ul, ol"))) continue;
@@ -1117,7 +1298,7 @@ export function collectCardKeepSpans(
     const radius = Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0);
     const chrome = (fill ? 1 : 0) + (borderWidth > 0 ? 1 : 0) + (shadow ? 1 : 0) + (radius >= 4 ? 1 : 0);
     if (chrome < 2) continue;
-    if (!visibleTextParent(el, view)) continue;
+    if (!visibleTextParent(el, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
     if ((el.textContent || "").replace(/\s+/g, "").length < 2) continue;
     chromeCards.push({ el, rect });
   }
@@ -1132,7 +1313,7 @@ export function collectCardKeepSpans(
     checkpoint(options);
     if (options.omitElements?.has(el) || el.matches(OWN_UI) || el.closest(OWN_UI)) continue;
     if (el.querySelector("ul, ol")) continue;
-    if (!visibleTextParent(el, view) || isInFixedTree(el, view)) continue;
+    if (!visibleTextParent(el, view, { ignoreAriaHidden: options.ignoreAriaHidden }) || isInFixedTree(el, view)) continue;
     const rect = el.getBoundingClientRect();
     if (!(rect.width >= sourceWidth * 0.18 && rect.height >= 24 && rect.height <= idealHeight * 0.3)) continue;
     if ((el.textContent || "").replace(/\s+/g, "").length < 2) continue;
@@ -1247,6 +1428,215 @@ export function collectCardKeepSpans(
     }
     add(target, target.getBoundingClientRect());
   }
+  // Leg 6 (v0.3.24): repeated feed/update rows (marker icon + timestamp + body) that are plain
+  // <div>s, not links/articles/list items — e.g. lichess `.daily-feed__update` timeline entries.
+  // Their icon/timestamp lived in one child and the body in another, so a page cut between them
+  // stranded the marker and time on the previous page. Repeated siblings with the same class,
+  // a visible icon/thumbnail and short-to-medium text become soft keep-together rows.
+  const firstVisibleChild = (child: Element, parent: Element): boolean => {
+    for (const sib of Array.from(parent.children)) {
+      if (sib === child) return true;
+      if (/^(SCRIPT|STYLE|TEMPLATE|LINK|META)$/i.test(sib.tagName)) continue;
+      const style = view.getComputedStyle(sib);
+      if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) continue;
+      const box = sib.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) continue;
+      return false;
+    }
+    return false;
+  };
+  const expandRowBox = (el: Element, rect: DOMRect): { top: number; bottom: number } => {
+    let boxTop = rect.top;
+    let boxBottom = rect.bottom;
+    // v0.3.27: feed markers use negative margins / floats and stick out above the row box.
+    // Include visible media/icon descendants so a cut can never shave the marker onto the
+    // previous page (the lichess globe sliver at the bottom of page 2).
+    const visuals = Array.from(el.querySelectorAll("img, svg, canvas, video, picture, [class*='marker'], [class*='icon'], [class*='flair']")).slice(0, 24);
+    for (const node of visuals) {
+      const box = node.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2) continue;
+      // Only icons anchored to this row (inside it, or protruding slightly above due to a
+      // negative margin). Decorative sprites positioned far away are not part of the row box.
+      if (box.bottom < rect.top || box.top > rect.bottom) continue;
+      if (box.top < rect.top - 40) continue;
+      boxTop = Math.min(boxTop, box.top);
+      boxBottom = Math.max(boxBottom, box.bottom);
+    }
+    // If this row is the first visible content of an enclosing rounded/filled card, include the
+    // card's top padding and rounded corner; cutting inside that padding leaves a 20px card-top
+    // sliver (with the marker's negative margin peeking out) at the bottom of the previous page.
+    let current: Element | null = el;
+    for (let depth = 0; depth < 4 && current && current.parentElement; depth++) {
+      const anc: Element | null = current.parentElement;
+      if (!anc || anc === document.body || anc === document.documentElement) break;
+      if (!firstVisibleChild(current, anc)) break;
+      const ancRect = anc.getBoundingClientRect();
+      if (ancRect.width < sourceWidth * 0.18 || ancRect.height < 44 || ancRect.height > sourceHeight) break;
+      const style = view.getComputedStyle(anc);
+      const hasFill = Boolean(androidColor(style.backgroundColor));
+      const radius = Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0);
+      const shadow = Boolean(style.boxShadow && style.boxShadow !== "none");
+      if (hasFill || radius >= 4 || shadow) {
+        boxTop = Math.min(boxTop, ancRect.top);
+        boxBottom = Math.max(boxBottom, ancRect.bottom);
+        break;
+      }
+      current = anc;
+    }
+    if (boxTop < rect.top) boxTop -= 2;
+    if (boxBottom > rect.bottom) boxBottom += 2;
+    return { top: boxTop, bottom: boxBottom };
+  };
+  const rows = Array.from(document.body.querySelectorAll("div, section")).slice(0, 4000);
+  for (const el of rows) {
+    checkpoint(options);
+    if (options.omitElements?.has(el) || el.matches(OWN_UI) || el.closest(OWN_UI)) continue;
+    if (el.querySelector("article")) continue;
+    if (!visibleTextParent(el, view, { ignoreAriaHidden: options.ignoreAriaHidden }) || isInFixedTree(el, view)) continue;
+    const parent = el.parentElement;
+    if (!parent) continue;
+    const cls = typeof el.className === "string" ? el.className.trim() : "";
+    if (!cls) continue;
+    let sameSiblings = 0;
+    for (const sib of Array.from(parent.children)) {
+      if (sib === el || sib.tagName !== el.tagName) continue;
+      if (typeof sib.className === "string" && sib.className.trim() === cls) sameSiblings++;
+    }
+    if (sameSiblings < 1) continue;
+    const rect = el.getBoundingClientRect();
+    if (!(rect.width >= sourceWidth * 0.18 && rect.width <= sourceWidth + 1 && rect.height >= 24 && rect.height <= idealHeight * 0.35)) continue;
+    const textLength = (el.textContent || "").replace(/\s+/g, "").length;
+    if (textLength < 2 || textLength > 600) continue;
+    const media = Array.from(el.querySelectorAll("img, svg, canvas, video, picture")).slice(0, 8).some(node => {
+      const box = node.getBoundingClientRect();
+      return box.width >= 12 && box.height >= 12;
+    });
+    const iconMark = Boolean(el.querySelector("[data-icon], [class*='icon'], [class*='marker'], [class*='flair']"));
+    if (!media && !iconMark) continue;
+    const expanded = expandRowBox(el, rect);
+    add(el, { top: expanded.top, bottom: expanded.bottom } as DOMRect);
+  }
+  // Leg 7 (v0.3.26): page footer navigation stays one block. When extra content pushes the
+  // footer down, its link grid used to split across two pages (first row stranded at the bottom
+  // of page N, remaining rows/social links alone on page N+1). Keep footers up to half a page
+  // atomic so the whole footer moves to the next page instead of being sliced.
+  const footers = Array.from(document.body.querySelectorAll("footer, [role='contentinfo']")).slice(0, 6);
+  for (const footer of footers) {
+    checkpoint(options);
+    if (options.omitElements?.has(footer) || footer.matches(OWN_UI) || footer.closest(OWN_UI)) continue;
+    if (!visibleTextParent(footer, view, { ignoreAriaHidden: options.ignoreAriaHidden }) || isInFixedTree(footer, view)) continue;
+    const rect = footer.getBoundingClientRect();
+    if (!(rect.width >= sourceWidth * 0.18 && rect.height >= 44 && rect.height <= idealHeight * 0.5)) continue;
+    add(footer, rect);
+  }
+  // Leg 7b (v0.3.28): generic link-only footer grids. Sites do not always use <footer> /
+  // role=contentinfo — lichess renders its footer as `div.lobby__about` (8 nav links +
+  // `.connect-links` with 6 social links). Keep small, link-dominated, text-light link grids
+  // (no images/headings/paragraphs) atomic so the footer never splits its first row from the
+  // rest across two pages.
+  const linkBlocks = Array.from(document.body.querySelectorAll("footer, [role='contentinfo'], div, nav, section, ul")).slice(0, 4000);
+  const linkFooterTargets = new Set<Element>();
+  for (const block of linkBlocks) {
+    checkpoint(options);
+    if (linkFooterTargets.has(block)) continue;
+    if (options.omitElements?.has(block) || block.matches(OWN_UI) || block.closest(OWN_UI)) continue;
+    if (isInFixedTree(block, view) || !visibleTextParent(block, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
+    const rect = block.getBoundingClientRect();
+    if (!(rect.width >= sourceWidth * 0.18 && rect.width <= sourceWidth + 1 && rect.height >= 44 && rect.height <= idealHeight * 0.5)) continue;
+    if (block.querySelector("img, svg, canvas, video, picture, h1, h2, h3, h4, h5, h6, p")) continue;
+    const anchors = Array.from(block.querySelectorAll("a")).slice(0, 48);
+    if (anchors.length < 4 || anchors.length > 40) continue;
+    const totalText = (block.textContent || "").replace(/\s+/g, "").length;
+    if (totalText < 8 || totalText > 240) continue;
+    const linkText = anchors.reduce((sum, anchor) => sum + (anchor.textContent || "").replace(/\s+/g, "").length, 0);
+    if (linkText < totalText * 0.75) continue;
+    linkFooterTargets.add(block);
+    add(block, rect);
+  }
+  // Leg 8 (v0.3.27): compact vertical link lists whose trailing "more / 更多 »" link used to be
+  // stranded alone at the top of the next page (lichess `.lobby__streams`: 3 streamer links +
+  // a.more "主播 »"). Protect the trailing cluster (enough last rows to cover >=44px) so the
+  // more-link always travels with at least one neighbouring row.
+  const compactLinkLists = Array.from(document.body.querySelectorAll("section, div, nav, aside")).slice(0, 4000);
+  for (const container of compactLinkLists) {
+    checkpoint(options);
+    if (options.omitElements?.has(container) || container.matches(OWN_UI) || container.closest(OWN_UI)) continue;
+    if (isInFixedTree(container, view) || !visibleTextParent(container, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
+    const containerRect = container.getBoundingClientRect();
+    if (!(containerRect.width >= sourceWidth * 0.18 && containerRect.height >= 44 && containerRect.height <= idealHeight * 0.45)) continue;
+    if ((container.textContent || "").replace(/\s+/g, "").length > 500) continue;
+    const visibleKids = Array.from(container.children).filter(child => {
+      if (/^(SCRIPT|STYLE|TEMPLATE|LINK|META)$/i.test(child.tagName)) return false;
+      const style = view.getComputedStyle(child);
+      if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
+      const box = child.getBoundingClientRect();
+      return box.width > 1 && box.height > 1;
+    });
+    if (visibleKids.length < 2 || visibleKids.length > 12) continue;
+    const anchors = visibleKids.filter(child => child.tagName === "A");
+    if (anchors.length < 2 || anchors.length < visibleKids.length * 0.6) continue;
+    const last = visibleKids[visibleKids.length - 1];
+    if (last.tagName !== "A") continue;
+    const lastText = (last.textContent || "").replace(/\s+/g, "");
+    if (lastText.length < 1 || lastText.length > 24) continue;
+    let top = Number.POSITIVE_INFINITY;
+    let bottom = Number.NEGATIVE_INFINITY;
+    for (let i = visibleKids.length - 1, taken = 0; i >= 0 && taken < 4; i--, taken++) {
+      const box = visibleKids[i].getBoundingClientRect();
+      top = Math.min(top, box.top);
+      bottom = Math.max(bottom, box.bottom);
+      if (bottom - top >= 44) break;
+    }
+    if (bottom - top < 44) bottom = Math.max(bottom, containerRect.bottom);
+    if (bottom - top >= 44) {
+      spans.push({
+        top: rounded(Math.max(0, Math.min(sourceHeight, top + view.scrollY))),
+        bottom: rounded(Math.max(0, Math.min(sourceHeight, bottom + view.scrollY))),
+      });
+    }
+  }
+  // Leg 9 (v0.3.27): chess boards / large square media cards are atomic, not "tall soft cards"
+  // that the page planner is allowed to split down the middle (lichess TV board was cut in half
+  // across pages 4-5). Mark the enclosing card (players + board + status, up to ~0.92 page) as
+  // atomic so the elastic fallback in planStructuredSlices moves/keeps it whole instead.
+  const isLargeSquare = (box: DOMRect): boolean => {
+    if (box.width < sourceWidth * 0.25 || box.width > sourceWidth + 1.5) return false;
+    if (box.height < idealHeight * 0.30 || box.height > idealHeight * 0.85) return false;
+    return Math.abs(box.width - box.height) <= Math.max(box.width, box.height) * 0.12;
+  };
+  const boardNodes = Array.from(document.body.querySelectorAll("img, svg, canvas, cg-board, [class*='board'], [class*='Board']")).slice(0, 3000);
+  const atomicTargets = new Set<Element>();
+  for (const node of boardNodes) {
+    if (atomicTargets.size >= 12) break;
+    checkpoint(options);
+    if (options.omitElements?.has(node) || node.matches(OWN_UI) || node.closest(OWN_UI)) continue;
+    if (isInFixedTree(node, view)) continue;
+    const box = node.getBoundingClientRect();
+    if (!isLargeSquare(box)) continue;
+    let target: Element = node;
+    let targetRect = box;
+    let current: Element | null = node;
+    for (let depth = 0; depth < 4 && current && current.parentElement; depth++) {
+      const anc: Element | null = current.parentElement;
+      if (!anc || anc === document.body || anc === document.documentElement) break;
+      if (anc.matches(OWN_UI) || anc.closest(OWN_UI)) break;
+      const ancRect = anc.getBoundingClientRect();
+      if (ancRect.width < sourceWidth * 0.18 || ancRect.width > sourceWidth + 1.5) break;
+      if (ancRect.height < targetRect.height || ancRect.height > idealHeight * 0.92) break;
+      const bigMedia = Array.from(anc.querySelectorAll("img, svg, canvas, cg-board")).filter(candidate =>
+        isLargeSquare(candidate.getBoundingClientRect())).length;
+      if (bigMedia > 2) break;
+      if ((anc.textContent || "").replace(/\s+/g, "").length > 260) break;
+      target = anc;
+      targetRect = ancRect;
+      current = anc;
+    }
+    if (atomicTargets.has(target)) continue;
+    atomicTargets.add(target);
+    const top = rounded(Math.max(0, Math.min(sourceHeight, targetRect.top + view.scrollY)));
+    const bottom = rounded(Math.max(0, Math.min(sourceHeight, targetRect.bottom + view.scrollY)));
+    if (bottom - top >= 44) spans.push({ top, bottom, atomic: true });
+  }
   return spans;
 }
 
@@ -1323,6 +1713,72 @@ export function findOverlappingFixedOverlays(
     const actionPanel = hasControls && rect.height <= vh * 0.6 && rect.width >= vw * 0.25 && rect.width <= vw;
     if (!compactBar && !actionPanel) continue;
     if (overlapsFlowContent(el, rect)) found.push(el);
+  }
+  return found;
+}
+
+/**
+ * v0.3.34: mobile sites sometimes keep a clone of a section header in a position:fixed
+ * "suspend" bar after scrolling back to the top (m.sohu.com leaves "为你推荐 / 明日头条" at
+ * top:-1 after returning from the recommendation feed). That clone is viewport chrome, not
+ * document content, and painting it at y=0 duplicated the real header from page 13 at the top
+ * of page 1. Identify a small top fixed root whose visible text exactly matches a non-fixed
+ * element elsewhere in the document and omit only that fixed clone; unique fixed headers such
+ * as site logos remain untouched.
+ */
+export function findDuplicateFixedOverlays(document: Document, view: Window): Element[] {
+  const found: Element[] = [];
+  if (!document.body) return found;
+  const vh = view.innerHeight || 768;
+  const vw = view.innerWidth || 1024;
+  const all = Array.from(document.body.querySelectorAll("*"));
+  if (!all.length) return found;
+  const normalizedText = new Map<Element, string>();
+  const LIMIT = 240;
+  for (let i = all.length - 1; i >= 0; i--) {
+    const el = all[i];
+    let text = "";
+    let tooLong = false;
+    for (const node of Array.from(el.childNodes)) {
+      if (node.nodeType === 3) {
+        text += (node.nodeValue || "").replace(/\s+/g, "");
+      } else if (node.nodeType === 1) {
+        const child = normalizedText.get(node as Element) || "";
+        if (child.startsWith("\u0000")) { tooLong = true; break; }
+        text += child;
+      }
+      if (text.length > LIMIT) { tooLong = true; break; }
+    }
+    normalizedText.set(el, tooLong ? "\u0000" + text.slice(0, LIMIT) : text);
+  }
+  const fixedRoots: Element[] = [];
+  for (const el of all) {
+    if (el.matches(OWN_UI) || el.closest(OWN_UI)) continue;
+    const style = view.getComputedStyle(el);
+    if (style.position !== "fixed" || style.display === "none" || style.visibility === "hidden") continue;
+    let parent: Element | null = el.parentElement;
+    let nested = false;
+    while (parent && parent !== document.body) {
+      if (view.getComputedStyle(parent).position === "fixed") { nested = true; break; }
+      parent = parent.parentElement;
+    }
+    if (!nested) fixedRoots.push(el);
+  }
+  for (const root of fixedRoots) {
+    const rect = root.getBoundingClientRect();
+    if (!(rect.width >= vw * 0.25 && rect.height > 0 && rect.height <= 180 && rect.top <= vh * 0.35)) continue;
+    const target = normalizedText.get(root) || "";
+    if (target.startsWith("\u0000") || target.length < 4 || target.length > 160) continue;
+    let duplicate = false;
+    for (const candidate of all) {
+      if (candidate === root || root.contains(candidate) || candidate.contains(root) ||
+        (normalizedText.get(candidate) || "") !== target) continue;
+      if (isInFixedTree(candidate, view) || candidate.matches(OWN_UI) || candidate.closest(OWN_UI)) continue;
+      if (!visibleTextParent(candidate, view, { ignoreAriaHidden: false })) continue;
+      duplicate = true;
+      break;
+    }
+    if (duplicate) found.push(root);
   }
   return found;
 }
@@ -1451,12 +1907,336 @@ export function verticalFadeMask(element: Element, view: Window): VerticalFadeMa
   return null;
 }
 
-export async function captureStructuredDocument(document: Document, options: CaptureOptions = {}): Promise<ExtractionResult> {
-  const width = capturePageWidth(document);
-  return withExpandedPage(document, (expanded) => captureStructuredDocumentExpanded(document, options, expanded, width));
+const ICON_FONT_PRELOAD_BUDGET_MS = 2_500;
+
+export interface IconFontPreloadResult {
+  /** Icon font families referenced by visible ::before/::after private-use glyphs. */
+  families: string[];
+  /** Families usable after the wait / self-fetch phases. */
+  readyFamilies: string[];
+  /** Faces downloaded and installed by the script itself. */
+  fetched: number;
+  /** Families installed by the self-fetch phase (fonts.check may still report false for them). */
+  fetchedFamilies: string[];
+  /** Families still unusable when the budget ran out. */
+  failedFamilies: string[];
 }
 
-async function captureStructuredDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document)): Promise<ExtractionResult> {
+interface FontFaceLike {
+  family: string;
+  weight?: string;
+  style?: string;
+  status?: string;
+  load?: () => Promise<unknown>;
+}
+
+interface CssFontFaceInfo { family: string; src: string; weight: string; style: string; base: string; }
+
+function primaryFontFamily(families: string): string {
+  const first = (families || "").split(",")[0] || "";
+  return first.trim().replace(/^["']|["']$/g, "").trim();
+}
+
+function fontFamilyKey(family: string): string {
+  return primaryFontFamily(family).toLowerCase();
+}
+
+function cssFontUrls(src: string): string[] {
+  const urls: string[] = [];
+  const pattern = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\s*\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(src))) {
+    const value = (match[1] || match[2] || match[3] || "").trim();
+    if (value && !value.startsWith("data:")) urls.push(value);
+  }
+  return urls;
+}
+
+function collectCssFontFaces(document: Document): CssFontFaceInfo[] {
+  const out: CssFontFaceInfo[] = [];
+  const visit = (list: CSSRuleList | undefined, depth: number, base: string): void => {
+    if (!list || depth > 4) return;
+    for (let i = 0; i < list.length; i++) {
+      const rule = list[i] as CSSRule & { cssRules?: CSSRuleList; selectorText?: string; style?: CSSStyleDeclaration };
+      if (rule.selectorText === undefined && rule.cssRules) { visit(rule.cssRules, depth + 1, base); continue; }
+      const style = rule.style;
+      if (!style || rule.selectorText !== undefined || typeof style.getPropertyValue !== "function") continue;
+      const family = style.getPropertyValue("font-family").trim().replace(/^["']|["']$/g, "");
+      const src = style.getPropertyValue("src");
+      if (!family || !src) continue;
+      out.push({
+        family,
+        src,
+        weight: style.getPropertyValue("font-weight") || "400",
+        style: style.getPropertyValue("font-style") || "normal",
+        // Relative `src: url(resources/fonts/...)` resolves against the stylesheet, not the page.
+        base,
+      });
+    }
+  };
+  let sheets: StyleSheetList | StyleSheet[] | undefined;
+  try { sheets = document.styleSheets; } catch { sheets = undefined; }
+  if (!sheets) return out;
+  for (let i = 0; i < sheets.length; i++) {
+    const sheet = sheets[i] as CSSStyleSheet;
+    let base = document.baseURI;
+    try { if (sheet.href) base = sheet.href; } catch { /* use the document base */ }
+    try { visit(sheet.cssRules, 0, base); } catch { /* cross-origin stylesheet: rules are unreadable */ }
+  }
+  return out;
+}
+
+/**
+ * Families referenced by visible private-use `::before/::after` icon glyphs. Bounded scan so a
+ * huge page cannot stall capture; keeps icon-font loading focused on what the capture will draw.
+ */
+export function collectPseudoIconFamilies(document: Document, budgetMs = 1_200): string[] {
+  const view = document.defaultView;
+  if (!view || !document.body) return [];
+  const started = Date.now();
+  const families = new Map<string, string>();
+  let elements: Element[];
+  try { elements = Array.from(document.querySelectorAll("*")); } catch { return []; }
+  const limit = Math.min(elements.length, 40_000);
+  for (let i = 0; i < limit; i++) {
+    if ((i & 127) === 0 && Date.now() - started > budgetMs) break;
+    const element = elements[i];
+    for (const pseudo of ["::before", "::after"] as const) {
+      let style: CSSStyleDeclaration | null = null;
+      try { style = view.getComputedStyle(element, pseudo); } catch { style = null; }
+      if (!style) continue;
+      const content = (style.content || "").trim();
+      const quoted = /^"(.*)"$/.exec(content) || /^'(.*)'$/.exec(content);
+      if (!quoted) continue;
+      const glyphs = Array.from(quoted[1]);
+      if (glyphs.length !== 1) continue;
+      const cp = glyphs[0].codePointAt(0) || 0;
+      const privateUse = (cp >= 0xe000 && cp <= 0xf8ff) || (cp >= 0xf0000 && cp <= 0x10ffff);
+      if (!privateUse) continue;
+      const family = primaryFontFamily(style.fontFamily || "");
+      if (!family) continue;
+      const key = family.toLowerCase();
+      if (!families.has(key)) families.set(key, family);
+    }
+  }
+  return Array.from(families.values());
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise<T | undefined>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => { if (!settled) { settled = true; resolve(undefined); } }, Math.max(1, ms));
+    const finish = (value: T | undefined) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
+    promise.then(value => finish(value), () => finish(undefined));
+  });
+}
+
+function pickFontFaceConstructor(document: Document): typeof FontFace | null {
+  const view = document.defaultView as (Window & { FontFace?: typeof FontFace }) | null;
+  if (view && typeof view.FontFace === "function") return view.FontFace;
+  if (typeof FontFace !== "undefined") return FontFace;
+  return null;
+}
+
+function defaultFontFetch(url: string): Promise<ArrayBuffer> {
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const gm = (globalThis as unknown as { GM_xmlhttpRequest?: (options: Record<string, unknown>) => unknown }).GM_xmlhttpRequest;
+    let settled = false;
+    const settle = (ok: boolean, value: unknown): void => {
+      if (settled) return;
+      settled = true;
+      if (ok) resolve(value as ArrayBuffer); else reject(value instanceof Error ? value : new Error("FONT_FETCH_FAILED"));
+    };
+    if (typeof gm === "function") {
+      try {
+        gm({
+          method: "GET", url, responseType: "arraybuffer", timeout: 8_000,
+          onload: (response: { status?: number; response?: unknown }) => {
+            const status = Number(response?.status || 0);
+            if (status >= 200 && status < 300 && response?.response) settle(true, response.response);
+            else settle(false, new Error(`FONT_FETCH_${status}`));
+          },
+          onerror: () => settle(false, new Error("FONT_FETCH_ERROR")),
+          ontimeout: () => settle(false, new Error("FONT_FETCH_TIMEOUT")),
+        });
+      } catch (error) { settle(false, error); }
+      return;
+    }
+    if (typeof fetch === "function") {
+      fetch(url, { credentials: "omit" }).then(async response => {
+        if (!response.ok) throw new Error(`FONT_FETCH_${response.status}`);
+        return response.arrayBuffer();
+      }).then(arrayBuffer => settle(true, arrayBuffer), error => settle(false, error));
+      return;
+    }
+    settle(false, new Error("FONT_FETCH_UNAVAILABLE"));
+  });
+}
+
+/**
+ * v0.3.21: icon fonts (Outlook's `MWF-FLUENT-ICONS`, `FabricMDL2Icons`, …) back hundreds of
+ * `::before/::after` glyphs. When the page's own font load is slow, deferred or blocked,
+ * `fonts.check()` reports false and every icon silently vanished. Wait (bounded) for the
+ * document's faces to load, then self-fetch still-missing faces through GM_xmlhttpRequest / fetch
+ * and register them with `document.fonts.add()`. Never throws; reports failed families for warnings.
+ */
+export async function preloadIconFonts(
+  document: Document,
+  options: { budgetMs?: number; shouldCancel?: () => boolean; fetchFont?: (url: string) => Promise<ArrayBuffer>; families?: string[] } = {},
+): Promise<IconFontPreloadResult> {
+  const budget = Math.max(0, options.budgetMs ?? ICON_FONT_PRELOAD_BUDGET_MS);
+  const cancelled = (): boolean => { try { return Boolean(options.shouldCancel && options.shouldCancel()); } catch { return true; } };
+  const families = options.families ?? collectPseudoIconFamilies(document);
+  const result: IconFontPreloadResult = { families, readyFamilies: [], fetched: 0, fetchedFamilies: [], failedFamilies: [] };
+  if (!families.length || budget <= 0 || cancelled()) return result;
+  const deadline = Date.now() + budget;
+  const fontsSet = (document as unknown as { fonts?: { forEach?: (cb: (face: FontFaceLike) => void) => void; add?: (face: FontFace) => void } }).fonts;
+  const faceList: FontFaceLike[] = [];
+  if (fontsSet) {
+    try {
+      if (typeof fontsSet.forEach === "function") fontsSet.forEach((face) => { if (face) faceList.push(face); });
+      else {
+        const iterable = fontsSet as unknown as Iterable<FontFaceLike>;
+        if (typeof iterable[Symbol.iterator] === "function") for (const face of iterable) if (face) faceList.push(face);
+      }
+    } catch { /* exotic FontFaceSet: no faces discoverable */ }
+  }
+  const wanted = new Map<string, string>();
+  for (const family of families) wanted.set(family.toLowerCase(), family);
+  const facesByFamily = new Map<string, FontFaceLike[]>();
+  for (const face of faceList) {
+    const key = fontFamilyKey(String(face.family || ""));
+    if (!key || !wanted.has(key)) continue;
+    const list = facesByFamily.get(key) || [];
+    list.push(face);
+    facesByFamily.set(key, list);
+  }
+  // Phase 1: let the document fetch its own icon faces (concurrent, bounded by the shared deadline).
+  await Promise.all(Array.from(facesByFamily.values()).flat().map(async (face) => {
+    if (face.status === "loaded" || typeof face.load !== "function" || cancelled()) return;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return;
+    let loading: Promise<unknown>;
+    try { loading = Promise.resolve(face.load()); } catch { return; }
+    await withTimeout(loading, remaining);
+  }));
+  // Phase 2: self-fetch faces that are still unusable.
+  const cssFaces = collectCssFontFaces(document);
+  const fetchFont = options.fetchFont || defaultFontFetch;
+  for (const [key, family] of wanted) {
+    const faces = facesByFamily.get(key) || [];
+    if (faces.some(face => face.status === "loaded")) { result.readyFamilies.push(family); continue; }
+    const rules = cssFaces.filter(rule => fontFamilyKey(rule.family) === key);
+    // A family with neither a FontFace nor an @font-face rule is a locally installed icon font.
+    if (!faces.length && !rules.length) { result.readyFamilies.push(family); continue; }
+    let installed = false;
+    for (const rule of rules) {
+      for (const url of cssFontUrls(rule.src)) {
+        const left = deadline - Date.now();
+        if (left <= 0 || cancelled()) break;
+        try {
+          const absolute = new URL(url, rule.base || document.baseURI || "https://example.invalid/").href;
+          const buffer = await withTimeout(fetchFont(absolute), left);
+          if (!buffer || cancelled()) continue;
+          const Ctor = pickFontFaceConstructor(document);
+          if (!Ctor) break;
+          const face = new Ctor(family, buffer, { style: rule.style || "normal", weight: rule.weight || "400" });
+          const loaded = await withTimeout(Promise.resolve(face.load()).then(() => face), Math.max(150, deadline - Date.now()));
+          if (!loaded || (loaded.status && loaded.status !== "loaded")) continue;
+          if (fontsSet && typeof fontsSet.add === "function") fontsSet.add(loaded);
+          installed = true;
+          result.fetched++;
+          result.fetchedFamilies.push(family);
+          break;
+        } catch { /* try the next source URL */ }
+      }
+      if (installed) break;
+    }
+    if (installed || (facesByFamily.get(key) || []).some(face => face.status === "loaded")) {
+      result.readyFamilies.push(family);
+    } else {
+      result.failedFamilies.push(family);
+    }
+  }
+  return result;
+}
+
+/**
+ * v0.3.24: mobile sites (lichess `#top.hide`) park their sticky header above the viewport with
+ * `transform: translateY(-100%)` while scrolling. The sticky box still reserves its flow height at
+ * the top of the document, so capture used to emit an empty band there and no header at all.
+ * Temporarily cancel that transform (and convert sticky to relative so scroll offsets don't place
+ * the header mid-document), returning a restore callback so the user's page is left untouched.
+ */
+export function restoreParkedStickyHeaders(document: Document, view: Window | null): () => void {
+  const restores: Array<() => void> = [];
+  if (!view || !document.body) return () => {};
+  try {
+    const candidates = Array.from(document.querySelectorAll("header, nav, [role='banner'], [role='navigation']")).slice(0, 24);
+    for (const el of candidates) {
+      if (el.matches(OWN_UI) || el.closest(OWN_UI)) continue;
+      let style: CSSStyleDeclaration;
+      try { style = view.getComputedStyle(el); } catch { continue; }
+      if (!style) continue;
+      const rect = el.getBoundingClientRect();
+      if (!(rect.height >= 16 && rect.height <= 280)) continue;
+      if (rect.bottom > 4) continue;
+      const transform = style.transform || "none";
+      if (transform === "none") continue;
+      const htmlEl = el as HTMLElement;
+      if (!htmlEl.style || typeof htmlEl.style.setProperty !== "function") continue;
+      const previousTransform = htmlEl.style.getPropertyValue("transform");
+      const previousTransformPriority = htmlEl.style.getPropertyPriority("transform");
+      const previousTransition = htmlEl.style.getPropertyValue("transition");
+      const previousTransitionPriority = htmlEl.style.getPropertyPriority("transition");
+      // Kill the auto-hide slide transition first, otherwise the header starts animating from
+      // translateY(-100%) and the synchronous capture still sees its negative (off-page) rect.
+      htmlEl.style.setProperty("transition", "none", "important");
+      htmlEl.style.setProperty("transform", "none", "important");
+      let previousPosition: string | null = null;
+      let previousPositionPriority = "";
+      if (style.position === "sticky") {
+        previousPosition = htmlEl.style.getPropertyValue("position");
+        previousPositionPriority = htmlEl.style.getPropertyPriority("position");
+        htmlEl.style.setProperty("position", "relative", "important");
+      }
+      restores.push(() => {
+        try {
+          if (previousTransform) htmlEl.style.setProperty("transform", previousTransform, previousTransformPriority);
+          else htmlEl.style.removeProperty("transform");
+          if (previousTransition) htmlEl.style.setProperty("transition", previousTransition, previousTransitionPriority);
+          else htmlEl.style.removeProperty("transition");
+          if (previousPosition !== null) {
+            if (previousPosition) htmlEl.style.setProperty("position", previousPosition, previousPositionPriority);
+            else htmlEl.style.removeProperty("position");
+          }
+        } catch { /* ignore restoration failures */ }
+      });
+    }
+  } catch { /* best-effort */ }
+  return () => {
+    for (const restore of restores.splice(0)) {
+      try { restore(); } catch { /* ignore */ }
+    }
+  };
+}
+
+export async function captureStructuredDocument(document: Document, options: CaptureOptions = {}): Promise<ExtractionResult> {
+  const width = capturePageWidth(document);
+  const fetchFont = (options as CaptureOptions & { fetchFont?: (url: string) => Promise<ArrayBuffer> }).fetchFont;
+  const fontPreload = await preloadIconFonts(document, {
+    ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
+    ...(fetchFont ? { fetchFont } : {}),
+  }).catch(() => null);
+  const restoreHeaders = restoreParkedStickyHeaders(document, document.defaultView);
+  try {
+    return await withExpandedPage(document, (expanded) => captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload));
+  } finally {
+    restoreHeaders();
+  }
+}
+
+async function captureStructuredDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document), fontPreload: IconFontPreloadResult | null = null): Promise<ExtractionResult> {
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
   checkpoint(options);
@@ -1472,6 +2252,14 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const idealHeight = width * (options.contentRatio || 746 / 499);
   const boundaryHints = boundariesOf(document, width, options.contentRatio);
   const warnings: string[] = [];
+  // v0.3.22: newer aria-hidden text selection would silently empty the whole PDF when a modal /
+  // focus trap / browser helper marks the page shell aria-hidden. Detect that state once and
+  // ignore aria-hidden for text + link visibility in this capture.
+  const ariaTrap = detectAriaHiddenContentTrap(document, view);
+  const ignoreAriaHidden = Boolean(ariaTrap.active || options.ignoreAriaHidden);
+  if (ariaTrap.active) {
+    warnings.push(`检测到页面被 aria-hidden 标记（${ariaTrap.root || "页面容器"}），已忽略该无障碍隐藏标记并按可见文本继续提取`);
+  }
 
   const records: OrderedElement[] = [];
   const images: PendingImage[] = [];
@@ -1575,6 +2363,20 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (right - x < 2.5 || bottom - y < 2.5) return null;
     return { x, y, right, bottom };
   };
+  // v0.3.30: an element's own overflow clips its descendants, never its own border/background.
+  // elementVisibleBox starts at the element itself and therefore subtracts its own border
+  // (padding box), which silently dropped 2px borders such as lichess's active tab underline on
+  // buttons that also use overflow:hidden. Decoration is clipped only by ancestor overflow.
+  const elementDecorationBox = (element: Element): VisibleBox | null => {
+    const visible = visibleAncestorClipBox(document, element);
+    if (!visible) return null;
+    const x = Math.max(0, visible.left + view.scrollX);
+    const y = Math.max(0, visible.top + view.scrollY);
+    const right = Math.min(width, visible.right + view.scrollX);
+    const bottom = Math.min(height, visible.bottom + view.scrollY);
+    if (right - x < 0.5 || bottom - y < 0.5) return null;
+    return { x, y, right, bottom };
+  };
   const clipFieldsFor = (rect: DOMRect, visible: VisibleBox): Partial<StructuredImage> => {
     const fx = rect.left + view.scrollX, fy = rect.top + view.scrollY;
     const fr = fx + rect.width, fb = fy + rect.height;
@@ -1603,6 +2405,89 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       ...clipFieldsFor(rect, visible),
       ...(fade ? { maskTop: fade.top, maskBottom: fade.bottom, fadeStart: fade.fadeStart, fadeEnd: fade.fadeEnd } : {}),
     }, element);
+  };
+
+  // v0.3.23: absolutely positioned pseudo layers that paint a url() background-image (lichess's
+  // `cg-board::before` board squares, theme/custom board textures) are invisible to the host's own
+  // computed backgroundImage. Record them as ordinary image elements painted at the host's
+  // preorder position, so they sit below the host's children (chess pieces, last-move squares).
+  const hasPseudoBackgroundLayer = (element: Element): boolean => {
+    for (const pseudo of ["::before", "::after"] as const) {
+      const ps = view.getComputedStyle(element, pseudo);
+      if (!ps) continue;
+      const position = ps.position || "";
+      if (position !== "absolute" && position !== "fixed") continue;
+      const content = (ps.content || "").trim();
+      if (!content || content === "none" || content === "normal") continue;
+      if (ps.display === "none" || ps.visibility === "hidden") continue;
+      if (/^url\((["']?)(.+?)\1\)$/i.test((ps.backgroundImage || "").trim())) return true;
+      if (androidColor(ps.backgroundColor || "")) return true;
+    }
+    return false;
+  };
+  const addPseudoBackground = (element: Element, rect: DOMRect, visible: VisibleBox): void => {
+    for (const pseudo of ["::before", "::after"] as const) {
+      const ps = view.getComputedStyle(element, pseudo);
+      if (!ps) continue;
+      const position = ps.position || "";
+      if (position !== "absolute" && position !== "fixed") continue;
+      const content = (ps.content || "").trim();
+      if (!content || content === "none" || content === "normal") continue;
+      if (ps.display === "none" || ps.visibility === "hidden") continue;
+      const bg = (ps.backgroundImage || "").trim();
+      const match = /^url\((["']?)(.+?)\1\)$/i.exec(bg);
+      const px = (raw: string | undefined): number => {
+        if (!raw || raw === "auto") return Number.NaN;
+        const value = Number.parseFloat(raw);
+        return Number.isFinite(value) ? value : Number.NaN;
+      };
+      const width = px(ps.width), height = px(ps.height);
+      if (!(width >= 2 && height >= 2) || width > 4096 || height > 4096) continue;
+      const leftRaw = px(ps.left), rightRaw = px(ps.right), topRaw = px(ps.top), bottomRaw = px(ps.bottom);
+      // v0.3.31: absolutely positioned pseudo boxes obey their margins. lichess's hamburger bars
+      // use margin-top:-1.5px together with ::before{top:-9px} / ::after{bottom:-10px}; ignoring
+      // the margin left the top bar 1.5px low and made the three bars visibly uneven.
+      const marginValue = (raw: string | undefined): number => { const value = px(raw); return Number.isFinite(value) ? value : 0; };
+      const marginLeftRaw = marginValue(ps.marginLeft), marginRightRaw = marginValue(ps.marginRight);
+      const marginTopRaw = marginValue(ps.marginTop), marginBottomRaw = marginValue(ps.marginBottom);
+      let x = rect.left;
+      if (Number.isFinite(leftRaw)) x = rect.left + leftRaw + marginLeftRaw;
+      else if (Number.isFinite(rightRaw)) x = rect.right - rightRaw - marginRightRaw - width;
+      let y = rect.top;
+      if (Number.isFinite(topRaw)) y = rect.top + topRaw + marginTopRaw;
+      else if (Number.isFinite(bottomRaw)) y = rect.bottom - bottomRaw - marginBottomRaw - height;
+      if (!match) {
+        // v0.3.26: solid-color pseudo boxes (CSS hamburger bars: .hbg__in::before/::after have
+        // content:"" + background-color only). Draw them as vector rects; the host's own bar was
+        // already recorded, so the three-bar menu icon now matches the page.
+        const pseudoFill = androidColor(ps.backgroundColor || "");
+        if (!pseudoFill) continue;
+        const box = { left: x, right: x + width, top: y, bottom: y + height, width, height, x, y } as DOMRect;
+        record({
+          type: "rect", x: rounded(x + view.scrollX), y: rounded(y + view.scrollY),
+          width: rounded(width), height: rounded(height), fill: pseudoFill,
+          radius: Math.max(0, Number.parseFloat(ps.borderTopLeftRadius) || 0),
+        }, element);
+        continue;
+      }
+      let url: string;
+      try { url = new URL(match[2], sourceUrl).href; } catch { continue; }
+      let ref = refsByUrl.get(url);
+      if (!ref) {
+        ref = `img://structured-${images.length}`;
+        refsByUrl.set(url, ref);
+        images.push({ ref, url, widthHint: Math.min(8192, Math.max(16, Math.round(width * 2))) });
+      }
+      const size = (ps.backgroundSize || "").toLowerCase();
+      const fit: "cover" | "contain" | "fill" = /cover/.test(size) ? "cover" : /contain/.test(size) ? "contain" : "fill";
+      const box = { left: x, right: x + width, top: y, bottom: y + height, width, height, x, y } as DOMRect;
+      record({
+        type: "image", ref, x: rounded(x + view.scrollX), y: rounded(y + view.scrollY),
+        width: rounded(width), height: rounded(height), role: "image", fit,
+        radius: Math.max(0, Number.parseFloat(ps.borderTopLeftRadius) || 0),
+        ...clipFieldsFor(box, visible),
+      }, element);
+    }
   };
 
   const addFallback = (
@@ -1679,6 +2564,12 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // just the glyph with the page's own loaded icon font into a small transparent PNG.
   let pseudoIcons = 0;
   let pseudoIconFailures = 0;
+  /** v0.3.21: icon font families that were not usable when a pseudo glyph was drawn. */
+  const missingFontFamilies = new Set<string>();
+  // Families installed by preloadIconFonts: Chrome keeps reporting fonts.check() === false for a
+  // family whose original FontFace errored even after a loaded face was added, yet canvas paints
+  // the recovered glyph correctly, so those must not raise the "not ready" warning.
+  const recoveredFontFamilies = new Set((fontPreload?.fetchedFamilies || []).map(family => fontFamilyKey(family)));
   let pseudoIconCharacters = 0;
   let pseudoIconDropped = 0;
   // v0.3.20: the old hard cap of 64 silently dropped every icon-font pseudo element after the
@@ -1754,12 +2645,23 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     return zoom;
   };
   type FontChecker = { check?: (font: string, text?: string) => boolean };
+  const pseudoFont = (
+    element: Element,
+    ps: CSSStyleDeclaration,
+    maxSide: number,
+  ): { fontPx: number; fontSpec: string } => {
+    const rawSize = Number.parseFloat(ps.fontSize) || Math.max(2, maxSide * 0.6);
+    const fontPx = Math.round(Math.max(1, Math.min(rawSize * elementZoom(element), Math.max(2, maxSide) * 1.25)) * 100) / 100;
+    const families = ps.fontFamily || "sans-serif";
+    return { fontPx, fontSpec: `${ps.fontStyle || "normal"} ${ps.fontWeight || "400"} ${fontPx}px ${families}` };
+  };
   const pseudoBox = (
     element: Element,
     style: CSSStyleDeclaration,
     ps: CSSStyleDeclaration,
     pseudo: "::before" | "::after",
     rect: DOMRect,
+    glyph: string,
   ): { x: number; y: number; width: number; height: number } => {
     const px = (raw: string | undefined): number => {
       if (!raw) return 0;
@@ -1767,10 +2669,52 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       return Number.isFinite(value) ? value : 0;
     };
     // Flex/grid items report their used box through computed width/height; plain inline pseudo
-    // boxes report `auto` and keep the historical behaviour of painting over their host box.
+    // boxes report `auto`.
     const gw = px(ps.width), gh = px(ps.height);
     const usedBox = gw >= 2 && gh >= 2 && gw <= MAX_PSEUDO_ICON_SIDE && gh <= MAX_PSEUDO_ICON_SIDE && gw * gh <= MAX_PSEUDO_ICON_PIXELS;
-    if (!usedBox) return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+    const hostDisplay = style.display || "";
+    const pseudoDisplay = ps.display || "";
+    if (!usedBox) {
+      const flexBox = /flex|grid/.test(hostDisplay) || /flex|grid/.test(pseudoDisplay);
+      if (flexBox || ps.position === "absolute" || ps.position === "fixed") {
+        return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+      }
+      // v0.3.23: inline pseudo boxes (e.g. lichess `[data-icon]::before` on inline/block links) have
+      // `auto` width. Painting over the whole host box centred the glyph on top of the host text
+      // ("NM FischyVishy" / "公开锦标赛"). Measure the glyph advance with the icon font and place
+      // it at the inline start (::before) or end (::after), just like the browser lays it out.
+      const maxSide = Math.max(2, Math.min(MAX_PSEUDO_ICON_SIDE, Math.max(rect.width, rect.height)));
+      const { fontPx, fontSpec } = pseudoFont(element, ps, maxSide);
+      let advance = 0;
+      if (measureContext && typeof measureContext.measureText === "function") {
+        try {
+          measureContext.font = fontSpec;
+          advance = Number(measureContext.measureText(glyph).width) || 0;
+        } catch { advance = 0; }
+      }
+      if (!Number.isFinite(advance) || advance < 2) advance = Math.max(2, fontPx * 0.75);
+      advance = Math.min(MAX_PSEUDO_ICON_SIDE, advance);
+      const borderLeft = Math.max(0, px(style.borderLeftWidth)), borderRight = Math.max(0, px(style.borderRightWidth));
+      const contentLeft = rect.left + borderLeft + Math.max(0, px(style.paddingLeft));
+      const contentRight = rect.right - borderRight - Math.max(0, px(style.paddingRight));
+      // v0.3.31: icon-only hosts (e.g. lichess header search/gear anchors with no text and
+      // height/line-height 60px) are still a single line box. The old height heuristic
+      // (rect.height <= 2.6 * fontPx) misclassified them as multi-line and pinned the glyph
+      // to the top of the header. A host whose own line-height spans its whole box is also a
+      // single (possibly tall) line box.
+      const hostText = (element.textContent || "").trim();
+      const hostLineHeight = Number.parseFloat(style.lineHeight);
+      const generousLine = Number.isFinite(hostLineHeight) && hostLineHeight >= rect.height - 1;
+      const singleLine = hostText.length === 0 || generousLine || rect.height <= fontPx * 2.6;
+      const baseHeight = singleLine ? rect.height : fontPx * 1.25;
+      // Keep enough vertical room for the 1.2em icon glyph even when the inline host line box is
+      // shorter than the pseudo font size; centre it on the host line box.
+      const height = Math.min(MAX_PSEUDO_ICON_SIDE, Math.max(2, Math.max(baseHeight, fontPx * 1.05)));
+      const lineHeight = singleLine ? Math.max(rect.height, height) : Math.min(rect.height, fontPx * 1.4);
+      const y = rect.top + (lineHeight - height) / 2;
+      const x = pseudo === "::after" ? contentRight - advance : contentLeft;
+      return { x, y, width: advance, height };
+    }
     if (ps.position === "absolute") {
       const left = ps.left && ps.left !== "auto" ? rect.left + px(ps.left) : rect.left + (rect.width - gw) / 2;
       const top = ps.top && ps.top !== "auto" ? rect.top + px(ps.top) : rect.top + (rect.height - gh) / 2;
@@ -1794,12 +2738,23 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const contentBottom = rect.bottom - borderBottom - Math.max(0, px(style.paddingBottom));
       let kidLeft = Number.POSITIVE_INFINITY, kidRight = Number.NEGATIVE_INFINITY;
       let kidTop = Number.POSITIVE_INFINITY, kidBottom = Number.NEGATIVE_INFINITY;
-      for (const child of Array.from(element.children)) {
-        const childRect = child.getBoundingClientRect();
-        if (childRect.width < 2 || childRect.height < 2) continue;
-        if (childRect.right <= rect.left + 0.5 || childRect.left >= rect.right - 0.5) continue;
+      const considerKid = (childRect: DOMRect): void => {
+        if (childRect.width < 2 || childRect.height < 2) return;
+        if (childRect.right <= rect.left + 0.5 || childRect.left >= rect.right - 0.5) return;
         kidLeft = Math.min(kidLeft, childRect.left); kidRight = Math.max(kidRight, childRect.right);
         kidTop = Math.min(kidTop, childRect.top); kidBottom = Math.max(kidBottom, childRect.bottom);
+      };
+      for (const child of Array.from(element.children)) considerKid(child.getBoundingClientRect());
+      // v0.3.32: bare text nodes are anonymous flex items too (lichess's flex `.site-title-nav__donate`
+      // has only a text node plus its ::before wing icon). Ignoring the text made justify-content:center
+      // centre the icon alone and paint it on top of the label ("赞助").
+      for (const node of Array.from(element.childNodes)) {
+        if (node.nodeType !== 3 || !(node.textContent || "").trim()) continue;
+        try {
+          const textRange = document.createRange();
+          textRange.selectNodeContents(node);
+          considerKid(textRange.getBoundingClientRect());
+        } catch { /* minimal Range mocks */ }
       }
       const hasKids = kidRight > kidLeft;
       const justify = style.justifyContent || "normal";
@@ -1820,11 +2775,44 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       let y = kidCenter - gh / 2;
       if (/flex-start|start/.test(align)) y = hasKids ? kidTop : contentTop;
       else if (/flex-end|end/.test(align)) y = (hasKids ? kidBottom : contentBottom) - gh;
+      if (ps.position === "relative") {
+        const relative = (raw: string | undefined): number => {
+          if (!raw || raw === "auto") return Number.NaN;
+          const value = Number.parseFloat(raw);
+          return Number.isFinite(value) ? value : Number.NaN;
+        };
+        const relLeft = relative(ps.left), relRight = relative(ps.right);
+        const relTop = relative(ps.top), relBottom = relative(ps.bottom);
+        if (Number.isFinite(relLeft)) x += relLeft;
+        else if (Number.isFinite(relRight)) x -= relRight;
+        if (Number.isFinite(relTop)) y += relTop;
+        else if (Number.isFinite(relBottom)) y -= relBottom;
+      }
       return { x, y, width: gw, height: gh };
     }
     if (/grid/.test(display)) return { x: rect.left, y: rect.top, width: gw, height: gh };
     // Block/inline host: centre the glyph box inside the host box.
     return { x: (rect.left + rect.right) / 2 - gw / 2, y: (rect.top + rect.bottom) / 2 - gh / 2, width: gw, height: gh };
+  };
+  // v0.3.21: when an icon font is not usable, check whether the fallback actually paints pixels
+  // before emitting the glyph image; without verification keep the legacy attempt-and-draw path.
+  const glyphPaintsPixels = (fontSpec: string, glyph: string, width: number, height: number, color: string): boolean => {
+    try {
+      const probe = document.createElement("canvas");
+      probe.width = Math.max(1, Math.ceil(width));
+      probe.height = Math.max(1, Math.ceil(height));
+      const ctx = typeof probe.getContext === "function" ? probe.getContext("2d") : null;
+      if (!ctx || typeof ctx.fillText !== "function" || typeof ctx.getImageData !== "function") return true;
+      const fontPx = Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(fontSpec)?.[1] || "") || height;
+      ctx.font = fontSpec;
+      ctx.fillStyle = color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(glyph, width / 2, height / 2 + fontPx * 0.02);
+      const data = ctx.getImageData(0, 0, probe.width, probe.height).data;
+      for (let i = 3; i < data.length; i += 4) { if (data[i] > 8) return true; }
+      return false;
+    } catch { return true; }
   };
   const drawPseudoIcons = (element: Element, rect: DOMRect, visible: VisibleBox): void => {
     if (pseudoIcons >= MAX_PSEUDO_ICONS) { pseudoIconDropped++; return; }
@@ -1849,7 +2837,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const psOpacityRaw = Number.parseFloat(ps.opacity);
       const glyphAlpha = hostOpacity * (Number.isFinite(psOpacityRaw) ? Math.max(0, Math.min(1, psOpacityRaw)) : 1);
       if (glyphAlpha <= 0.002) continue;
-      const box = pseudoBox(element, hostStyle, ps, pseudo, rect);
+      const box = pseudoBox(element, hostStyle, ps, pseudo, rect, glyphs[0]);
       const width = box.width;
       const height = box.height;
       if (!(width >= 2 && height >= 2)) continue;
@@ -1871,7 +2859,16 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       if (fonts && typeof fonts.check === "function") {
         let loaded = true;
         try { loaded = fonts.check(`${fontPx}px ${families}`, glyphs[0]); } catch { loaded = true; }
-        if (!loaded) { pseudoIconFailures++; continue; }
+        if (!loaded) {
+          // v0.3.21: icon font still unusable after the preload/self-fetch phase. Record the
+          // family for the warning, then only keep the glyph when something is actually painted.
+          const key = primaryFontFamily(families).toLowerCase();
+          if (!recoveredFontFamilies.has(key)) missingFontFamilies.add(primaryFontFamily(families) || families);
+          if (!glyphPaintsPixels(fontSpec, glyphs[0], width, height, ps.color || "#000000")) {
+            pseudoIconFailures++;
+            continue;
+          }
+        }
       }
       try {
         if (typeof context.scale === "function") context.scale(scale, scale);
@@ -2101,9 +3098,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   };
 
   const omittedFixedOverlays = findOverlappingFixedOverlays(document, view);
+  const duplicateFixedOverlays = findDuplicateFixedOverlays(document, view);
   const omittedNodes = new WeakSet<Element>();
   let omittedNodeBudget = 5000;
-  for (const root of omittedFixedOverlays) {
+  for (const root of [...omittedFixedOverlays, ...duplicateFixedOverlays]) {
     omittedNodes.add(root);
     for (const sub of root.querySelectorAll("*")) {
       if (omittedNodeBudget-- <= 0) break;
@@ -2143,8 +3141,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (current.nodeType === view.Node.TEXT_NODE) {
       const text = current as Text;
       const parent = text.parentElement;
-      if (!parent || omittedNodes.has(parent) || !(text.textContent || "").trim() || parent.closest("svg,canvas,script,style,noscript,iframe,object,embed") ||
-        !visibleTextParent(parent, view)) { current = walker.nextNode(); continue; }
+      if (!parent || omittedNodes.has(parent) || !(text.textContent || "").trim() || parent.closest("svg,canvas,script,style,noscript,iframe,object,embed")) { current = walker.nextNode(); continue; }
+      const textVisible = visibleTextParent(parent, view, { ignoreAriaHidden }) ||
+        (!ignoreAriaHidden && visibleAriaHiddenTickerText(parent, view));
+      if (!textVisible) { current = walker.nextNode(); continue; }
       const style = view.getComputedStyle(parent);
       if (style.writingMode && style.writingMode !== "horizontal-tb") { truncatedText = true; current = walker.nextNode(); continue; }
       const fontSize = Number.parseFloat(style.fontSize);
@@ -2184,6 +3184,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           } catch { /* minimal Range mocks: no sibling probe */ }
         }
       }
+      // v0.3.32: text nodes must honour ancestor overflow clipping. On lichess/tablet the lobby
+      // feed card is a fixed-height overflow-y:auto box; entries below its fold remain in the DOM
+      // but are not visible in the browser, and previously printed on top of later sections.
+      const textClip = contentClipBox(document, parent);
       const weight = Number.parseInt(style.fontWeight, 10);
       const bold = /bold/i.test(style.fontWeight) || (Number.isFinite(weight) && weight >= 600);
       const color = androidColor(style.color) || "#111111";
@@ -2191,6 +3195,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const decorationColor = decoration.line && decoration.color ? androidColor(decoration.color) : null;
       for (let lineIndex = 0; lineIndex < laidOut.lines.length; lineIndex++) {
         const line = laidOut.lines[lineIndex];
+        const lr = line.rect;
+        if (lr.right <= textClip.left + 0.5 || lr.left >= textClip.right - 0.5 ||
+          lr.bottom <= textClip.top + 0.5 || lr.top >= textClip.bottom - 0.5) continue;
         const lineText = truncateUtf16(line.text, MAX_STRUCTURED_TEXT_LINE_CHARS);
         if (lineText.length !== line.text.length) truncatedText = true;
         if (!lineText.trim()) continue;
@@ -2234,11 +3241,11 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     const tag = element.tagName.toUpperCase();
     // aria-hidden suppresses text only: decorative layers (hero gradients, background posters,
     // scrims) are still painted on screen and must reach the printed page as pixels.
-    const textVisible = visibleTextParent(element, view);
+    const textVisible = visibleTextParent(element, view, { ignoreAriaHidden });
     const decorationOnly = !textVisible && visibleDecorationParent(element, view);
     if (omittedNodes.has(element) || element.matches(OWN_UI) || element.closest(OWN_UI) || element.parentElement?.closest("svg,canvas") ||
       element.closest("[hidden],[inert],script,style,noscript,iframe,object,embed") ||
-      (!textVisible && !decorationOnly)) { current = walker.nextNode(); continue; }
+      (!textVisible && !decorationOnly && !hasPseudoBackgroundLayer(element))) { current = walker.nextNode(); continue; }
     const rect = element.getBoundingClientRect();
     const style = view.getComputedStyle(element);
     // Custom elements may render their content inside an open shadow root (invisible to the
@@ -2265,6 +3272,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     else if (tag === "CANVAS") addFallback(element, "fallback", false, true);
     else if (["IFRAME", "OBJECT", "EMBED"].includes(tag)) unsupported++;
     else if (rect.width > 0 && rect.height > 0) {
+      const pseudoBgVisible = elementVisibleBox(element);
+      if (pseudoBgVisible) addPseudoBackground(element, rect, pseudoBgVisible);
       const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none") ||
         (style.clipPath && style.clipPath !== "none") || (style.maskImage && style.maskImage !== "none"));
       if (complex) {
@@ -2289,8 +3298,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
             const clipped = clampStructuredRect(item, shadowClip);
             if (clipped) record(clipped, element);
           }
+          const decorationBox = elementDecorationBox(element) ?? visible;
           for (const item of decoration(element, style, rect, view)) {
-            const clipped = clampStructuredRect(item, visible);
+            const clipped = clampStructuredRect(item, decorationBox);
             if (clipped) record(clipped, element);
           }
           drawPseudoIcons(element, rect, visible);
@@ -2405,7 +3415,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const textLineSpans = finalElements
     .filter((element): element is StructuredText => element.type === "text")
     .map(element => ({ top: element.y, bottom: element.y + element.height }));
-  const cardKeepSpans = collectCardKeepSpans(document, view, width, height, idealHeight, { ...options, omitElements: omittedNodes });
+  const cardKeepSpans = collectCardKeepSpans(document, view, width, height, idealHeight, { ...options, omitElements: omittedNodes, ignoreAriaHidden });
   // Orphan/widow protection: for each block container with >= 2 text rows, protect [row0.top,
   // row1.bottom] (never leave a single first line at a page bottom) and, for >= 3 rows,
   // [row(n-2).top, row(n-1).bottom] (never strand the last line alone on the next page). A 3-row
@@ -2424,18 +3434,29 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     paragraphKeepSpans.push({ top: rows[0].top, bottom: rows[1].bottom });
     if (rows.length >= 3) paragraphKeepSpans.push({ top: rows[rows.length - 2].top, bottom: rows[rows.length - 1].bottom });
   }
-  const keepSpans = [...textLineSpans, ...cardKeepSpans, ...paragraphKeepSpans];
-  const plan = planStructuredSlices(height, idealHeight, boundaryHints, options.maxPages ?? MAX_STRUCTURED_PAGES, keepSpans, options);
+  const keepSpans = [...textLineSpans, ...paragraphKeepSpans];
+  const plan = planStructuredSlices(height, idealHeight, boundaryHints, options.maxPages ?? MAX_STRUCTURED_PAGES, keepSpans, {
+    ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
+    softSpans: cardKeepSpans,
+  });
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
   if (plan.truncated) warnings.push("页面过长，结构化元素已达到页数上限");
   if (plan.linesCut) warnings.push(`${plan.linesCut} 处受保护文本行或卡片区间因缺少安全分页间隙被切分`);
   if (omittedFixedOverlays.length) warnings.push("已省略遮挡正文的悬浮固定引导条或弹窗（如 App 下载悬浮按钮、Cookie 同意弹窗）");
+  if (duplicateFixedOverlays.length) warnings.push("已忽略与正文重复的吸顶悬浮导航（滚动后残留在视口顶部的克隆栏）");
   if (budgetStopped) warnings.push("局部图像资源达到总预算上限，已保留文本与已完成图像并跳过后续局部降级图");
   if (pseudoIconFailures) warnings.push(`${pseudoIconFailures} 个图标字体伪元素无法栅格化，已跳过`);
   if (pseudoIconDropped) warnings.push(`${pseudoIconDropped} 个图标字体伪元素超出数量上限（${MAX_PSEUDO_ICONS}），已跳过`);
+  if (fontPreload && fontPreload.fetched > 0) warnings.push(`已自动补取 ${fontPreload.fetched} 个图标字体文件`);
+  if (fontPreload && fontPreload.failedFamilies.length) {
+    warnings.push(`图标字体未能加载（${fontPreload.failedFamilies.join("、")}），页面图标可能缺失；请刷新网页后重新生成`);
+  }
+  if (missingFontFamilies.size) {
+    warnings.push(`图标字体未就绪（${Array.from(missingFontFamilies).join("、")}），已尝试直接绘制字形；若图标仍缺失请刷新网页后重新生成`);
+  }
   for (const warning of fallbackWarnings) warnings.push(warning);
   const laidOut = layoutStructuredElements(finalElements, plan.slices, width);
-  const collectedLinks = collectStructuredLinks(document, view, width, height, { ...options, omitElements: omittedNodes });
+  const collectedLinks = collectStructuredLinks(document, view, width, height, { ...options, omitElements: omittedNodes, ignoreAriaHidden });
   const linkLayout = layoutStructuredLinks(collectedLinks.links, collectedLinks.destinations, plan.slices, width, options);
   if (truncatedText || laidOut.truncated) warnings.push("可见元素过多或坐标不受支持，结构化内容已按安全上限截断");
   if (collectedLinks.skipped) warnings.push(`${collectedLinks.skipped} 个无效、不可见或不安全的链接已跳过`);

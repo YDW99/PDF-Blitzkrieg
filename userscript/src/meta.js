@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.3.20
+// @version      0.3.34
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes

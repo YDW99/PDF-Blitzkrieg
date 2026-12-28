@@ -1,0 +1,51 @@
+{
+  "release": "v0.3.34",
+  "profileKind": "record-only",
+  "appVersion": "0.3.34",
+  "versionCode": 43,
+  "packageName": "dev.pdfblitzkrieg",
+  "minSdk": "26",
+  "targetSdk": "35",
+  "deviceInstrumentationRequired": false,
+  "script": {
+    "version": "0.3.34",
+    "sha256": "2f367e10635b9a92ca14b82d6cb127448b67e6c559399b870944b3c7ca6a8858",
+    "bytes": 328530,
+    "gitBlob": "92b54ea4c4dc5955b68cd71f813a926402089b95"
+  },
+  "apk": {
+    "status": "BUILT",
+    "sha256": "6b70eb8dc3565d66fb96e8a611caee3b5790ba69819e085e1ecb90412bbd0521",
+    "bytes": 22607673,
+    "certSha256": "f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba",
+    "packageName": "dev.pdfblitzkrieg",
+    "versionCode": "43",
+    "appVersion": "0.3.34",
+    "minSdk": "26",
+    "targetSdk": "35",
+    "embeddedScriptSha256": "2f367e10635b9a92ca14b82d6cb127448b67e6c559399b870944b3c7ca6a8858",
+    "embeddedFontSha256": "c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93",
+    "signatureVerified": true
+  },
+  "font": {
+    "sha256": "c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93",
+    "bytes": 13253900
+  },
+  "scriptTestsInRepo": {
+    "tests": 234,
+    "pass": 234,
+    "fail": 0,
+    "skipped": 0,
+    "note": "userscript suite at v0.3.34 (+2 new assertions in v0.3.34-fixes.test.mjs)"
+  },
+  "coreTestsInRepo": {
+    "tests": 99,
+    "pass": 96,
+    "fail": 2,
+    "skipped": 1,
+    "note": "core tests not rerun after v0.3.16; 2 pre-existing failures remain (PagePreparerEdgeTest.linkFragmentsAndDestinationsAreClippedToVisibleContentTransform, StructuredPagePreparerTest.uniformScaleIsIndependentOfSliceHeight)"
+  },
+  "deviceVerification": "NOT_RUN in this automation environment: Android instrumentation NOT_RUN (no device/emulator); real-device sample evidence for v0.3.21-v0.3.34 is recorded in the recovery guide chapter 31 (user-uploaded PDFs/feedback)",
+  "performanceBenchmark": "NOT_RUN (no Android Edge baseline in build environment)",
+  "historicalBaseline": "verifier/runs and verifier/releases/v0.3.4.json..v0.3.20.json remain historical records; this record-only profile does not replace device/performance verification"
+}

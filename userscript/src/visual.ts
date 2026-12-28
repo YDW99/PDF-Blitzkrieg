@@ -47,6 +47,12 @@ export interface CaptureOptions {
   rootBox?: { width: number; height: number };
   /** Internal: the structured layer already paints this root's background-color separately. */
   omitRootBackgroundColor?: boolean;
+  /**
+   * Internal (v0.3.22): ignore aria-hidden ancestry for text/link visibility. Set only when an
+   * aria-hidden marker covers nearly all visible text (a focus-trap/modal/reader-mode state that
+   * hides nothing on screen); otherwise aria-hidden labels stay excluded as usual.
+   */
+  ignoreAriaHidden?: boolean;
 }
 
 export interface VisualTextRun {
@@ -131,7 +137,7 @@ function clipPathHidesAll(style: CSSStyleDeclaration, current: Element): boolean
   return false;
 }
 
-function visibleParent(element: Element, view: Window, allowAriaHidden: boolean): boolean {
+function visibleParent(element: Element, view: Window, allowAriaHidden: boolean, ignoreAriaHidden = false): boolean {
   // closest() includes the element itself; run these once instead of at every ancestor level.
   if (element.closest(OWN_UI) || element.closest(HIDDEN_SELECTOR)) return false;
   const inSvg = element.namespaceURI === SVG_NS || Boolean(element.closest("svg"));
@@ -142,7 +148,7 @@ function visibleParent(element: Element, view: Window, allowAriaHidden: boolean)
       style.contentVisibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
     // Decorative SVGs use aria-hidden while remaining visually rendered, so keep them;
     // plain HTML spans marked aria-hidden (duplicate/animation-only labels) stay excluded.
-    if (!allowAriaHidden && current.getAttribute("aria-hidden") === "true" && !inSvg) return false;
+    if (!allowAriaHidden && !ignoreAriaHidden && current.getAttribute("aria-hidden") === "true" && !inSvg) return false;
     if (clipPathHidesAll(style, current)) return false;
     if ((style.position === "absolute" || style.position === "fixed") &&
       (style.overflowX === "hidden" || style.overflowX === "clip" || style.overflowY === "hidden" || style.overflowY === "clip")) {
@@ -155,8 +161,147 @@ function visibleParent(element: Element, view: Window, allowAriaHidden: boolean)
   return true;
 }
 
-export function visibleTextParent(element: Element, view: Window): boolean {
-  return visibleParent(element, view, false);
+export function visibleTextParent(element: Element, view: Window, options?: { ignoreAriaHidden?: boolean }): boolean {
+  return visibleParent(element, view, false, Boolean(options?.ignoreAriaHidden));
+}
+
+/**
+ * v0.3.34: carousel / ticker slides (Sohu weather + notice bar) mark every slide span
+ * aria-hidden="true" because the widget is exposed as a single link. Those slides are still
+ * painted when their transformed box intersects the small overflow-hidden viewport, and the
+ * visible one is real page content; dropping it left an empty gradient bar in the PDF.
+ * Only rescue a small positioned slide clipped by a short overflow-hidden ancestor; ordinary
+ * aria-hidden duplicates / screen-reader layers keep their existing exclusion.
+ */
+export function visibleAriaHiddenTickerText(element: Element, view: Window): boolean {
+  if (visibleParent(element, view, false, false)) return false;
+  if (!visibleParent(element, view, true, false)) return false;
+  let hider: Element | null = null;
+  let current: Element | null = element;
+  while (current && current !== element.ownerDocument.body) {
+    if (current.getAttribute && current.getAttribute("aria-hidden") === "true") { hider = current; break; }
+    current = current.parentElement;
+  }
+  if (!hider) return false;
+  const slide = hider.getBoundingClientRect();
+  if (!(slide.width > 0 && slide.height > 0 && slide.height <= 96)) return false;
+  const slideStyle = view.getComputedStyle(hider);
+  const positioned = slideStyle.position === "relative" || slideStyle.position === "absolute" ||
+    Boolean(slideStyle.transform && slideStyle.transform !== "none");
+  if (!positioned) return false;
+  let clip: Element | null = hider.parentElement;
+  while (clip && clip !== element.ownerDocument.body) {
+    const style = view.getComputedStyle(clip);
+    const hidden = /hidden|clip/.test(style.overflowX || "") || /hidden|clip/.test(style.overflowY || "") ||
+      /hidden|clip/.test(style.overflow || "");
+    if (hidden) {
+      const viewport = clip.getBoundingClientRect();
+      if (viewport.width > 0 && viewport.height > 0 && viewport.height <= 96) {
+        const overlapH = Math.min(slide.bottom, viewport.bottom) - Math.max(slide.top, viewport.top);
+        const overlapW = Math.min(slide.right, viewport.right) - Math.max(slide.left, viewport.left);
+        if (overlapH >= Math.min(slide.height, viewport.height) * 0.5 &&
+          overlapW >= Math.min(slide.width, viewport.width) * 0.25) return true;
+      }
+    }
+    clip = clip.parentElement;
+  }
+  return false;
+}
+
+export interface AriaHiddenTrapInfo {
+  /** True when an aria-hidden marker covers nearly all visually rendered page text. */
+  active: boolean;
+  /** Short label of the dominant aria-hidden container, e.g. `BODY` or `DIV#content_container`. */
+  root: string | null;
+  hiddenChars: number;
+  totalChars: number;
+  ratio: number;
+}
+
+/**
+ * v0.3.22: aria-hidden only hides content from assistive technology — it never hides anything on
+ * screen. Focus-trap/modal libraries, browser reader helpers or a stuck page state occasionally
+ * leave `aria-hidden="true"` on BODY / the app shell while every pixel still renders. Because
+ * visibleTextParent (rightly) drops aria-hidden text and link hotspots, such a state shipped a
+ * PDF with all chrome/images intact but zero text (Outlook mobile sample: 29 pages, no text).
+ *
+ * Detect that document-level state: when >= 85% of structurally visible text characters sit
+ * inside an aria-hidden container that is itself on screen and large, report it so capture can
+ * ignore aria-hidden for this run (and warn the user). Ordinary aria-hidden labels (decorative
+ * duplicates, screen-reader-only text, carousel slides marked inert) stay excluded.
+ */
+export function detectAriaHiddenContentTrap(document: Document, view?: Window | null): AriaHiddenTrapInfo {
+  const win = view || document.defaultView;
+  const body = document.body;
+  const idle: AriaHiddenTrapInfo = { active: false, root: null, hiddenChars: 0, totalChars: 0, ratio: 0 };
+  if (!win || !body || typeof document.createTreeWalker !== "function") return idle;
+  let totalChars = 0;
+  let hiddenChars = 0;
+  let visited = 0;
+  const rootChars = new Map<Element, number>();
+  const skipTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA", "TITLE"]);
+  const structurallyVisible = (element: Element): boolean => {
+    if (element.closest(OWN_UI) || element.closest(HIDDEN_SELECTOR)) return false;
+    let current: Element | null = element;
+    while (current) {
+      let style: CSSStyleDeclaration;
+      try { style = win.getComputedStyle(current); } catch { return false; }
+      if (!style || style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" ||
+        style.contentVisibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
+      if (current === body) break;
+      current = current.parentElement;
+    }
+    return true;
+  };
+  try {
+    const walker = document.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */);
+    let node = walker.nextNode();
+    while (node) {
+      if (++visited > 40000) break;
+      const text = (node.nodeValue || "").trim();
+      const parent = (node as Text).parentElement;
+      if (text && parent && !skipTags.has(parent.tagName.toUpperCase()) &&
+        !parent.closest("svg,canvas,script,style,noscript,template,iframe,object,embed") &&
+        !parent.closest(OWN_UI) && structurallyVisible(parent)) {
+        totalChars += text.length;
+        let current: Element | null = parent;
+        let hiddenBy: Element | null = null;
+        while (current) {
+          if (current.getAttribute && current.getAttribute("aria-hidden") === "true") { hiddenBy = current; break; }
+          if (current === body) break;
+          current = current.parentElement;
+        }
+        if (hiddenBy) {
+          hiddenChars += text.length;
+          rootChars.set(hiddenBy, (rootChars.get(hiddenBy) || 0) + text.length);
+        }
+      }
+      node = walker.nextNode();
+    }
+  } catch { return idle; }
+  const ratio = totalChars > 0 ? hiddenChars / totalChars : 0;
+  let dominant: Element | null = null;
+  let dominantChars = 0;
+  for (const [element, chars] of rootChars) {
+    if (chars > dominantChars) { dominant = element; dominantChars = chars; }
+  }
+  let largeEnough = false;
+  if (dominant) {
+    try {
+      const box = dominant.getBoundingClientRect();
+      const docWidth = Math.max(document.documentElement?.clientWidth || 0, body.clientWidth || body.getBoundingClientRect().width || 0);
+      const docHeight = Math.max(document.documentElement?.scrollHeight || 0, body.scrollHeight || body.getBoundingClientRect().height || 0);
+      largeEnough = box.width >= Math.max(160, docWidth * 0.5) && box.height >= Math.max(200, docHeight * 0.3);
+    } catch { largeEnough = false; }
+  }
+  const active = totalChars >= 24 && hiddenChars >= 24 && ratio >= 0.85 && largeEnough;
+  let root: string | null = null;
+  if (dominant) {
+    const id = dominant.id ? `#${dominant.id}` : "";
+    const cls = typeof dominant.className === "string" && dominant.className.trim() ? `.${dominant.className.trim().split(/\s+/)[0].slice(0, 32)}` : "";
+    root = `${dominant.tagName.toUpperCase()}${id}${cls}`;
+  }
+  return { active, root, hiddenChars, totalChars, ratio };
 }
 
 /**
@@ -253,6 +398,11 @@ export interface ElementClipBox { left: number; top: number; right: number; bott
  * Viewport limits are intentionally ignored: full-page capture prints content beyond both the
  * vertical fold and the horizontal scrollport. Returns null when the element is fully clipped.
  */
+/** Clip box for an element's own content (includes the element's overflow, unlike visibleAncestorClipBox). */
+export function contentClipBox(document: Document, element: Element): ElementClipBox {
+  return ancestorOverflowClipBox(document, element);
+}
+
 export function visibleElementClipBox(document: Document, element: Element): ElementClipBox | null {
   const view = document.defaultView;
   if (!view) return null;
@@ -341,6 +491,12 @@ function isPageScrollContainer(view: Window, element: Element): boolean {
   const clientHeight = element.clientHeight || 0;
   const scrollHeight = element.scrollHeight || 0;
   if (clientHeight <= 0 || scrollHeight <= clientHeight + 40 || scrollHeight < clientHeight * 1.08) return false;
+  // v0.3.32: only expand page-level app shells, not small scrollable widgets embedded in a
+  // normal page. lichess's lobby feed is a fixed 20em (256px) overflow-y:auto card; on touch
+  // devices it was mistaken for a page shell and expanded, making its hidden entries spill
+  // over the open-tournaments row and footer. A page shell occupies most of the viewport height.
+  const viewportHeight = Math.max(view.innerHeight || 0, root?.clientHeight || 0);
+  if (viewportHeight >= 160 && box.height < viewportHeight * 0.6) return false;
   if (isFixedPositioned(view, element)) return false;
   return true;
 }
@@ -682,7 +838,23 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
 
     const lastNs = lastNonSpaceIn(from, to);
     if (lastNs >= 0) lastEmittedNonSpace = Math.max(lastEmittedNonSpace, lastNs);
-    lines.push({ text: baseText, rect });
+    // v0.3.23: `baseText` is trimmed/normalised, so the browser line box must be trimmed too.
+    // Previously leading/trailing whitespace widths stayed inside the record width, and the native
+    // renderer stretched the visible glyphs over them ("Day 2 of the" + FIDE fused together, or
+    // " and " rendered as "a n d").
+    let outRect = rect;
+    const firstNs = (() => { for (let i = from; i < to; i++) if (!/\s/.test(value[i])) return i; return -1; })();
+    if (firstNs >= from && lastNs >= firstNs && (firstNs > from || lastNs < to - 1)) {
+      const firstBox = charBox(firstNs);
+      const lastBox = charBox(lastNs);
+      const sameLine = (b: CharBox | null): b is CharBox => Boolean(b) && Math.abs(centerY(b as CharBox) - refCenter) <= tolerance;
+      if (sameLine(firstBox) && sameLine(lastBox)) {
+        const left = Math.max(rect.left, Math.min(rect.right - 0.5, firstBox.left));
+        const right = Math.max(left + 0.5, Math.min(rect.right, lastBox.right));
+        outRect = { ...rect, x: left, left, right, width: right - left };
+      }
+    }
+    lines.push({ text: baseText, rect: outRect });
     lineIndexSpans.push([from, to]);
   };
 

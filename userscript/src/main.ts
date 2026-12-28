@@ -16,7 +16,7 @@ import {
   validatePrintOptions,
 } from "./print-options";
 
-const SCRIPT_VERSION = "0.3.20";
+const SCRIPT_VERSION = "0.3.34";
 const BUTTON_ID = "pdf-blitzkrieg-generate";
 const STYLE_ID = "pdf-blitzkrieg-style";
 const IMAGE_CONCURRENCY = 4;
@@ -305,8 +305,16 @@ export class Workflow {
     try {
       return await Promise.race([
         (async () => {
-          await this.preparePageFn(document, { shouldCancel });
+          const preparation = await this.preparePageFn(document, { shouldCancel });
           this.checkpoint();
+          // v0.3.21: surface pages that never hydrated (literal `[popover:]` placeholders, missing
+          // icons/controls) instead of silently shipping an unrendered skeleton as the PDF.
+          const pendingPlaceholders = preparation && typeof preparation.pendingPlaceholders === "number" ? preparation.pendingPlaceholders : 0;
+          const preparationWarnings: string[] = [];
+          if (pendingPlaceholders > 0) {
+            const sample = preparation && preparation.placeholderSample ? `（示例：${preparation.placeholderSample}）` : "";
+            preparationWarnings.push(`检测到 ${pendingPlaceholders} 处未水合占位符${sample}，站点脚本可能未加载完成，建议刷新网页后重新生成`);
+          }
           const print = printOptionsFromStorage(readValue);
           const geometry = computeContentGeometry(print);
           const ratio = geometry.contentRatio;
@@ -319,6 +327,7 @@ export class Workflow {
             };
             // Lets the bridge/App detect an outdated userscript in the browser.
             extracted.contract.meta.scriptVersion = SCRIPT_VERSION;
+            if (preparationWarnings.length) extracted.warnings.push(...preparationWarnings);
             return extracted;
           };
           if (layoutMode() === "article") {
