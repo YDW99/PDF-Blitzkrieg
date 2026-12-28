@@ -12,12 +12,12 @@ def main():
     manifest = json.load(open(sys.argv[1], encoding="utf-8"))
     listing = json.load(open(sys.argv[2], encoding="utf-8"))
     bad = []
-    for entry in manifest["privateRepo"]["files"]:
+    for entry in manifest["mainRepo"]["files"]:
         p = entry["path"]
         item = listing.get(p)
         if not isinstance(item, dict) or item.get("sha") != entry["gitBlob"] or int(item.get("size", -1)) != entry["size"]:
             bad.append({"path": p, "got": item, "want_sha": entry["gitBlob"], "want_size": entry["size"]})
-    print(json.dumps({"checked": len(manifest["privateRepo"]["files"]), "mismatches": len(bad), "details": bad[:10]}, ensure_ascii=False))
+    print(json.dumps({"checked": len(manifest["mainRepo"]["files"]), "mismatches": len(bad), "details": bad[:10]}, ensure_ascii=False))
     return 1 if bad else 0
 
 

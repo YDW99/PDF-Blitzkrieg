@@ -237,7 +237,7 @@ class MetaAndXmlTests(unittest.TestCase):
 class RemoteSyncTests(unittest.TestCase):
     def _fixtures(self):
         expected = {
-            "privateRepo": {
+            "mainRepo": {
                 "targetCommit": "c1",
                 "files": {"README.md": {"gitBlob": "b1", "size": 10}},
                 "invariants": {"verifier/runs/117-v016-portal-contract.json": {"gitBlob": "b117", "size": 158687}},
@@ -250,7 +250,7 @@ class RemoteSyncTests(unittest.TestCase):
             },
         }
         actual = {
-            "privateRepo": {
+            "mainRepo": {
                 "branchHead": "c1",
                 "files": {
                     "README.md": {"sha": "b1", "size": 10, "commit": "c1"},
@@ -273,7 +273,7 @@ class RemoteSyncTests(unittest.TestCase):
 
     def test_mixed_commit_and_public_and_ref_and_forbidden_failures_detected(self):
         e, a = self._fixtures()
-        a["privateRepo"]["files"]["README.md"]["commit"] = "c0"
+        a["mainRepo"]["files"]["README.md"]["commit"] = "c0"
         self.assertFalse(check_remote_sync(e, a)["ok"])
 
         e, a = self._fixtures()
@@ -285,12 +285,12 @@ class RemoteSyncTests(unittest.TestCase):
         self.assertFalse(check_remote_sync(e, a)["ok"])
 
         e, a = self._fixtures()
-        a["privateRepo"]["rootTreePaths"].append("evil.apk")
+        a["mainRepo"]["rootTreePaths"].append("evil.apk")
         self.assertFalse(check_remote_sync(e, a)["ok"])
 
     def test_117_invariant_change_rejected(self):
         e, a = self._fixtures()
-        a["privateRepo"]["files"]["verifier/runs/117-v016-portal-contract.json"]["sha"] = "bad"
+        a["mainRepo"]["files"]["verifier/runs/117-v016-portal-contract.json"]["sha"] = "bad"
         self.assertFalse(check_remote_sync(e, a)["ok"])
 
 

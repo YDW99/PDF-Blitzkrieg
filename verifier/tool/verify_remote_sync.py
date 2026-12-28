@@ -2,7 +2,7 @@
 """Strict remote sync readback verifier for a future GitHub push (does not contact GitHub itself).
 
 Fixes historical check_github_readback.py limitations:
-- Verifies BOTH privateRepo and publicRepo, and requires ALL files read back at ONE target commit
+- Verifies BOTH mainRepo and publicRepo, and requires ALL files read back at ONE target commit
   (no mix of commits across partial incremental pushes).
 - Verifies protected invariants (117 exact blob/size, dependabot ref unchanged, sync-payload
   unchanged where applicable) and forbidden root files (local.properties, *.apk, scratch, etc.).
@@ -20,38 +20,38 @@ from pathlib import Path
 def check_remote_sync(expected: dict, actual: dict) -> dict:
     failures: list[str] = []
 
-    # 1. Private repo full coverage & single commit readback.
-    priv_exp = expected.get("privateRepo")
-    priv_act = actual.get("privateRepo")
-    if not isinstance(priv_exp, dict) or not isinstance(priv_act, dict):
-        failures.append("privateRepo section missing from expected or actual")
+    # 1. Main repository full coverage & single commit readback.
+    main_exp = expected.get("mainRepo")
+    main_act = actual.get("mainRepo")
+    if not isinstance(main_exp, dict) or not isinstance(main_act, dict):
+        failures.append("mainRepo section missing from expected or actual")
     else:
-        target_commit = priv_exp.get("targetCommit")
-        actual_head = priv_act.get("branchHead")
+        target_commit = main_exp.get("targetCommit")
+        actual_head = main_act.get("branchHead")
         if not target_commit or actual_head != target_commit:
-            failures.append(f"private main branchHead {actual_head} != targetCommit {target_commit}")
-        files_exp = priv_exp.get("files") or {}
-        files_act = priv_act.get("files") or {}
-        required_paths = set(files_exp) | set((priv_exp.get("invariants") or {}).keys())
+            failures.append(f"main repository branchHead {actual_head} != targetCommit {target_commit}")
+        files_exp = main_exp.get("files") or {}
+        files_act = main_act.get("files") or {}
+        required_paths = set(files_exp) | set((main_exp.get("invariants") or {}).keys())
         for path in sorted(required_paths):
             if path not in files_act:
-                failures.append(f"missing private readback entry: {path}")
+                failures.append(f"missing main repository readback entry: {path}")
         for path, exp in files_exp.items():
             got = files_act.get(path)
             if got is None:
                 continue
             if got.get("sha") != exp.get("gitBlob") or int(got.get("size", -1)) != int(exp.get("size", -2)):
-                failures.append(f"private blob/size mismatch: {path}")
+                failures.append(f"main repository blob/size mismatch: {path}")
             if got.get("commit") != target_commit:
-                failures.append(f"private file {path} read from commit {got.get('commit')} != {target_commit}")
-        for path, inv in (priv_exp.get("invariants") or {}).items():
+                failures.append(f"main repository file {path} read from commit {got.get('commit')} != {target_commit}")
+        for path, inv in (main_exp.get("invariants") or {}).items():
             got = files_act.get(path)
             if got and (got.get("sha") != inv.get("gitBlob") or int(got.get("size", -1)) != int(inv.get("size", -2))):
                 failures.append(f"protected invariant changed on remote: {path}")
 
         # Forbidden files absent on remote root tree.
-        forbidden_exact = set((priv_exp.get("forbiddenPaths") or []))
-        remote_paths = set(priv_act.get("rootTreePaths") or [])
+        forbidden_exact = set((main_exp.get("forbiddenPaths") or []))
+        remote_paths = set(main_act.get("rootTreePaths") or [])
         for p in sorted(forbidden_exact & remote_paths):
             failures.append(f"forbidden path present on remote: {p}")
         for p in sorted(remote_paths):
@@ -82,7 +82,7 @@ def check_remote_sync(expected: dict, actual: dict) -> dict:
         if script_commit and script_commit not in readme_text:
             failures.append("public README does not reference exact scriptCommit")
 
-    return {"ok": not failures, "failures": failures, "checkedPrivateFiles": len(((expected.get("privateRepo") or {}).get("files") or {}))}
+    return {"ok": not failures, "failures": failures, "checkedMainFiles": len(((expected.get("mainRepo") or {}).get("files") or {}))}
 
 
 def main() -> int:
