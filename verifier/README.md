@@ -1,20 +1,22 @@
-> **版本说明（v0.4.0-rc.1，2026-12-29）**：当前候选版本为 App `0.4.0-rc.1`（versionCode 44）与油猴脚本 `0.4.0-rc.1`（Contract 仅 v4）。本文 v0.3.x/v0.3.5 正文段作为历史基线原样保留（段内“当前”均指对应历史批次）；v0.4.0-rc.1 的实测证据与验收命令以本节下述 v0.4.0-rc.1 段为准。注意：本机重建 debug 签名证书 SHA-256 为 `80a84faf…4a024`（与 v0.3.6–v0.3.34 的 `f4454d9c…92ba` 不同，换包需先卸载）。
+> **版本说明（v0.4.0-rc.1，2026-12-29）**：当前候选版本为 App `0.4.0-rc.1`（versionCode 44）与油猴脚本 `0.4.0-rc.1`（Contract 仅 v4）。本文 v0.3.x/v0.3.5 正文段作为历史基线原样保留（段内“当前”均指对应历史批次）；v0.4.0-rc.1 的实测证据与验收命令以本节下述 v0.4.0-rc.1 段为准。注意：本机重建 debug 签名证书 SHA-256 为 `b75d14c0…00921d7`（与 v0.3.6–v0.3.34 的 `f4454d9c…92ba` 不同，换包需先卸载）。
 
 # Verifier 索引
 
 ## 当前候选版本：v0.4.0-rc.1／versionCode 44／油猴脚本 0.4.0-rc.1（灰度 prerelease，未合并 main）
 
 - **固定准出结论：证据不足，暂不能准出/关单。** G1（v0.3.34 真机 PDF）`NOT_RUN`、G5（跨阅读器真机矩阵）`NOT_RUN`、Android `instrumentation` `NOT_RUN`、原始 17 线上样本重跑 `NOT_RUN`；本地 benchmark 样本全部为**非原始证据包重跑**。
-- 活跃可运行 profile：**`verifier/releases/v0.4.0-rc.1.json`**（无 `record-only` 标记；冻结 `SUPPORTED_VERSIONS`/`protectedEvidence` 仍指向原始 `in117` 与原始 `evidence-baseline.json`；`unitTests` 精确锁定 Core 115（skip 1）/Bridge 32/App 4，skip 白名单仅 ADR-001 `RobolectricPdfSpikeTest#pdfDocumentBytesRoundTripThroughIndependentPdfBox`，`requiredTestCases` 为全部 150 个非跳过通过用例，`scriptTests` 为 TAP 255/255）。
-- **实测官方 `verify_release.py` 结果**：报告 `verifier/runs/357-v040-release-verification-result.json`，`result="FAIL"`（exit 1），**9 项检查中 8 项 PASS**（干净构建来源与 104 文件双向 manifest、APK 哈希、脚本六方字节一致、JUnit XML 与 skip 白名单、TAP 255/255、APK 签名/badging/manifest、字体审计与共享常量、18 项工具自测全 PASS），`deviceInstrumentation="NOT_RUN"`。唯一失败项 `protected_117_and_historical_files_untouched` 输出 **`baselineChanged=0, baselineMissing=52`**（`baselineFilesVerified=655`）。
+- 活跃可运行 profile：**`verifier/releases/v0.4.0-rc.1.json`**（无 `record-only` 标记；绑定新容器干净构建 `359-v040`、官方验收 `360-v040`；`protectedEvidence` 仍指向原始 `in117` 与原始 `evidence-baseline.json`；`unitTests` 精确锁定 Core 115（skip 1）/Bridge 32/App 4，skip 白名单仅 ADR-001 `RobolectricPdfSpikeTest#pdfDocumentBytesRoundTripThroughIndependentPdfBox`，`requiredTestCases` 为全部 150 个非跳过通过用例，`scriptTests` 为 TAP 255/255）。
+- **新容器完整重跑说明**：首个容器产出 `352`–`358` 后，环境沙箱在下一轮对话被整体重建为全新容器（全新 clone 到 `trae/agent-0vyZXy`）；本地提交经平台自动远端分支备份（`refs/heads/trae/agent-OUulaU` = `869de334…`）逐字节找回，随后在新容器重新安装 JDK17/SDK35/Gradle 依赖与 Python 包、按精确 SHA 重建 OTF 字体，并完整重跑了 `clean_build.py`（`359-v040`，`ws=/tmp/pdfb-v040-clean-ws-359`，`localOk=true`）、官方 `verify_release.py`（`360-v040`，结果同为 8/9 PASS，仅 `protected_117` 报 `changed=0, missing=52`）、`run_fixture.py`（`361-v040` exit 0）、4 个 `verify-*.js`（4/4 passed）、W2 CDP spike（`W2_GO`）、`benchmark-v2`（9/9+4/4+4/4）、OSV（`cleanRuntime=true`、`cleanExecutableScopes=true`）、STR 22（`0 fail`）与 REUSE（通过）。本容器新构建 APK SHA-256 为 `0d417159ae56de0df03651a15f92148380a321ffdf21853355619514d11387ee`（20,540,078 B），证书 SHA-256 `b75d14c0a8e774f032f3449f5ccf9c588eb2224ac58ce1f98a6b2e65e00921d7`；分发仓 `S1` = `64a5a67dfe4d3b0694df6940833560c70a0ef2d2` 已 API 回读核验。重跑官方验收请换 ≥362 的新 `--out` 文件名（不要覆盖历史报告）。
+- **实测官方 `verify_release.py` 结果**：报告 `verifier/runs/360-v040-release-verification-result.json`，`result="FAIL"`（exit 1），**9 项检查中 8 项 PASS**（干净构建来源与 104 文件双向 manifest、APK 哈希、脚本六方字节一致、JUnit XML 与 skip 白名单、TAP 255/255、APK 签名/badging/manifest、字体审计与共享常量、18 项工具自测全 PASS），`deviceInstrumentation="NOT_RUN"`。唯一失败项 `protected_117_and_historical_files_untouched` 输出 **`baselineChanged=0, baselineMissing=52`**（`baselineFilesVerified=655`）。
   - **52 缺失的精确构成与原因**：`evidence-baseline.json` 的 655 个键中，**603 个被 `git ls-files` 跟踪**（本机 603/603 大小与 SHA-256 完全一致，0 改动）；其余 **52 个从未提交进 git 历史**（`git rev-list --all --objects` 路径命中 0，`git ls-files` 不含）：15 个是被 `.gitignore` 忽略的 `benchmark/results/**/*.pdf`，37 个是早期 `verifier/runs/` 图片/PDF/日志（原作者机器本地产物，上游曾清理临时负载）。因此在任何 fresh git clone 上，原封不动的 `verify_release.py` 遍历 655 项都会得到 `missing=52`、`changed=0`。我们**不修改 `verify_release.py` 或 `evidence-baseline.json`、不伪造这 52 个字节**（SHA-256 也不可伪造），而是如实保留 `FAIL` 记录并写进 README/SPEC/PR/Release。
   - `in117-v016-portal-contract.json`（158,687 B，`0c8c0239…`）与历史 `verifier/v1..v6`、`verify_artifact.py`、`verify_release.py`、`evidence-baseline.json`、`releases/v0.3.*.json` 全部 **git diff 为 0**。
 - **本轮运行留痕编号（全部为新编号，未覆盖 ≤351 任何文件）**：
   - `352-v040-*`：第一次干净构建通过（`localOk=true`），当时 `npm test` 尚未显式指定 TAP reporter（Node 24 默认输出 `ℹ` spec 汇总，官方 `parse_tap_summary` 无法读 `ℹ`）；随后在 `userscript/package.json` 将 `test` 脚本改为 `node --test --test-reporter=tap` 后以新前缀重跑。`352` 全套文件原样保留。
   - `354-v040-*` / `355-v040-release-verification-result.json`：第二次干净构建与官方验收（均通过各自本地门禁/8-9 检查），当时尚未修复浏览器回归发现的 SVG 图标误杀；原样保留不覆盖。
-  - `356-v040-*`：**最终干净构建**（`356-v040-clean-build-result.json`，`localOk=true`，总耗时 163,000 ms，`ws=/tmp/pdfb-v040-clean-ws-run3`；TAP **255/255**；JVM Core 115(skip 1)/Bridge 32/App 4；脚本六方 SHA-256 `d0167b91aee9e911a4048e001525ba0c907396175941af0bbee4e910dc2ba10d`，417,077 B，git blob `a037bb6f9920481a9d9b15555c45a06e20c55fef`；APK **20,540,078 B**，SHA-256 `03a3a8fdbacada96b285efedb39bf26825a7c04e8137e2c268f0e2f21edb6842`，证书 `80a84faf88a3671ff73c273064fb136585bcec961a03cf39142d8c700bb4a024`）。
-  - `357-v040-release-verification-result.json`：最终官方 `verify_release.py` 原样执行结果（**8/9 PASS**，唯一失败为 `protected_117_and_historical_files_untouched` 的 `changed=0, missing=52`，`deviceInstrumentation="NOT_RUN"`，整体 `result="FAIL"`、exit 1，原因如上）。
-  - `358-v040-run-fixture.log` / `.exit`：`userscript/test/e2e/run_fixture.py` 未改一字（仅运行时在内存把不存在的默认路径替换为本机 Chrome 160 路径）执行，**exit 0、27/27 PASS**，捕获 3 个非空 SVG 图标；另 4 个 `verify-*.js`（visual/structured/covers/workflow）经 Playwright 驱动全部 `passed`（结果在 `benchmark/v040/results/browser-verifiers-v040.json`）。
+  - （前容器历史凭证，原样保留非当前 Release 产物）`356-v040` / `357-v040` / `358-v040`：首个容器修复图标误杀后的干净构建、官方验收与 E2E 留痕（APK `03a3a8fd…`、证书 `80a84faf…`），随后环境容器整体被平台重建。
+  - `359-v040-*`：**当前 Release 绑定的干净构建**（新替换容器内从零重建环境重跑：`359-v040-clean-build-result.json`，`localOk=true`，总耗时 287,593 ms，Gradle 步 204,593 ms，`ws=/tmp/pdfb-v040-clean-ws-359`；TAP **255/255**；JVM Core 115(skip 1)/Bridge 32/App 4；脚本六方 SHA-256 `d0167b91aee9e911a4048e001525ba0c907396175941af0bbee4e910dc2ba10d`，417,077 B，git blob `a037bb6f9920481a9d9b15555c45a06e20c55fef`；APK **20,540,078 B**，SHA-256 `0d417159ae56de0df03651a15f92148380a321ffdf21853355619514d11387ee`，证书 `b75d14c0a8e774f032f3449f5ccf9c588eb2224ac58ce1f98a6b2e65e00921d7`）。
+  - `360-v040-release-verification-result.json`：新容器官方 `verify_release.py` 原样执行结果（**8/9 PASS**，唯一失败为 `protected_117_and_historical_files_untouched` 的 `changed=0, missing=52`，`deviceInstrumentation="NOT_RUN"`，整体 `result="FAIL"`、exit 1，原因同上）。
+  - `361-v040-run-fixture.log` / `.exit`：新容器 `run_fixture.py`（文件字节未改，仅运行时内存指定 Chrome 路径）执行结果，**exit 0、27/27 PASS**，捕获 3 个非空 SVG 图标；同容器 4 个 `verify-*.js` 全部 `passed`、W2 spike 新测为 `W2_GO`、benchmark-v2 新测 9/9+4/4+4/4（`benchmark-v2.json`）。
 - **合规与基准补充（不进 `verify_release.py` 9 项内，单独实测）**：`benchmark/v040/run_benchmark_v2.py` 一键运行 exit 0（样本 9/9、负面集 4/4、模式/受信任面 4/4、探针 6/6、A7 拼接 MAD=0.0）；W2 CDP spike `W2_GO`（仅桌面 Chrome CDP 面）；`security_audit.py` STR 22 条 `17 pass / 5 na / 0 fail`；`cve_scan.py --fail-on-executable-vuln` 通过（runtime=0、可执行测试类路径=0，65 条残余全在 `metadata-or-internal-tooling`）；`licensesCheck` 通过；`reuse lint` 通过。
 
 ### 当前活跃验收工具（`verifier/tool/`）补充模块（v0.4.0-rc.1 新增）
@@ -33,12 +35,12 @@ export ANDROID_HOME=/tmp/toolchain/sdk ANDROID_SDK_ROOT=/tmp/toolchain/sdk
 export GRADLE_USER_HOME=/tmp/toolchain/gradle-home
 export PATH="$JAVA_HOME/bin:/root/.local/share/mise/installs/gradle/8.14/gradle-8.14.9/bin:$PATH"
 
-# 1. 干净隔离构建（--ws 必须为仓库外的新建空目录/不存在目录；--run-id-prefix 必须未被占用，本仓库已用至 358，重跑请换 >=359 新编号）
+# 1. 干净隔离构建（--ws 必须为仓库外的新建空目录/不存在目录；--run-id-prefix 必须未被占用，本仓库已用至 361，重跑请换 >=362 新编号）
 python3 verifier/tool/clean_build.py \
-  --repo /workspace --ws /tmp/pdfb-v040-clean-ws-new359 \
-  --out /workspace/verifier/runs/359-v040-clean-build-result.json \
+  --repo /workspace --ws /tmp/pdfb-v040-clean-ws-new362 \
+  --out /workspace/verifier/runs/362-v040-clean-build-result.json \
   --jdk "$JAVA_HOME" --sdk /tmp/toolchain/sdk \
-  --runs-dir /workspace/verifier/runs --run-id-prefix 359-v040
+  --runs-dir /workspace/verifier/runs --run-id-prefix 362-v040
 
 # 2. 正式验收：--profile 用 verifier/releases/v0.4.0-rc.1.json 复跑本机既有证据；
 #    若在第 1 步生成了全新 clean build，可同步传 --build-result / --apk / --script（profile 内 APK/脚本哈希须与新产物一致）

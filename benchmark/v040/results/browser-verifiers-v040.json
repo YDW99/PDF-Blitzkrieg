@@ -1,5 +1,5 @@
 {
-  "evidenceBasis": "本地桌面 Chrome 160 + playwright-core 运行仓库 userscript/scripts/verify-*.js（非 Android 真机、非真实油猴宿主）",
+  "evidenceBasis": "本地桌面 Chrome 160 + playwright 驱动运行仓库 userscript/scripts/verify-*.js（非 Android 真机、非真实油猴宿主）",
   "chromePath": "/root/.cache/puppeteer/chrome/linux-160.0.8195.19/chrome-linux64/chrome",
   "allPassed": true,
   "summary": {
@@ -11,11 +11,11 @@
   "details": {
     "visual": {
       "status": "passed",
-      "durationMs": 903,
+      "durationMs": 2359,
       "result": {
         "status": "passed",
-        "generatedAt": "2026-12-29T06:17:06.289Z",
-        "runNonce": "1798525025434-qteeny",
+        "generatedAt": "2026-12-29T08:33:30.972Z",
+        "runNonce": "1798533208682-ky0pkg",
         "outputDir": "/tmp/v040-browser-reports/visual",
         "bundleSha256": "bae76c2e0b1d598b00ff1a9c1c17e7bebb0829dfdae73490d8a56e0b7e8e4043",
         "browser": "Chromium via playwright-cli",
@@ -73,11 +73,11 @@
     },
     "structured": {
       "status": "passed",
-      "durationMs": 261,
+      "durationMs": 921,
       "result": {
         "status": "passed",
-        "generatedAt": "2026-12-29T06:17:06.643Z",
-        "runNonce": "1798525026405-frtv2u",
+        "generatedAt": "2026-12-29T08:33:32.224Z",
+        "runNonce": "1798533211387-ytg96z",
         "outputDir": "/tmp/v040-browser-reports/structured",
         "bundleSha256": "7ebf0695a1e6b434492c01b6307c27af0d937ca15fdacadf79cfc8d5d6898064",
         "browser": "Chromium via playwright-cli",
@@ -162,11 +162,11 @@
     },
     "covers": {
       "status": "passed",
-      "durationMs": 489,
+      "durationMs": 935,
       "result": {
         "status": "passed",
-        "generatedAt": "2026-12-29T06:17:07.221Z",
-        "runNonce": "1798525026752-0k5pfd",
+        "generatedAt": "2026-12-29T08:33:33.590Z",
+        "runNonce": "1798533212738-bjt51e",
         "outputDir": "/tmp/v040-browser-reports/covers",
         "bundleSha256": "",
         "browser": "Chromium via playwright-cli",
@@ -264,11 +264,11 @@
     },
     "workflow": {
       "status": "passed",
-      "durationMs": 25268,
+      "durationMs": 26035,
       "result": {
         "status": "passed",
-        "generatedAt": "2026-12-29T06:17:32.564Z",
-        "runNonce": "1798525027322-4ylr4t",
+        "generatedAt": "2026-12-29T08:33:59.960Z",
+        "runNonce": "1798533213981-gxqqg9",
         "outputDir": "/tmp/v040-browser-reports/workflow",
         "userscriptVersion": "0.4.0-rc.1",
         "bundleSha256": "d73d1ca449ef335516db5ab112e2756df1d4864f31aa01660a51f7079ae36f97",

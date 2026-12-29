@@ -1,7 +1,7 @@
 {
   "gate": "M1-W2 trusted raster surface spike",
   "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）",
-  "generatedAt": "2026-12-29T05:15:49.206444+00:00",
+  "generatedAt": "2026-12-29T08:34:00.619565+00:00",
   "budgets": {
     "fullPageCaptureBeyondViewportMsMax": 5000.0,
     "viewportPngMedianMsMax": 1000.0,
@@ -31,10 +31,10 @@
       "loaded": 10
     },
     "lazyAfterEnvelopeRatio": 1.0,
-    "preEnvelopeFullPageCaptureMs": 246.81,
-    "preEnvelopeFullPagePngBytes": 133417,
-    "preEnvelopeFullPageSha256": "fe94bf88aae76b177975f720e0bba5f9e89ec4ca8e4b0b4fcfd9e2e59ae9bae1",
-    "postEnvelopeFullPageCaptureMs": 201.52,
+    "preEnvelopeFullPageCaptureMs": 506.05,
+    "preEnvelopeFullPagePngBytes": 133366,
+    "preEnvelopeFullPageSha256": "60ccc0adc5ae633d3067f9ee7de8ef70f9c457abeeb2e781f54a4cffaee33702",
+    "postEnvelopeFullPageCaptureMs": 508.44,
     "postEnvelopeFullPagePngBytes": 122908,
     "postEnvelopeFullPageSha256": "82bd095b295a2b42ab30cdaf2722e540de81ba62b7661e086e9b54743bce7a3f",
     "fullFrameWidthPx": 800,
@@ -52,9 +52,9 @@
       1
     ],
     "fixedBarColorBandsNaiveViewportStitchTotal": 4,
-    "viewportPngMedianMs": 36.23,
+    "viewportPngMedianMs": 69.76,
     "viewportPngMedianBytes": 19176,
-    "viewportJpegQ85MedianMs": 29.07,
+    "viewportJpegQ85MedianMs": 74.93,
     "viewportJpegQ85MedianBytes": 26113,
     "jpegQ85ByteCompressionRatioVsPng": 0.73,
     "webglRegion": {

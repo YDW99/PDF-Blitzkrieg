@@ -29,9 +29,9 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "03a3a8fdbacada96b285efedb39bf26825a7c04e8137e2c268f0e2f21edb6842",
+    "sha256": "0d417159ae56de0df03651a15f92148380a321ffdf21853355619514d11387ee",
     "bytes": 20540078,
-    "certSha256": "80a84faf88a3671ff73c273064fb136585bcec961a03cf39142d8c700bb4a024",
+    "certSha256": "b75d14c0a8e774f032f3449f5ccf9c588eb2224ac58ce1f98a6b2e65e00921d7",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "44",
     "appVersion": "0.4.0-rc.1",
@@ -39,7 +39,7 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/356-v040-clean-build-result.json",
+    "buildResult": "/workspace/verifier/runs/359-v040-clean-build-result.json",
     "apk": "/tmp/v040-deliverables/PDF-Blitzkrieg-v0.4.0-rc.1-debug.apk",
     "script": "/tmp/v040-deliverables/Blitzkrieg-Extractor.user.js"
   },
@@ -257,5 +257,6 @@
   },
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
-  "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. That manifest lists 655 entries: 603 are git-tracked (all 603 verified byte-identical on disk) and 52 are author-machine local untracked files never committed to git (15 gitignored benchmark/results/**/*.pdf + 37 early verifier/runs images/PDFs/logs; absent from git rev-list --all --objects). Fresh clones report missing=52, changed=0. We never modify verify_release.py or evidence-baseline.json and never fabricate those files."
+  "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
+  "containerRebuildNote": "Rebuilt and re-verified from scratch in replacement fresh container (clean_build prefix 359-v040, verify_release run 360-v040). Earlier receipts 352-358 from prior container are retained unchanged."
 }
