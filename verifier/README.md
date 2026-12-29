@@ -5,8 +5,8 @@
 ## 当前候选版本：v0.4.0-rc.1／versionCode 44／油猴脚本 0.4.0-rc.1（灰度 prerelease，未合并 main）
 
 - **固定准出结论：证据不足，暂不能准出/关单。** G1（v0.3.34 真机 PDF）`NOT_RUN`、G5（跨阅读器真机矩阵）`NOT_RUN`、Android `instrumentation` `NOT_RUN`、原始 17 线上样本重跑 `NOT_RUN`；本地 benchmark 样本全部为**非原始证据包重跑**。
-- **PR #7 审查修复批次说明（当前 `feat/v0.4.0` 分支）**：本轮按用户指令直接在 `feat/v0.4.0` 实施 54 条 CodeRabbit 采纳项与 Sonar 处置，并在一个全新替换容器中从零恢复 JDK17/SDK35（platform 35，build-tools 34.0.0 与 35.0.0）/Gradle 离线依赖/Python venv/npm/Chrome 160/OTF 字体后完整重跑验证。**已发布 tag `v0.4.0-rc.1`（`8845f989`）、prerelease（id `502092547`，其 APK `0d417159…`、证书 `b75d14c0…`）以及分发仓 `S1 = 64a5a67…` 和分发仓 `main` 本次全部保持不动**。下面 `359`–`361` 的记录作为首轮发布快照原样保留；当前活跃 profile 已切换到审查修复重建产物 `362`/`363`。
-- 活跃可运行 profile：**`verifier/releases/v0.4.0-rc.1.json`**（无 `record-only` 标记；现绑定审查修复干净构建 **`362-v040`**、官方验收 **`363-v040`**；`protectedEvidence` 仍指向原始 `verifier/runs/117-v016-portal-contract.json` 与原始 `evidence-baseline.json`；`unitTests` 精确锁定 Core **125**（skip 1）/Bridge **39**/App **5**，skip 白名单仅 ADR-001 `RobolectricPdfSpikeTest#pdfDocumentBytesRoundTripThroughIndependentPdfBox`，`requiredTestCases` 为全部 **168** 个非跳过通过用例，`scriptTests` 为 TAP **289/289**，`toolSelfTests.minTests=35`）。重跑官方验收请换 **≥367** 的新 `--out` 文件名（`362`–`366` 已被本轮留痕占用，不要覆盖）。
+- **PR #7 审查修复与 `v0.4.0-rc.2` 发布批次说明（当前 `feat/v0.4.0`）**：审查修复 `28317d6` 推送后环境容器被重建。按用户拍板“2 + 3 一起做”，本次在新容器从审查修复源码重新恢复工具链并在隔离工作区重做官方干净构建（`367`）与验收（`368`），据此发布 **`v0.4.0-rc.2` prerelease** 与**分发仓新脚本固定提交 `999df0a485b657fb9648845c627c6236718c2087`**（README Commit 2 `7036791c1cb1cad3769269f9df1186de6cdcd0f0`）。**首轮 `rc.1` tag/prerelease、旧 `scriptCommit`（`64a5a67dfe4d3b0694df6940833560c70a0ef2d2`）以及 `362`–`366` 历史留痕全部原样保留未覆盖**。活跃 profile 现指向本轮 `367`/`368`（其 APK 与 `v0.4.0-rc.2` Release 上传资产字节完全一致）。
+- 活跃可运行 profile：**`verifier/releases/v0.4.0-rc.1.json`**（无 `record-only` 标记；绑定 `rc.2` 干净构建 **`367-v040`**、官方验收 **`368-v040`**；`protectedEvidence` 仍指向原始 `in117` 与原始 `evidence-baseline.json`；`unitTests` 为 Core **125**（skip 1）/Bridge **39**/App **5**，skip 白名单仅 ADR-001，**168** 个非跳过必需用例，`scriptTests` TAP **289/289**，`minTests=35`）。重跑官方验收请换 **≥369** 新 `--out` 文件名（`≤368` 留痕不要覆盖）。
 - **本轮（审查修复批次）完整重跑说明**：`clean_build.py`（`362-v040`，`ws=/tmp/pdfb-v040-clean-ws-362`，`localOk=true`，总耗时 306,161 ms，Gradle 构建步 210,161 ms，105 个输入 manifest 双向一致）、官方 `verify_release.py`（`363-v040`，8/9 PASS，仅 `protected_117` 报 `changed=0, missing=52`）、`run_fixture.py`（`364-v040` exit 0，27/27 PASS，文件字节未改仅运行时指定 Chrome 路径）、4 个 `verify-*.js`（`365-v040-verify-js` exit 0，4/4 passed）、`run_benchmark_v2.py`（`366-v040-run-benchmark-v2` exit 0，含 W2 spike `W2_GO`、样本 9/9、负面 4/4、模式面 4/4，探针 6/6 与加严 `.stack`、A1–A4 视觉契约规则校验全过、双光栅器 MAD=0.0），以及离线严格锁 12 任务（`:app:assembleDebug` + 6 个 debug/release JVM 测试任务全绿：Core 125×2 / Bridge 39×2 / App 5×2 + core/bridge/app `:assembleDebugAndroidTest` + `:benchmark:runner:assembleDebug` + `:licensesCheck`）一次 `BUILD SUCCESSFUL`、OSV 实扫（`cleanRuntime=true`、`cleanExecutableScopes=true`）、STR 22（`0 fail`）与 REUSE（通过）。本轮新构建 debug 脚本 SHA-256 `99b7e19917b84bfc64c0fab49941bb9b8923da73ad68a2f52eb8b14817b69063`（439,195 B，git blob `62747ce318af01d202870c2ce1dad9af89450bfa`）；隔离构建 APK SHA-256 `17e1f48dca50acf20cdc678c1fd6a75020ae3897244d435284a97f78b4efede4`（20,548,014 B，未上传、未替换 prerelease 资产），证书 SHA-256 `a10ddef04c3834053cd303256b73db292c4a509f3bbe3478b117f7fc6ae0387d`（本审查修复容器新 debug 密钥库，与上一轮 `b75d14c0…` 不同，覆盖安装前需先卸载不同证书旧包）。
 - **上一轮发布容器（首轮 prerelease 快照，历史保留）**：`359-v040`（`localOk=true`，脚本 SHA `d0167b91…` / 417,077 B，APK `0d417159…` / 20,540,078 B，证书 `b75d14c0…`，Core 115/Bridge 32/App 4，TAP 255）、`360-v040`（verify_release 8/9 PASS）、`361-v040`（run_fixture 27/27）——已上传到 GitHub prerelease 的 APK 即对应这批产物，其字节未被本次审查修复改动。
 - **实测官方 `verify_release.py` 最新结果（`363-v040`）**：报告 `verifier/runs/363-v040-release-verification-result.json`，`result="FAIL"`（exit 1），**9 项检查中 8 项 PASS**（干净构建来源与 105 文件双向 manifest、APK 哈希、脚本六方字节一致、JUnit XML 与 skip 白名单、TAP 289/289、APK 签名/badging/manifest、字体审计与共享常量、35 项工具自测全 PASS），`deviceInstrumentation="NOT_RUN"`。唯一失败项 `protected_117_and_historical_files_untouched` 输出 **`baselineChanged=0, baselineMissing=52`**（`baselineFilesVerified=655`）。前次 `360-v040` 报告亦原样保留。
@@ -38,12 +38,12 @@ export ANDROID_HOME=/tmp/toolchain/sdk ANDROID_SDK_ROOT=/tmp/toolchain/sdk
 export GRADLE_USER_HOME=/tmp/toolchain/gradle-home
 export PATH="$JAVA_HOME/bin:/root/.local/share/mise/installs/gradle/8.14/gradle-8.14.9/bin:$PATH"
 
-# 1. 干净隔离构建（--ws 必须为仓库外的新建空目录/不存在目录；--run-id-prefix 必须未被占用，本仓库已用至 366，重跑请换 >=367 新编号）
+# 1. 干净隔离构建（--ws 必须为仓库外的新建空目录/不存在目录；--run-id-prefix 必须未被占用，本仓库已用至 368，重跑请换 >=369 新编号）
 python3 verifier/tool/clean_build.py \
-  --repo /workspace --ws /tmp/pdfb-v040-clean-ws-new367 \
+  --repo /workspace --ws /tmp/pdfb-v040-clean-ws-new369 \
   --out /workspace/verifier/runs/367-v040-clean-build-result.json \
   --jdk "$JAVA_HOME" --sdk /tmp/toolchain/sdk \
-  --runs-dir /workspace/verifier/runs --run-id-prefix 367-v040
+  --runs-dir /workspace/verifier/runs --run-id-prefix 369-v040
 
 # 2. 正式验收（用 venv python 以便进程内 import font_audit/fitz；若新建了 clean build 需先按新构建更新 profile 的 APK/脚本哈希与 paths）
 /tmp/v040-venv/bin/python verifier/tool/verify_release.py \
