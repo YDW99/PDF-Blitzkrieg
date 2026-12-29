@@ -11,7 +11,9 @@ data class PageContentContract(
     val meta: Meta,
     val pages: List<PageContent>,
     val resources: Map<String, ImageResource>,
-    val version: Int = 1,
+    val version: Int = 4,
+    val losses: List<LossEntry> = emptyList(),
+    val attestation: ContractAttestation = ContractAttestation(),
 ) {
     val contract: String = CONTRACT_NAME
 
@@ -24,8 +26,13 @@ data class Meta(
     val createdAt: String = "",
     val layout: String = "",
     val print: PrintOptions = PrintOptions(),
-    /** Userscript build that produced this contract; empty for scripts older than v0.3.6. */
     val scriptVersion: String = "",
+    val captureMode: String = "semantic",
+    val coverageClass: String = "U_sem",
+    val envelope: SnapshotEnvelope = SnapshotEnvelope(),
+    val risk: ModeRiskRecord = ModeRiskRecord(),
+    /** Non-empty trusted raster provider id; required before claiming U_ref or visual-complete. */
+    val trustedSurface: String = "",
 )
 data class PageContent(val blocks: List<Block>)
 data class ImageResource(val mime: String, val data: String)
@@ -42,14 +49,15 @@ sealed interface Block {
     ) : Block
     data class Table(val rows: List<List<String>>, val headerRow: Boolean) : Block
 
-    /** Contract v2/v3: one browser-laid-out source slice, painted as independent elements. */
+    /** Contract v4: one browser-laid-out source slice, painted as an ordered display list. */
     data class Layout(
         val sourceWidth: Float,
         val sourceHeight: Float,
         val elements: List<LayoutElement>,
-        /** Contract v3: non-painted semantic links in the same source coordinate system. */
         val links: List<LayoutLink> = emptyList(),
         val destinations: List<LayoutDestination> = emptyList(),
+        val headings: List<LayoutHeading> = emptyList(),
+        val formFields: List<LayoutFormField> = emptyList(),
     ) : Block
 }
 
@@ -91,6 +99,13 @@ sealed interface LayoutElement {
         val textDecoration: String = "",
         /** Optional #RRGGBB/#AARRGGBB decoration color; null means "same as text color". */
         val textDecorationColor: String? = null,
+        /** Contract v4 W14/W15 display-list v2 fields. */
+        val opacity: Float = 1f,
+        val letterSpacing: Float = 0f,
+        val textTransform: String = "",
+        val writingMode: String = "horizontal-tb",
+        /** True only for semantic overlay text intentionally painted beneath an opaque raster frame. */
+        val underlayText: Boolean = false,
     ) : LayoutElement
 
     data class Image(
@@ -113,6 +128,7 @@ sealed interface LayoutElement {
         val clipTop: Float? = null,
         val clipRight: Float? = null,
         val clipBottom: Float? = null,
+        val opacity: Float = 1f,
     ) : LayoutElement
 
     data class Rect(
@@ -124,6 +140,7 @@ sealed interface LayoutElement {
         val stroke: String? = null,
         val strokeWidth: Float = 0f,
         val radius: Float = 0f,
+        val opacity: Float = 1f,
     ) : LayoutElement
 }
 
@@ -141,7 +158,10 @@ data class VisualTextRun(
 )
 
 open class ContractException(message: String) : IllegalArgumentException(message)
-class UnsupportedContractVersion(val requested: Int) : ContractException("Unsupported contract version: $requested")
+class UnsupportedContractVersion(val requested: Int) : ContractException(
+    "Unsupported contract version: $requested; Contract v4 only (supportedVersions=[4]). " +
+        "Please upgrade to PDF Blitzkrieg v0.4.0+ (请升级 App 与油猴脚本至 v0.4.0 及以上以支持 Contract v4)",
+)
 class ImageLimitException(
     ref: String,
     detail: String = "Image exceeds 5 MiB: $ref",
@@ -169,6 +189,13 @@ object Limits {
     const val MAX_LINK_URI_CHARS = 8_192
     const val MAX_LINK_DESCRIPTION_CHARS = 500
     const val MAX_DESTINATION_ID_CHARS = 128
+    const val MAX_LOSS_ENTRIES = 10_000
+    const val MAX_LOSS_REASON_CHARS = 500
+    const val MAX_LAYOUT_HEADINGS_PER_PAGE = 200
+    const val MAX_LAYOUT_HEADINGS = 2_000
+    const val MAX_LAYOUT_FORM_FIELDS_PER_PAGE = 200
+    const val MAX_LAYOUT_FORM_FIELDS = 2_000
+    const val MAX_OUTLINE_TITLE_CHARS = 300
 }
 
 private val supportedColor = Regex("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
@@ -177,7 +204,7 @@ private val supportedDestinationId = Regex("^[A-Za-z0-9._:-]{1,128}$")
 private val supportedUriSchemes = setOf("http", "https")
 private val supportedImageMimes = setOf("image/png", "image/jpeg", "image/webp")
 
-private fun strictIntegerValue(raw: Any?, field: String): Int {
+internal fun strictIntegerValue(raw: Any?, field: String): Int {
     if (raw !is Number) throw ContractException("$field must be an integer")
     return try {
         BigDecimal(raw.toString()).intValueExact()
@@ -186,7 +213,7 @@ private fun strictIntegerValue(raw: Any?, field: String): Int {
     }
 }
 
-private fun stringField(json: JSONObject, key: String, default: String): String {
+internal fun stringField(json: JSONObject, key: String, default: String): String {
     if (!json.has(key) || json.isNull(key)) return default
     return json.opt(key) as? String ?: throw ContractException("$key must be a string")
 }
@@ -250,7 +277,7 @@ internal fun validateVisualText(image: Block.Image) {
     }
 }
 
-private fun validateSourceRect(rect: SourceRect, layout: Block.Layout) {
+internal fun validateSourceRect(rect: SourceRect, layout: Block.Layout) {
     val geometry = listOf(rect.x, rect.y, rect.width, rect.height)
     if (geometry.any { !it.isFinite() || Math.abs(it) > 2_000_000f } ||
         rect.width <= 0f || rect.height <= 0f ||
@@ -308,13 +335,18 @@ internal fun validateLayout(layout: Block.Layout) {
                     !supportedColor.matches(element.color) ||
                     (element.textDecoration.isNotEmpty() &&
                         element.textDecoration.split(" ").any { it !in TEXT_DECORATION_TOKENS }) ||
-                    (element.textDecorationColor != null && !supportedColor.matches(element.textDecorationColor))) {
+                    (element.textDecorationColor != null && !supportedColor.matches(element.textDecorationColor)) ||
+                    !element.opacity.isFinite() || element.opacity !in 0f..1f ||
+                    !element.letterSpacing.isFinite() || kotlin.math.abs(element.letterSpacing) > 100f ||
+                    element.textTransform !in ContractV4Schema.TEXT_TRANSFORMS ||
+                    element.writingMode !in ContractV4Schema.WRITING_MODES) {
                     throw ContractException("Invalid structured text element")
                 }
             }
             is LayoutElement.Image -> {
-                if (element.role !in setOf("image", "icon", "fallback") ||
+                if (element.role !in setOf("image", "icon", "fallback", "raster") ||
                     element.fit !in setOf("fill", "cover", "contain") ||
+                    !element.opacity.isFinite() || element.opacity !in 0f..1f ||
                     !element.radius.isFinite() || element.radius < 0f || element.radius > 2_000_000f) {
                     throw ContractException("Invalid structured image element")
                 }
@@ -348,6 +380,7 @@ internal fun validateLayout(layout: Block.Layout) {
                     (element.fill != null && !supportedColor.matches(element.fill)) ||
                     (element.stroke != null && !supportedColor.matches(element.stroke)) ||
                     !element.strokeWidth.isFinite() || element.strokeWidth !in 0f..512f ||
+                    !element.opacity.isFinite() || element.opacity !in 0f..1f ||
                     !element.radius.isFinite() || element.radius !in 0f..2_000_000f) {
                     throw ContractException("Invalid structured decoration")
                 }
@@ -373,6 +406,8 @@ internal fun validateLayout(layout: Block.Layout) {
             throw ContractException("Invalid structured destination")
         }
     }
+    ContractV4Schema.validateHeadings(layout.headings, layout.sourceHeight)
+    ContractV4Schema.validateFormFields(layout.formFields, layout)
 }
 
 private class BudgetAccumulator {
@@ -384,6 +419,8 @@ private class BudgetAccumulator {
     var links = 0L
     var fragments = 0L
     var destinations = 0L
+    var headings = 0L
+    var formFields = 0L
 
     fun addLayoutElementCount(count: Int, chars: Long = 0L) {
         layoutElements += count
@@ -412,6 +449,7 @@ internal fun validateBlock(
     resources: Map<String, ImageResource>,
     version: Int,
 ) {
+    if (version !in ContractParser.SUPPORTED_VERSIONS) throw UnsupportedContractVersion(version)
     when (block) {
         is Block.Heading -> {
             if (block.level !in 1..6 || block.text.isBlank()) throw ContractException("Invalid heading")
@@ -440,7 +478,6 @@ internal fun validateBlock(
             }
         }
         is Block.Layout -> {
-            if (version < 2) throw ContractException("Structured layout requires contract v2")
             validateLayout(block)
             block.elements.filterIsInstance<LayoutElement.Image>().forEach { element ->
                 val resource = resources[element.ref] ?: throw ContractException("Missing image resource: ${element.ref}")
@@ -451,6 +488,7 @@ internal fun validateBlock(
 }
 
 private fun validateLinksAndDestinations(contract: PageContentContract, validateLayouts: Boolean) {
+    if (contract.version !in ContractParser.SUPPORTED_VERSIONS) throw UnsupportedContractVersion(contract.version)
     var linkCount = 0L
     var fragmentCount = 0L
     var destinationCount = 0L
@@ -458,9 +496,6 @@ private fun validateLinksAndDestinations(contract: PageContentContract, validate
     for (page in contract.pages) {
         for (block in page.blocks) {
             if (block !is Block.Layout) continue
-            if (contract.version < 3 && (block.links.isNotEmpty() || block.destinations.isNotEmpty())) {
-                throw ContractException("Structured links require contract v3")
-            }
             if (validateLayouts) validateLayout(block)
             linkCount += block.links.size
             destinationCount += block.destinations.size
@@ -495,6 +530,9 @@ internal fun validateContract(contract: PageContentContract) {
     if (contract.version !in ContractParser.SUPPORTED_VERSIONS) {
         throw UnsupportedContractVersion(contract.version)
     }
+    ContractV4Schema.validateMetaExtensions(contract.meta)
+    ContractV4Schema.validateLosses(contract.losses)
+    ContractV4Schema.validateAttestation(contract.attestation)
     PageGeometry.from(contract.meta.print)
     PageSelection.parse(contract.meta.print.pageRange)
     if (contract.pages.size !in 1..Limits.MAX_PAGES) throw ContractException("Page count out of range")
@@ -506,10 +544,17 @@ internal fun validateContract(contract: PageContentContract) {
         for (block in page.blocks) {
             validateBlock(block, contract.resources, contract.version)
             when (block) {
-                is Block.Layout -> budget.addLayoutElementCount(
-                    block.elements.size,
-                    block.elements.sumOf { (it as? LayoutElement.Text)?.text?.length?.toLong() ?: 0L },
-                )
+                is Block.Layout -> {
+                    budget.addLayoutElementCount(
+                        block.elements.size,
+                        block.elements.sumOf { (it as? LayoutElement.Text)?.text?.length?.toLong() ?: 0L },
+                    )
+                    budget.headings += block.headings.size
+                    budget.formFields += block.formFields.size
+                    if (budget.headings > Limits.MAX_LAYOUT_HEADINGS || budget.formFields > Limits.MAX_LAYOUT_FORM_FIELDS) {
+                        throw ContractException("Too many headings or form fields in contract")
+                    }
+                }
                 is Block.Image -> budget.addVisualRuns(
                     block.textRuns.size,
                     block.textRuns.sumOf { it.text.length.toLong() },
@@ -522,7 +567,7 @@ internal fun validateContract(contract: PageContentContract) {
 }
 
 object ContractParser {
-    val SUPPORTED_VERSIONS: Set<Int> = setOf(1, 2, 3)
+    val SUPPORTED_VERSIONS: Set<Int> = setOf(4)
 
     fun parse(json: String): PageContentContract {
         val root = try { JSONObject(json) } catch (e: Exception) { throw ContractException("Malformed JSON") }
@@ -540,13 +585,25 @@ object ContractParser {
                 root.optJSONObject("meta") ?: throw ContractException("meta must be an object")
             } else JSONObject()
             val title = stringField(metaJson, "title", "Untitled").trim().ifEmpty { "Untitled" }.take(300)
+            val layoutLabel = stringField(metaJson, "layout", "")
+            val envelopeJson = if (metaJson.has("envelope") && !metaJson.isNull("envelope")) {
+                metaJson.optJSONObject("envelope") ?: throw ContractException("meta.envelope must be an object")
+            } else null
+            val riskJson = if (metaJson.has("risk") && !metaJson.isNull("risk")) {
+                metaJson.optJSONObject("risk") ?: throw ContractException("meta.risk must be an object")
+            } else null
             val meta = Meta(
                 title,
                 stringField(metaJson, "sourceUrl", ""),
                 stringField(metaJson, "createdAt", ""),
-                stringField(metaJson, "layout", ""),
+                layoutLabel,
                 parsePrintOptions(metaJson),
                 stringField(metaJson, "scriptVersion", "").take(32),
+                stringField(metaJson, "captureMode", if (layoutLabel == "article") "article" else "semantic"),
+                stringField(metaJson, "coverageClass", "U_sem"),
+                parseSnapshotEnvelope(envelopeJson),
+                parseModeRisk(riskJson),
+                stringField(metaJson, "trustedSurface", ""),
             )
 
             val resourcesJson = if (root.has("resources") && !root.isNull("resources")) {
@@ -584,11 +641,20 @@ object ContractParser {
                 if (budget.totalBlocks > Limits.MAX_TOTAL_BLOCKS) throw ContractException("Too many total blocks")
                 val blocks = ArrayList<Block>(blocksJson.length())
                 for (blockIndex in 0 until blocksJson.length()) {
-                    blocks += parseBlock(blocksJson.getJSONObject(blockIndex), resources, version, budget)
+                    blocks += parseBlock(blocksJson.getJSONObject(blockIndex), resources, budget)
                 }
                 pages += PageContent(blocks)
             }
-            val contract = PageContentContract(meta, pages, resources, version)
+            val lossesJson = if (root.has("losses") && !root.isNull("losses")) {
+                root.optJSONArray("losses") ?: throw ContractException("losses must be an array")
+            } else null
+            val attestationJson = if (root.has("attestation") && !root.isNull("attestation")) {
+                root.optJSONObject("attestation") ?: throw ContractException("attestation must be an object")
+            } else null
+            val contract = PageContentContract(
+                meta, pages, resources, version,
+                parseLosses(lossesJson), parseAttestation(attestationJson),
+            )
             validateContract(contract)
             return contract
         } catch (e: org.json.JSONException) {
@@ -638,7 +704,7 @@ object ContractParser {
         return tokens.distinct().sorted().joinToString(" ")
     }
 
-    private fun strictNumber(json: JSONObject, key: String, default: Double): Float {
+    internal fun strictNumber(json: JSONObject, key: String, default: Double): Float {
         if (!json.has(key) || json.isNull(key)) return default.toFloat()
         val raw = json.opt(key)
         if (raw !is Number) throw ContractException("Invalid numeric field: $key")
@@ -654,7 +720,6 @@ object ContractParser {
 
     private fun parseLinks(
         json: JSONObject,
-        version: Int,
         budget: BudgetAccumulator,
     ): Pair<List<LayoutLink>, List<LayoutDestination>> {
         val linksJson = if (json.has("links") && !json.isNull("links")) {
@@ -702,16 +767,12 @@ object ContractParser {
                 LayoutDestination(stringField(item, "id", ""), strictNumber(item, "y", Double.NaN))
             }
         } ?: emptyList()
-        if (version < 3 && (links.isNotEmpty() || destinations.isNotEmpty())) {
-            throw ContractException("Structured links require contract v3")
-        }
         return links to destinations
     }
 
     private fun parseBlock(
         json: JSONObject,
         resources: Map<String, ImageResource>,
-        version: Int,
         budget: BudgetAccumulator,
     ): Block {
         val block = when (val type = json.opt("type") as? String ?: "") {
@@ -795,7 +856,6 @@ object ContractParser {
                 Block.Table(rows, json.optBoolean("headerRow"))
             }
             "layout" -> {
-                if (version < 2) throw ContractException("Structured layout requires contract v2")
                 val elementsJson = json.optJSONArray("elements") ?: throw ContractException("Structured elements required")
                 if (elementsJson.length() > Limits.MAX_LAYOUT_ELEMENTS_PER_PAGE) throw ContractException("Too many structured elements")
                 var textChars = 0L
@@ -817,6 +877,11 @@ object ContractParser {
                                 item.optBoolean("clipX", true),
                                 textDecorationField(item),
                                 optionalColor(item, "textDecorationColor"),
+                                strictNumber(item, "opacity", 1.0),
+                                strictNumber(item, "letterSpacing", 0.0),
+                                stringField(item, "textTransform", ""),
+                                stringField(item, "writingMode", "horizontal-tb"),
+                                strictBoolField(item, "underlayText", false),
                             )
                         }
                         "image" -> {
@@ -836,6 +901,7 @@ object ContractParser {
                                 if (hasClip) strictNumber(item, "clipTop", Double.NaN).toFloat() else null,
                                 if (hasClip) strictNumber(item, "clipRight", Double.NaN).toFloat() else null,
                                 if (hasClip) strictNumber(item, "clipBottom", Double.NaN).toFloat() else null,
+                                strictNumber(item, "opacity", 1.0),
                             )
                         }
                         "rect" -> LayoutElement.Rect(
@@ -843,16 +909,25 @@ object ContractParser {
                             optionalColor(item, "fill"), optionalColor(item, "stroke"),
                             strictNumber(item, "strokeWidth", 0.0),
                             strictNumber(item, "radius", 0.0),
+                            strictNumber(item, "opacity", 1.0),
                         )
                         else -> throw ContractException("Unknown structured element type")
                     }
                 }
                 budget.addLayoutElementCount(elements.size, textChars)
-                val (links, destinations) = parseLinks(json, version, budget)
+                val (links, destinations) = parseLinks(json, budget)
                 Block.Layout(
-                    strictNumber(json, "sourceWidth", Double.NaN),
-                    strictNumber(json, "sourceHeight", Double.NaN),
-                    elements, links, destinations,
+                    sourceWidth = strictNumber(json, "sourceWidth", Double.NaN),
+                    sourceHeight = strictNumber(json, "sourceHeight", Double.NaN),
+                    elements = elements,
+                    links = links,
+                    destinations = destinations,
+                    headings = parseLayoutHeadings(if (json.has("headings") && !json.isNull("headings")) {
+                        json.optJSONArray("headings") ?: throw ContractException("headings must be an array")
+                    } else null),
+                    formFields = parseLayoutFormFields(if (json.has("formFields") && !json.isNull("formFields")) {
+                        json.optJSONArray("formFields") ?: throw ContractException("formFields must be an array")
+                    } else null),
                 )
             }
             else -> throw ContractException("Unknown block type: $type")

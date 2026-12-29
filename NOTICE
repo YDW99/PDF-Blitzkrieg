@@ -35,9 +35,9 @@ Apache License, Version 2.0
   - org.jetbrains:annotations
 
 Bouncy Castle Licence (MIT-style)
-  - org.bouncycastle:bcprov-jdk15to18 1.72
-  - org.bouncycastle:bcpkix-jdk15to18 1.72
-  - org.bouncycastle:bcutil-jdk15to18 1.72
+  - org.bouncycastle:bcprov-jdk18on 1.85
+  - org.bouncycastle:bcpkix-jdk18on 1.85
+  - org.bouncycastle:bcutil-jdk18on 1.85
 
 The BSD 3-Clause License
   - org.nanohttpd:nanohttpd 2.3.1
@@ -51,7 +51,7 @@ Test-only dependencies (not distributed in the APK, outside the production
 runtime classpath scanned by `gradle licensesCheck`):
   - junit:junit 4.13.2 (Eclipse Public License 1.0)
   - org.robolectric:robolectric (MIT) and its transitive test libraries
-  - org.json:json 20240303 (Public Domain)
+  - org.json:json 20260719 (Public Domain)
   - org.apache.pdfbox:pdfbox 2.0.31 (test scope; Apache-2.0)
 
 Full third-party license texts are available from the upstream projects and in

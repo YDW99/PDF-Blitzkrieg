@@ -14,7 +14,11 @@ async function load(name) {
 }
 function validShell(result) {
   assert.equal(result.contract.contract, "pdf-blitzkrieg/page-content");
-  assert.equal(result.contract.version, 1);
+  assert.equal(result.contract.version, 4);
+  assert.equal(result.contract.meta.captureMode, "article");
+  assert.ok(result.contract.meta.envelope);
+  assert.ok(Array.isArray(result.contract.losses));
+  assert.ok(result.contract.attestation);
   assert.equal(result.contract.pages.length, 1);
   assert.ok(Array.isArray(result.contract.pages[0].blocks));
   assert.ok(result.contract.meta.createdAt);

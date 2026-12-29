@@ -55,25 +55,22 @@ internal class ImageOp(
     }
 }
 
-private data class StructuredTransform(
+internal data class StructuredTransform(
     val left: Float,
     val top: Float,
     val scale: Float,
     val clip: RectF,
 )
 
-private fun structuredTransform(
+internal fun structuredTransform(
     sourceWidth: Float,
     sourceHeight: Float,
     geometry: PageGeometry,
 ): StructuredTransform {
-    // One constant scale for every slice: contentWidth / sourceWidth. Per-slice min()
-    // scaling used to shrink taller slices, drifting text baselines and link rectangles
-    // out of alignment across pages of the same capture.
-    // A final slice may be slightly taller than one ideal page (e.g. a tall footer). Shrink
-    // that slice uniformly so it fits on a single page instead of spawning a phantom page.
-    // Normal slices keep the constant contentWidth/sourceWidth scale.
-    val scale = minOf(geometry.contentWidth / sourceWidth, geometry.contentHeight / sourceHeight)
+    // INV-4: one constant affine scale for every slice of a capture (contentWidth / sourceWidth).
+    // Never shrink taller slices independently: that shifts text baselines and link rects between
+    // pages. Capture-side pagination slices within contentHeight/scale or records FORCED_SPLIT.
+    val scale = geometry.contentWidth / sourceWidth
     val width = sourceWidth * scale
     val height = sourceHeight * scale
     val left = geometry.contentLeft + (geometry.contentWidth - width) / 2f
@@ -97,6 +94,53 @@ internal data class PreparedLink(
 )
 
 internal data class PreparedDestination(val id: String, val top: Float)
+
+internal data class PreparedOutline(val level: Int, val title: String, val top: Float)
+
+internal data class PreparedFormField(
+    val name: String,
+    val fieldType: String,
+    val value: String,
+    val options: List<String>,
+    val label: String,
+    val rect: RectF,
+)
+
+/** Outline coordinates share the exact affine slice transform used for visible elements. */
+internal fun prepareLayoutOutlineMetadata(
+    layout: Block.Layout,
+    geometry: PageGeometry = PageGeometry.DEFAULT,
+): List<PreparedOutline> {
+    val transform = structuredTransform(layout.sourceWidth, layout.sourceHeight, geometry)
+    return layout.headings.map { heading ->
+        val top = (transform.top + heading.y * transform.scale).coerceIn(transform.clip.top, transform.clip.bottom)
+        PreparedOutline(heading.level, heading.text.take(Limits.MAX_OUTLINE_TITLE_CHARS), top)
+    }
+}
+
+/** Form field rectangles use the same transform and visible clip box as links; never enter the footer. */
+internal fun prepareLayoutFormMetadata(
+    layout: Block.Layout,
+    geometry: PageGeometry = PageGeometry.DEFAULT,
+): List<PreparedFormField> {
+    val transform = structuredTransform(layout.sourceWidth, layout.sourceHeight, geometry)
+    return layout.formFields.mapNotNull { field ->
+        val r = field.rect
+        val left = maxOf(0f, r.x)
+        val top = maxOf(0f, r.y)
+        val right = minOf(layout.sourceWidth, r.x + r.width)
+        val bottom = minOf(layout.sourceHeight, r.y + r.height)
+        val mapped = RectF(
+            transform.left + left * transform.scale,
+            transform.top + top * transform.scale,
+            transform.left + right * transform.scale,
+            transform.top + bottom * transform.scale,
+        )
+        if (!mapped.intersect(transform.clip)) null
+        else if (mapped.width() <= 0.5f || mapped.height() <= 0.5f) null
+        else PreparedFormField(field.name, field.fieldType, field.value, field.options, field.label, mapped)
+    }
+}
 
 /** Link geometry is metadata only: it never becomes a DrawOp or a visible PDF appearance. */
 internal fun prepareStructuredLinkMetadata(
@@ -146,15 +190,19 @@ internal class StructuredRectOp(
         canvas.clipRect(transform.clip)
         val radius = element.radius * transform.scale
         element.fill?.let { color ->
+            val parsedColor = Style.parseColor(color)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = Style.parseColor(color)
+                this.color = parsedColor
+                alpha = (Color.alpha(parsedColor) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
                 style = Paint.Style.FILL
             }
             canvas.drawRoundRect(destination, radius, radius, paint)
         }
         if (element.stroke != null && element.strokeWidth > 0f) {
+            val parsedStroke = Style.parseColor(element.stroke)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Style.parseColor(element.stroke)
+                this.color = parsedStroke
+                alpha = (Color.alpha(parsedStroke) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
                 style = Paint.Style.STROKE
                 strokeWidth = element.strokeWidth * transform.scale
             }
@@ -173,7 +221,9 @@ internal class StructuredImageOp(
     geometry: PageGeometry = PageGeometry.DEFAULT,
 ) : DrawOp {
     private val transform = structuredTransform(sourceWidth, sourceHeight, geometry)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
+        alpha = (255f * element.opacity + 0.5f).toInt().coerceIn(0, 255)
+    }
     override fun draw(canvas: Canvas) {
         if (bitmap.isRecycled) return
         var destination = transform.rect(element)
@@ -290,7 +340,10 @@ internal class StructuredTextOp(
             val style = (if (element.bold) Typeface.BOLD else Typeface.NORMAL) or
                 (if (element.italic) Typeface.ITALIC else Typeface.NORMAL)
             paint.typeface = if (bundled != null) Typeface.create(bundled, style) else Typeface.create(Typeface.DEFAULT, style)
-            paint.color = Style.parseColor(element.color)
+            val parsedTextColor = Style.parseColor(element.color)
+            paint.color = parsedTextColor
+            paint.alpha = (Color.alpha(parsedTextColor) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
+            paint.letterSpacing = if (element.letterSpacing != 0f) element.letterSpacing / element.fontSize else 0f
             paint.textSize = element.fontSize * transform.scale
             paint.textScaleX = 1f
             // Unhinted outlines: hinted advances are integers at small text sizes (the v0.3.14
@@ -388,10 +441,14 @@ private const val MAX_FIT_RATIO = 1.7f
 /** Per-character advances (pt) measured at [ADVANCE_MEASURE_SCALE]x so integer rounding is 1/64 pt. */
 internal fun exactGlyphAdvances(text: String, paint: Paint): FloatArray? {
     val widths = FloatArray(text.length)
-    val measurePaint = Paint(paint)
+    val tracking = paint.letterSpacing * paint.textSize
+    val measurePaint = Paint(paint.flags)
     try {
+        measurePaint.typeface = paint.typeface
+        measurePaint.hinting = paint.hinting
+        measurePaint.letterSpacing = 0f
+        measurePaint.textScaleX = paint.textScaleX
         measurePaint.textSize = paint.textSize * ADVANCE_MEASURE_SCALE
-        measurePaint.textScaleX = 1f
         val measured = measurePaint.getTextWidths(text, widths)
         if (measured <= 0) return null
     } finally {
@@ -399,7 +456,7 @@ internal fun exactGlyphAdvances(text: String, paint: Paint): FloatArray? {
     }
     var total = 0f
     for (index in widths.indices) {
-        val advance = widths[index] / ADVANCE_MEASURE_SCALE
+        val advance = widths[index] / ADVANCE_MEASURE_SCALE + tracking
         if (!advance.isFinite() || advance < 0f) return null
         widths[index] = advance
         total += advance
@@ -540,6 +597,8 @@ internal data class PreparedPage(
     val estimatedBytes: Long,
     val links: List<PreparedLink> = emptyList(),
     val destinations: List<PreparedDestination> = emptyList(),
+    val outlines: List<PreparedOutline> = emptyList(),
+    val formFields: List<PreparedFormField> = emptyList(),
 ) {
     private val closed = AtomicBoolean(false)
     fun close() {

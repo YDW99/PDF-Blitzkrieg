@@ -19,6 +19,10 @@ import {
 } from "../../src/visual";
 import { extractDocument, imageResource, imageSource } from "../../src/extractor";
 import { computeContentGeometry, validatePrintOptions } from "../../src/print-options";
+import { captureVisualCompleteDocument } from "../../src/raster-capture";
+import { detectCaptureRisks, buildModeRiskRecord } from "../../src/mode-policy";
+import { computeContentFingerprint } from "../../src/contract-v4";
+import { preparePage } from "../../src/readiness";
 
 declare global {
   interface Window { __bk: Record<string, unknown> }
@@ -42,4 +46,9 @@ window.__bk = {
   imageSource,
   computeContentGeometry,
   validatePrintOptions,
+  captureVisualCompleteDocument,
+  detectCaptureRisks,
+  buildModeRiskRecord,
+  computeContentFingerprint,
+  preparePage,
 };

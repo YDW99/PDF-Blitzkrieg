@@ -1,0 +1,375 @@
+{
+  "evidenceBasis": "本地桌面 Chrome 160 + playwright-core 运行仓库 userscript/scripts/verify-*.js（非 Android 真机、非真实油猴宿主）",
+  "chromePath": "/root/.cache/puppeteer/chrome/linux-160.0.8195.19/chrome-linux64/chrome",
+  "allPassed": true,
+  "summary": {
+    "visual": "passed",
+    "structured": "passed",
+    "covers": "passed",
+    "workflow": "passed"
+  },
+  "details": {
+    "visual": {
+      "status": "passed",
+      "durationMs": 903,
+      "result": {
+        "status": "passed",
+        "generatedAt": "2026-12-29T06:17:06.289Z",
+        "runNonce": "1798525025434-qteeny",
+        "outputDir": "/tmp/v040-browser-reports/visual",
+        "bundleSha256": "bae76c2e0b1d598b00ff1a9c1c17e7bebb0829dfdae73490d8a56e0b7e8e4043",
+        "browser": "Chromium via playwright-cli",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+        "fixture": "06-portal-visual.html",
+        "viewportCss": {
+          "width": 390,
+          "height": 844
+        },
+        "pages": 3,
+        "layout": "visual",
+        "widthHintChecked": 499,
+        "textRuns": 48,
+        "wrappedLineBoxes": 2,
+        "wrappedRuns": [
+          "Selectable English text 与中文换行文本必须按",
+          "浏览器实际行框保存，复制顺序保持自然。"
+        ],
+        "hiddenTextExcluded": true,
+        "crossSlice": {
+          "totalOccurrences": 1,
+          "matchPages": [
+            1
+          ]
+        },
+        "textBudget": {
+          "budget": 2000,
+          "truncated": true,
+          "acceptedRuns": 2000
+        },
+        "warnings": [],
+        "resourceFailure": {
+          "warnings": [
+            "页面过长，视觉快照已达到页数上限",
+            "可见文字过多或坐标不受支持，可选择文本层已按上限截断；视觉页面不受影响",
+            "1 个视觉资源地址不可用，已保留其布局位置"
+          ],
+          "pageCount": 1
+        },
+        "blankError": "VISUAL_RENDER_FAILED",
+        "cancellationError": "CANCELLED",
+        "consoleErrors": [],
+        "expectedConsoleErrors": [
+          "Failed to load resource: net::ERR_UNSAFE_PORT http://127.0.0.1:9/definitely-unavailable.png",
+          "Failed to load resource: net::ERR_UNSAFE_PORT http://127.0.0.1:9/definitely-unavailable.png",
+          "Failed to load resource: net::ERR_UNSAFE_PORT http://127.0.0.1:9/definitely-unavailable.png"
+        ],
+        "pageErrors": [],
+        "realSohu": "not_run: m.sohu.com redirects to /limit/ in this environment",
+        "realBilibili": "not_run",
+        "realXBrowser": "not_run: no physical X Browser device attached",
+        "realAndroidTextExtraction": "not_run_by_this_browser_check",
+        "pdfReaderSelection": "not_run_by_this_browser_check"
+      }
+    },
+    "structured": {
+      "status": "passed",
+      "durationMs": 261,
+      "result": {
+        "status": "passed",
+        "generatedAt": "2026-12-29T06:17:06.643Z",
+        "runNonce": "1798525026405-frtv2u",
+        "outputDir": "/tmp/v040-browser-reports/structured",
+        "bundleSha256": "7ebf0695a1e6b434492c01b6307c27af0d937ca15fdacadf79cfc8d5d6898064",
+        "browser": "Chromium via playwright-cli",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+        "fixture": "08-structured-elements.html",
+        "viewportCss": {
+          "width": 390,
+          "height": 844
+        },
+        "contractVersion": 4,
+        "layout": "structured",
+        "sourcePages": 2,
+        "elementCounts": {
+          "rect": 8,
+          "text": 17,
+          "image": 4,
+          "role:image": 1,
+          "role:icon": 1,
+          "role:fallback": 2
+        },
+        "localResourceRefs": [
+          "img://icon-0",
+          "img://fallback-1",
+          "img://fallback-2"
+        ],
+        "localPixelChecks": [
+          {
+            "ref": "img://icon-0",
+            "width": 28,
+            "height": 28,
+            "alphaRatio": 0.5867346938775511,
+            "blueInk": 44
+          },
+          {
+            "ref": "img://fallback-1",
+            "width": 96,
+            "height": 48,
+            "alphaRatio": 1,
+            "blueInk": 4464
+          },
+          {
+            "ref": "img://fallback-2",
+            "width": 340,
+            "height": 116,
+            "alphaRatio": 0.996551724137931,
+            "blueInk": 0
+          }
+        ],
+        "localResourcesBoundedToOwnRegions": true,
+        "ordinaryResourceDecoded": true,
+        "legacyWholePageImageBlocks": 0,
+        "hiddenTextExcluded": true,
+        "domOrderRetained": true,
+        "crossPageImages": [
+          {
+            "pageIndex": 0,
+            "x": 250,
+            "y": 494,
+            "ref": "img://structured-1"
+          },
+          {
+            "pageIndex": 1,
+            "x": 250,
+            "y": -20,
+            "ref": "img://structured-1"
+          }
+        ],
+        "crossPageComplement": {
+          "sliceH0": 514,
+          "vis0": 20,
+          "vis1": 50
+        },
+        "warnings": [
+          "2 处画布或复杂背景已按独立局部图像保留，未生成整页截图"
+        ],
+        "consoleErrors": [],
+        "pageErrors": [],
+        "realXBrowser": "not_run: no physical X Browser device attached",
+        "realAndroidPdf": "not_run_by_this_browser_check",
+        "pdfReaderSelection": "not_run_by_this_browser_check"
+      }
+    },
+    "covers": {
+      "status": "passed",
+      "durationMs": 489,
+      "result": {
+        "status": "passed",
+        "generatedAt": "2026-12-29T06:17:07.221Z",
+        "runNonce": "1798525026752-0k5pfd",
+        "outputDir": "/tmp/v040-browser-reports/covers",
+        "bundleSha256": "",
+        "browser": "Chromium via playwright-cli",
+        "fixture": "07-bilibili-covers.html",
+        "placeholder": {
+          "width": 1,
+          "height": 1
+        },
+        "requestCounts": {
+          "cover": 1,
+          "avif": 1,
+          "retry": 2,
+          "missing": 1
+        },
+        "coverRequests": 1,
+        "duplicateCoverRequests": 0,
+        "deduplicationBudgetOk": true,
+        "retry": {
+          "attempts": 2,
+          "recovered": true
+        },
+        "avif": {
+          "requests": 1,
+          "decodedAndNormalized": true
+        },
+        "permanentFailure": {
+          "requests": 1,
+          "brokenIconOrAltPixels": false,
+          "bounded": true
+        },
+        "coverColorsOk": true,
+        "pixels": {
+          "mime": "image/jpeg",
+          "width": 390,
+          "height": 481,
+          "results": [
+            {
+              "id": "cover-a",
+              "red": 210.8,
+              "green": 66.2,
+              "blue": 72.6,
+              "samples": 25
+            },
+            {
+              "id": "cover-b",
+              "red": 210.8,
+              "green": 66.2,
+              "blue": 72.6,
+              "samples": 25
+            },
+            {
+              "id": "cover-c",
+              "red": 210.16,
+              "green": 66.68,
+              "blue": 72.6,
+              "samples": 25
+            },
+            {
+              "id": "cover-avif",
+              "red": 221.12,
+              "green": 59.12,
+              "blue": 81.4,
+              "samples": 25
+            },
+            {
+              "id": "cover-retry",
+              "red": 210.44,
+              "green": 66.04,
+              "blue": 73.4,
+              "samples": 25
+            },
+            {
+              "id": "cover-missing",
+              "nonBgPixels": 0,
+              "totalPixels": 11661,
+              "background": [
+                240,
+                240,
+                240
+              ]
+            }
+          ]
+        },
+        "warnings": [
+          "1 个视觉资源地址不可用，已保留其布局位置"
+        ],
+        "textRuns": 9,
+        "pageErrors": [],
+        "consoleErrors": [],
+        "realBilibili": "not_run: deterministic local fixture only",
+        "realXBrowser": "not_run",
+        "realTampermonkey": "not_run",
+        "pdfReaderSelection": "not_run_by_this_browser_check"
+      }
+    },
+    "workflow": {
+      "status": "passed",
+      "durationMs": 25268,
+      "result": {
+        "status": "passed",
+        "generatedAt": "2026-12-29T06:17:32.564Z",
+        "runNonce": "1798525027322-4ylr4t",
+        "outputDir": "/tmp/v040-browser-reports/workflow",
+        "userscriptVersion": "0.4.0-rc.1",
+        "bundleSha256": "d73d1ca449ef335516db5ab112e2756df1d4864f31aa01660a51f7079ae36f97",
+        "browser": "Chromium via playwright-cli",
+        "bridge": "mocked HTTP responses; not an Android device test",
+        "authWrongTokenStatus": 401,
+        "menuTokenRePaired": true,
+        "polled202ToComplete": true,
+        "postAttempts": 4,
+        "busy409Verified": true,
+        "downloadsObserved": 1,
+        "menus": [
+          "设置本地桥令牌",
+          "打开本地 App 配对",
+          "语义模式（文本可选/链接可点，默认）",
+          "视觉完备模式（受信任栅格面）",
+          "正文重排（文章模式）",
+          "包络策略（document 默认／viewport-sequence）",
+          "可见态策略（visible 自然可见／expand-all 展开静态折叠）",
+          "广色域／ICC 色彩策略说明",
+          "打印选项（纸张／方向／边距／页范围）"
+        ],
+        "printOptionsByMode": {
+          "structured": {
+            "paper": "letter",
+            "orientation": "landscape",
+            "margins": {
+              "top": 10,
+              "right": 20,
+              "bottom": 30,
+              "left": 40
+            },
+            "pageRange": "1-2"
+          },
+          "article": {
+            "paper": "letter",
+            "orientation": "landscape",
+            "margins": {
+              "top": 10,
+              "right": 20,
+              "bottom": 30,
+              "left": 40
+            },
+            "pageRange": "1-2"
+          },
+          "visualComplete": {
+            "paper": "letter",
+            "orientation": "landscape",
+            "margins": {
+              "top": 10,
+              "right": 20,
+              "bottom": 30,
+              "left": 40
+            },
+            "pageRange": "1-2"
+          },
+          "failClosedWithoutTrustedSurface": null
+        },
+        "structured": {
+          "contractVersion": 4,
+          "sourcePages": 6,
+          "textElements": 48,
+          "rectElements": 41,
+          "imageElements": 7,
+          "ordinaryResourceCount": 1,
+          "status": "元素保真 PDF 已生成 · 1 条警告",
+          "printOptions": {
+            "paper": "letter",
+            "orientation": "landscape",
+            "margins": {
+              "top": 10,
+              "right": 20,
+              "bottom": 30,
+              "left": 40
+            },
+            "pageRange": "1-2"
+          },
+          "uriLinks": 1,
+          "goToLinks": 1,
+          "linkFragments": 4,
+          "destinations": 1,
+          "invalidPaperRejected": true
+        },
+        "article": {
+          "sourcePages": 1,
+          "status": "正文重排 PDF 已生成 · 1 页"
+        },
+        "visualComplete": {
+          "contractVersion": 4,
+          "sourcePages": 6,
+          "status": "视觉完备 PDF 已生成 · 6 页"
+        },
+        "failClosedWithoutTrustedSurface": {
+          "submissionsAfterRejectedRun": 3,
+          "status": "当前入口没有受信任栅格截图面，不能承诺 U_ref 视觉原样：请在扩展/调试协议入口使用，或显式改选语义模式"
+        },
+        "pageErrors": [],
+        "consoleErrors": [],
+        "realSohu": "not_run",
+        "realXBrowser": "not_run"
+      }
+    }
+  }
+}

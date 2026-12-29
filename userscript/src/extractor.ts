@@ -2,6 +2,8 @@
 // Copyright (c) 2026 YDW99
 import { rawRequest } from "./bridge";
 import { bestSrcset } from "./image-utils";
+import { buildDefaultEnvelope, finalizeLosses, safeSourceUrl } from "./contract-v4";
+import type { CaptureMode, ContractAttestation, CoverageClass, LossItem, ModeRiskRecord, SnapshotEnvelope } from "./contract-v4";
 
 export interface PendingImage { ref: string; url: string; widthHint: number }
 export interface PrintMeta {
@@ -11,13 +13,29 @@ export interface PrintMeta {
   pageRange: string;
 }
 
+export interface ContractMetaV4 {
+  title: string;
+  sourceUrl: string;
+  createdAt: string;
+  layout?: "structured" | "visual" | "article" | "visual-complete" | "raster";
+  print?: PrintMeta;
+  scriptVersion?: string;
+  captureMode?: CaptureMode;
+  coverageClass?: CoverageClass;
+  envelope?: SnapshotEnvelope;
+  risk?: ModeRiskRecord;
+  trustedSurface?: string;
+}
+
 export interface ExtractionResult {
   contract: {
     contract: "pdf-blitzkrieg/page-content";
-    version: 1 | 2 | 3;
-    meta: { title: string; sourceUrl: string; createdAt: string; layout?: "structured" | "visual" | "article"; print?: PrintMeta; scriptVersion?: string };
+    version: 4;
+    meta: ContractMetaV4;
     pages: { blocks: Record<string, unknown>[] }[];
     resources: Record<string, { mime: string; data: string }>;
+    losses?: LossItem[];
+    attestation?: ContractAttestation;
   };
   images: PendingImage[];
   warnings: string[];
@@ -512,13 +530,44 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
     warnings.push(`正文超长已截断：原生页数/块数上限内保留前 ${retained} 个内容块（原提取 ${emitted} 块）`);
   }
   const title = root.querySelector("h1")?.textContent?.trim() || document.title.trim() || "Untitled";
+  const truncated = retained < emitted || droppedByBudget > 0;
+  const losses: LossItem[] = [];
+  if (truncated) {
+    losses.push({
+      code: "CONTENT_TRUNCATED", count: Math.max(1, droppedByBudget + Math.max(0, emitted - blocks.length)),
+      bbox: null, mechanism: "M5", reason: `Article reflow truncated by native block budget: retained ${retained}/${emitted} blocks`, severity: "warn",
+    });
+  }
+  const safeUrl = safeSourceUrl(sourceUrl);
+  if (sourceUrl && !safeUrl) warnings.push("来源 URL 不是可安全导出的 http(s) 地址，已在契约 meta.sourceUrl 中省略（仅保留在本地页面上下文）");
   return {
     contract: {
       contract: "pdf-blitzkrieg/page-content",
-      version: 1,
-      meta: { title: title.slice(0, 300), sourceUrl, createdAt: new Date().toISOString(), layout: "article" },
+      version: 4,
+      meta: {
+        title: title.slice(0, 300), sourceUrl: safeUrl, createdAt: new Date().toISOString(), layout: "article",
+        captureMode: "article", coverageClass: "U_sem",
+        envelope: buildDefaultEnvelope({
+          interactionState: "visible",
+          finalHeightPx: 0,
+          coverageRatio: emitted > 0 ? Math.min(1, retained / emitted) : 1,
+          stopReason: truncated ? "budget" : "complete",
+          snapshotId: `article-${Math.min(retained, 99999999)}-${truncated ? 1 : 0}`,
+        }),
+      },
       pages: pages.length ? pages : [{ blocks: [] }],
       resources: {},
+      losses: finalizeLosses(losses),
+      attestation: {
+        status: losses.length ? "PARTIAL" : "NOT_RUN",
+        scope: "contract-geometry",
+        referenceRasterizer: "",
+        dpi: 0,
+        mad: null,
+        deltaGt8Ratio: null,
+        blankFallbacksAccepted: 0,
+        notes: ["Article reflow mode intentionally re-flows DOM text/headings/tables/images and does not claim source layout pixels."],
+      },
     },
     images,
     warnings,

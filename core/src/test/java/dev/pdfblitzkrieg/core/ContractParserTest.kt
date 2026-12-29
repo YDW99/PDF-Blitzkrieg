@@ -9,7 +9,7 @@ import org.junit.Test
 
 class ContractParserTest {
     private val valid = """
-        {"contract":"pdf-blitzkrieg/page-content","version":1,
+        {"contract":"pdf-blitzkrieg/page-content","version":4,
          "meta":{"title":"Fixture","sourceUrl":"https://example.test"},
          "pages":[{"blocks":[
            {"type":"heading","level":1,"text":"Title"},
@@ -19,7 +19,7 @@ class ContractParserTest {
     """.trimIndent()
 
     private fun visual(runJson: String, sourceWidth: String = "390", sourceHeight: String = "800") = """
-        {"contract":"pdf-blitzkrieg/page-content","version":1,
+        {"contract":"pdf-blitzkrieg/page-content","version":4,
          "meta":{"title":"Visual","layout":"visual"},
          "pages":[{"blocks":[{"type":"image","ref":"img://visual-0","widthHint":499,
            "sourceWidth":$sourceWidth,"sourceHeight":$sourceHeight,"textRuns":[$runJson]}]}],
@@ -27,7 +27,7 @@ class ContractParserTest {
     """.trimIndent()
 
     private fun visualPages(pages: String): String = """
-        {"contract":"pdf-blitzkrieg/page-content","version":1,
+        {"contract":"pdf-blitzkrieg/page-content","version":4,
          "pages":[$pages],"resources":{}}
     """.trimIndent()
 
@@ -42,7 +42,7 @@ class ContractParserTest {
 
     @Test fun parsesFrozenContract() {
         val parsed = ContractParser.parse(valid)
-        assertEquals(1, parsed.version)
+        assertEquals(4, parsed.version)
         assertEquals("Fixture", parsed.meta.title)
         assertEquals(3, parsed.pages.single().blocks.size)
         assertEquals(PrintOptions(), parsed.meta.print)
@@ -86,7 +86,7 @@ class ContractParserTest {
 
     @Test fun parsesVisualSnapshotPagesWithoutChangingContractVersion() {
         val visual = """
-            {"contract":"pdf-blitzkrieg/page-content","version":1,
+            {"contract":"pdf-blitzkrieg/page-content","version":4,
              "meta":{"title":"Portal","layout":"visual"},
              "pages":[
                {"blocks":[{"type":"image","ref":"img://visual-0","widthHint":499}]},
@@ -98,7 +98,7 @@ class ContractParserTest {
              }}
         """.trimIndent()
         val parsed = ContractParser.parse(visual)
-        assertEquals(1, parsed.version)
+        assertEquals(4, parsed.version)
         assertEquals(2, parsed.pages.size)
         parsed.pages.forEachIndexed { index, page ->
             val image = page.blocks.single() as Block.Image
@@ -170,9 +170,9 @@ class ContractParserTest {
         assertInvalid(visual((1..count).joinToString(",") { run }))
     }
 
-    @Test fun parsesStructuredV2WithIndependentTextImageAndDecoration() {
+    @Test fun parsesV4LayoutWithIndependentTextImageAndDecoration() {
         val parsed = ContractParser.parse("""
-            {"contract":"pdf-blitzkrieg/page-content","version":2,
+            {"contract":"pdf-blitzkrieg/page-content","version":4,
              "meta":{"title":"Structured","layout":"structured"},
              "pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
                {"type":"rect","x":0,"y":0,"width":390,"height":800,"fill":"#FFFFFFFF","radius":0},
@@ -181,7 +181,7 @@ class ContractParserTest {
              ]}]}],
              "resources":{"img://icon":{"mime":"image/png","data":"AA=="}}}
         """.trimIndent())
-        assertEquals(2, parsed.version)
+        assertEquals(4, parsed.version)
         assertEquals("structured", parsed.meta.layout)
         val layout = parsed.pages.single().blocks.single() as Block.Layout
         assertEquals(3, layout.elements.size)
@@ -190,18 +190,24 @@ class ContractParserTest {
         assertEquals("icon", (layout.elements[2] as LayoutElement.Image).role)
     }
 
-    @Test fun structuredLayoutIsRejectedByLegacyV1() {
+    @Test fun structuredLayoutInLegacyV1RejectedWithUpgradePromptPerQ6() {
         val layout = """
             {"contract":"pdf-blitzkrieg/page-content","version":1,"pages":[{"blocks":[
               {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[]}
             ]}],"resources":{}}
         """.trimIndent()
-        assertInvalid(layout)
+        try {
+            ContractParser.parse(layout)
+            fail("Legacy v1 must be rejected")
+        } catch (error: UnsupportedContractVersion) {
+            assertEquals(1, error.requested)
+            assertTrue(error.message!!.contains("upgrade", ignoreCase = true))
+        }
     }
 
     @Test fun rejectsStructuredImageWithMissingResource() {
         val missing = """
-            {"contract":"pdf-blitzkrieg/page-content","version":2,"pages":[{"blocks":[
+            {"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[
               {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
                 {"type":"image","ref":"img://missing","x":0,"y":0,"width":20,"height":20}
               ]}
@@ -212,7 +218,7 @@ class ContractParserTest {
 
     @Test fun rejectsStructuredTextOutsideEverySourceSlice() {
         val outside = """
-            {"contract":"pdf-blitzkrieg/page-content","version":2,"pages":[{"blocks":[
+            {"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[
               {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
                 {"type":"text","text":"outside","x":0,"y":800,"width":20,"height":20,"fontSize":12}
               ]}
@@ -221,9 +227,9 @@ class ContractParserTest {
         assertInvalid(outside)
     }
 
-    @Test fun parsesStructuredV3UriFragmentsAndInternalDestination() {
+    @Test fun parsesV4UriFragmentsAndInternalDestination() {
         val parsed = ContractParser.parse("""
-            {"contract":"pdf-blitzkrieg/page-content","version":3,
+            {"contract":"pdf-blitzkrieg/page-content","version":4,
              "meta":{"title":"Linked","layout":"structured"},"pages":[
                {"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
                  {"type":"text","text":"Linked text","x":10,"y":20,"width":200,"height":40,"fontSize":14}
@@ -237,7 +243,7 @@ class ContractParserTest {
                  "destinations":[{"id":"target-1","y":120}]}]}
              ],"resources":{}}
         """.trimIndent())
-        assertEquals(3, parsed.version)
+        assertEquals(4, parsed.version)
         val first = parsed.pages[0].blocks.single() as Block.Layout
         assertEquals(2, first.links.size)
         assertEquals(2, first.links[0].fragments.size)
@@ -253,7 +259,7 @@ class ContractParserTest {
         schemes.forEach { uri ->
             val encoded = org.json.JSONObject.quote(uri).let { it.substring(1, it.length - 1) }
             assertInvalid("""
-                {"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[
+                {"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[
                   {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[
                     {"fragments":[{"x":1,"y":1,"width":20,"height":10}],
                      "action":{"type":"uri","uri":"$encoded"}}
@@ -265,7 +271,7 @@ class ContractParserTest {
 
     @Test fun rejectsMissingDuplicateAndLegacyStructuredDestinations() {
         val missing = """
-            {"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[
+            {"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[
               {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[
                 {"fragments":[{"x":1,"y":1,"width":20,"height":10}],
                  "action":{"type":"goto","destination":"absent"}}
@@ -273,7 +279,7 @@ class ContractParserTest {
             ]}],"resources":{}}
         """.trimIndent()
         assertInvalid(missing)
-        assertInvalid(missing.replace("\"version\":3", "\"version\":2"))
+        assertInvalid(missing.replace("\"version\":4", "\"version\":999"))
         val duplicate = missing.replace("\"action\":{\"type\":\"goto\",\"destination\":\"absent\"}",
             "\"action\":{\"type\":\"uri\",\"uri\":\"https://example.test\"}")
             .replace("\"destinations\":[]", "\"destinations\":[{\"id\":\"same\",\"y\":1}]")
@@ -286,7 +292,7 @@ class ContractParserTest {
         val link = """{"fragments":[{"x":1,"y":1,"width":20,"height":10}],"action":{"type":"uri","uri":"https://example.test"}}"""
         val links = (0..Limits.MAX_LAYOUT_LINKS_PER_PAGE).joinToString(",") { link }
         assertInvalid("""
-            {"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[
+            {"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[
               {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[$links],"destinations":[]}
             ]}],"resources":{}}
         """.trimIndent())
@@ -294,7 +300,7 @@ class ContractParserTest {
             """{"x":1,"y":1,"width":20,"height":10}"""
         }
         assertInvalid("""
-            {"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[
+            {"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[
               {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[
                 {"fragments":[$fragments],"action":{"type":"uri","uri":"https://example.test"}}
               ],"destinations":[]}
@@ -302,9 +308,16 @@ class ContractParserTest {
         """.trimIndent())
     }
 
-    @Test(expected = UnsupportedContractVersion::class)
-    fun rejectsUnknownMajorVersion() {
-        ContractParser.parse(valid.replace("\"version\":1", "\"version\":4"))
+    @Test fun rejectsLegacyAndUnknownVersionsWithUpgradePrompt() {
+        listOf(1, 2, 3, 99).forEach { version ->
+            try {
+                ContractParser.parse(valid.replace("\"version\":4", "\"version\":$version"))
+                fail("Version $version must be rejected")
+            } catch (error: UnsupportedContractVersion) {
+                assertEquals(version, error.requested)
+                assertTrue(error.message!!.contains("upgrade", ignoreCase = true))
+            }
+        }
     }
 
     @Test(expected = ContractException::class)

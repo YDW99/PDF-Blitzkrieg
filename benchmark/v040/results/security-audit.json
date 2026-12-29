@@ -1,0 +1,425 @@
+{
+  "specRef": "SPEC.md §9.4 (W17 STR 22 compliance)",
+  "scopeNote": "Design + code + tests + lock/CVE evidence audit. Not a runtime penetration test on Android hardware (device NOT_RUN).",
+  "totalRules": 22,
+  "passCount": 17,
+  "naCount": 5,
+  "failCount": 0,
+  "partialCount": 0,
+  "noFailCompliant": true,
+  "g6Interpretation": "Per recovery-guide §6 hard rule '22 条合规无 fail': satisfied when failCount==0. Residual disclosures remain in individual notes and cve-scan.json.",
+  "rules": [
+    {
+      "id": "SD-01",
+      "title": "外部入口认证",
+      "v4PriorStatus": "na",
+      "status": "pass",
+      "checks": {
+        "loopbackOnlyBinding": true,
+        "constantTimeTokenCheck": true,
+        "authCheckedBeforeJobAndGenerateRoutes": true,
+        "originDeniedBeforeBusiness": true,
+        "testsCoverAuthAndOrigin": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeAuth.kt",
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt"
+      ],
+      "notes": "v4 原标 na（当时规划无监听入口）；v0.4.0 本地桥仅绑 127.0.0.1 且有 token + Origin 校验，按实际控制判 pass（v4 注明若引入本地监听转为需认证，现已满足认证）。"
+    },
+    {
+      "id": "SD-02",
+      "title": "对象级授权",
+      "v4PriorStatus": "partial",
+      "status": "pass",
+      "checks": {
+        "tokenBeforeAllNonHealthRoutes": true,
+        "unguessableJobIds": true,
+        "jobRouteIdWhitelist": true,
+        "unknownJob404Tested": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt",
+        "bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeW17SecurityTest.kt"
+      ],
+      "notes": "单用户本机回环范围：所有非 health 资源均需有效会话 token，jobId 为 UUIDv4 且走 ID 白名单，越界/不存在资源 404。"
+    },
+    {
+      "id": "SD-03",
+      "title": "密钥管理",
+      "v4PriorStatus": "na",
+      "status": "pass",
+      "checks": {
+        "secureRandom32Bytes": true,
+        "modePrivateStorage": true,
+        "noHardcodedTokenInSources": true,
+        "notInLocalStorage": true,
+        "tokenRegexValidation": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "app/src/main/java/dev/pdfblitzkrieg/TokenStore.kt",
+        "app/src/main/AndroidManifest.xml",
+        "userscript/src/bridge.ts"
+      ],
+      "notes": "不持有服务端密钥或硬编码凭据；本地 bearer token 256 位 SecureRandom、MODE_PRIVATE + allowBackup=false 保存，不写页面 localStorage（token 存储采用 Android UID 私有沙箱而非额外 Keystore 加密，已在 SPEC §9.1 明示）。"
+    },
+    {
+      "id": "SD-04",
+      "title": "传输层 TLS",
+      "v4PriorStatus": "na",
+      "status": "na",
+      "checks": {
+        "loopbackOnlySocket": true,
+        "noNetworkHttpFetchInBridge": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt",
+        "app/src/main/res/xml/network_security.xml"
+      ],
+      "notes": "有依据 na：桥只在 Linux 内核 loopback 127.0.0.1 通信，不经外部网络链路；无服务间 TLS 通信，外部网页 TLS 由浏览器自身负责（若将来改为非回环监听则谓词失败转 fail）。"
+    },
+    {
+      "id": "SD-05",
+      "title": "静态加密",
+      "v4PriorStatus": "partial",
+      "status": "pass",
+      "checks": {
+        "privateStagingDirAndCleanup": true,
+        "allowBackupFalse": true,
+        "outputCleanupExists": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "core/src/main/java/dev/pdfblitzkrieg/core/PdfWriter.kt",
+        "app/src/main/java/dev/pdfblitzkrieg/OutputStore.kt",
+        "SPEC.md §9.3"
+      ],
+      "notes": "边界明示：临时 PDF 中间文件存 App 私有 cacheDir 唯一子目录并在 finally 删除 + 孤儿清理；设备静态加密依赖 Android FBE。用户主动导出到 Downloads 的 PDF 按产品功能是明文可移植 PDF（SPEC §9.3 明示残余，不谎称加密了用户成品 PDF）。"
+    },
+    {
+      "id": "SD-06",
+      "title": "输入校验与边界",
+      "v4PriorStatus": "partial",
+      "status": "pass",
+      "checks": {
+        "contentLengthAndSizeAndTransferEncodingGuards": true,
+        "bodyDeadlineAndStrictUtf8": true,
+        "imagePrecheckBeforeDecode": true,
+        "httpHttpsOnlySourceUrlAndUri": true,
+        "strictTests": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt",
+        "core/src/main/java/dev/pdfblitzkrieg/core/Contract.kt",
+        "core/src/main/java/dev/pdfblitzkrieg/core/ContractV4.kt"
+      ],
+      "notes": "URL scheme 仅 http/https、拒绝 userInfo 与控制字符；50MiB 请求、5MiB 单图解码头预检、20s body deadline、严格 UTF-8 与参数类型/预算 schema。"
+    },
+    {
+      "id": "SD-07",
+      "title": "安全审计日志",
+      "v4PriorStatus": "fail",
+      "status": "pass",
+      "checks": {
+        "persistentAuditStoreImplemented": true,
+        "auditWiredToJobLifecycle": true,
+        "auditWiredToBridgeLifecycle": true,
+        "auditTestsVerifyNoSecrets": true,
+        "specDocumentsAudit": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/AuditRecordStore.kt",
+        "bridge/src/test/java/dev/pdfblitzkrieg/bridge/AuditRecordStoreTest.kt",
+        "SPEC.md §9.2"
+      ],
+      "notes": "本地私有 JSONL 审计：时间戳、URL SHA-256、脚本版本、状态与计数；单行轮转磁盘上界；JVM 测试实测不含 URL/异常正文/token。"
+    },
+    {
+      "id": "SD-08",
+      "title": "限流/背压",
+      "v4PriorStatus": "partial",
+      "status": "pass",
+      "checks": {
+        "boundedThreadPool": true,
+        "jobBusyBackpressure": true,
+        "singlePdfSemaphore": true,
+        "threadCapTest": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt",
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/JobStore.kt"
+      ],
+      "notes": "8/24 线程 + 有界队列背压关连接、单活跃任务 409、输出信号量互斥、任务看门狗超时。"
+    },
+    {
+      "id": "SD-09",
+      "title": "错误信息不泄露",
+      "v4PriorStatus": "fail",
+      "status": "pass",
+      "checks": {
+        "bridgeServerNoRawErrorMessage": true,
+        "jobStoreNoRawErrorMessage": true,
+        "appNoRawErrorMessageInUiLogs": true,
+        "fixedHttpErrorBodyMap": true,
+        "leakRegressionTests": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/ErrorSanitizer.kt",
+        "bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeW17SecurityTest.kt"
+      ],
+      "notes": "所有 HTTP 错误体与失败 job.reason 仅使用固定 code/文案映射，测试注入含路径与 token 的异常消息断言零泄漏。"
+    },
+    {
+      "id": "SD-10",
+      "title": "依赖锁定与漏洞扫描",
+      "v4PriorStatus": "fail",
+      "status": "pass",
+      "checks": {
+        "gradleLockAllEnabledAndLockfilesPresent": true,
+        "npmIntegrityComplete": true,
+        "osvScanCompletedCleanRuntime": true,
+        "osvCleanExecutableScopes": true,
+        "scanMatchesCurrentLockfileHashes": true,
+        "cveScanToolCommitted": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "build.gradle.kts",
+        "core/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "app/gradle.lockfile",
+        "verifier/tool/cve_scan.py",
+        "benchmark/v040/results/cve-scan.json"
+      ],
+      "notes": "实测 OSV 复扫：runtime 0 漏洞、可执行编译/测试类路径 0 漏洞，锁文件 SHA-256 与当前 lockfile 匹配；脚本保留 65 条仅元数据与 Gradle _internal 内部配置的残余记录并逐条列出 configurations（SPEC §9.3 如实披露，未宣称 lockfile 文本零命中）。"
+    },
+    {
+      "id": "SD-11",
+      "title": "管理面隔离",
+      "v4PriorStatus": "na",
+      "status": "na",
+      "checks": {
+        "onlyLocalBridgeServiceInManifest": true,
+        "noAdminPortInBridge": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "app/src/main/AndroidManifest.xml",
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt"
+      ],
+      "notes": "有依据 na：无管理后台或远程管理面；App 内仅有这一个非导出本地桥前台服务。"
+    },
+    {
+      "id": "SD-12",
+      "title": "LLM/Agent 成本循环上限",
+      "v4PriorStatus": "na",
+      "status": "na",
+      "checks": {
+        "noLlmDepsInGradle": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "app/build.gradle.kts",
+        "core/build.gradle.kts",
+        "bridge/build.gradle.kts"
+      ],
+      "notes": "有依据 na：产品不含 LLM/Agent 组件或推理 API 依赖。"
+    },
+    {
+      "id": "A01",
+      "title": "访问控制失效",
+      "v4PriorStatus": "partial",
+      "status": "pass",
+      "checks": {
+        "denyByDefaultUnknownRoute404": true,
+        "methodAllowlist405": true,
+        "bridgeOffByDefault": true,
+        "pairingConfirmationBeforeAdopt": true,
+        "noWebViewOrJsBridge": true,
+        "noSilentModeSwitchOnRisk": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt",
+        "app/src/main/java/dev/pdfblitzkrieg/BridgeForegroundService.kt",
+        "app/src/test/java/dev/pdfblitzkrieg/PairingAndShareTest.kt"
+      ],
+      "notes": "本地桥默认关闭、deny-by-default 路由/方法/Origin、token 门控与配对确认弹窗；模式切换同样有原生反静默契约门禁。"
+    },
+    {
+      "id": "A02",
+      "title": "加密失败",
+      "v4PriorStatus": "partial",
+      "status": "pass",
+      "checks": {
+        "tempFilesInPrivateWorkDirDeletedFinally": true,
+        "pathSafetyCanonicalNoSymlink": true,
+        "tokenNotLoggedInUi": true,
+        "networkCleartextBlockedExceptLoopback": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "core/src/main/java/dev/pdfblitzkrieg/core/PathSafety.kt",
+        "core/src/main/java/dev/pdfblitzkrieg/core/PdfWriter.kt",
+        "app/src/main/res/xml/network_security.xml"
+      ],
+      "notes": "同 SD-05 的边界：中间明文临时文件在 App 私有目录即时清理并防符号链接/路径逃逸；Downloads 成品 PDF 为用户主动导出的明文文档（SPEC §9.3 明示）。"
+    },
+    {
+      "id": "A03",
+      "title": "注入",
+      "v4PriorStatus": "fail",
+      "status": "pass",
+      "checks": {
+        "noShellExecutionPrimitives": true,
+        "noSqlOrRawFilePathFromRequest": true,
+        "strictJsonSchemaAndUriSchemes": true,
+        "logInjectionSingleLineGuard": true,
+        "pathTraversalTestsPassDefined": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "core/src/main/java/dev/pdfblitzkrieg/core/PathSafety.kt",
+        "core/src/main/java/dev/pdfblitzkrieg/core/Contract.kt",
+        "bridge/src/test/java/dev/pdfblitzkrieg/bridge/BridgeW17SecurityTest.kt"
+      ],
+      "notes": "零 shell/Runtime.exec、零 SQL、PDF 路径不来自请求字符串拼接；所有结构化参数经严格类型/正则/schema 校验，reason 防换行日志注入。"
+    },
+    {
+      "id": "A04",
+      "title": "不安全设计",
+      "v4PriorStatus": "partial",
+      "status": "pass",
+      "checks": {
+        "specThreatModelAndSafeModes": true,
+        "failClosedTestsExist": true,
+        "trustedRasterFailClosedCode": true,
+        "antiForgeryAttestationRules": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "SPEC.md",
+        "userscript/src/raster-capture.ts",
+        "userscript/src/main.ts",
+        "userscript/test/v040.test.mjs"
+      ],
+      "notes": "滥用场景（恶意网页、无受信任面、伪造像素 PASS、静默切模式）写入 SPEC 并在代码与自动化测试中 fail-closed。"
+    },
+    {
+      "id": "A05",
+      "title": "安全配置错误",
+      "v4PriorStatus": "partial",
+      "status": "pass",
+      "checks": {
+        "manifestSecurityFlags": true,
+        "networkSecurityConfigLoopbackOnly": true,
+        "noWebViewJsInterfaceExportedSurface": true,
+        "defaultBridgeDisabled": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "app/src/main/AndroidManifest.xml",
+        "app/src/main/res/xml/network_security.xml",
+        "app/src/main/java/dev/pdfblitzkrieg/BridgeForegroundService.kt"
+      ],
+      "notes": "App 不含 WebView（比调 WebView 设置更强）；桥默认关闭且非导出、allowBackup=false、非 loopback 明文全禁。"
+    },
+    {
+      "id": "A06",
+      "title": "脆弱过时组件",
+      "v4PriorStatus": "fail",
+      "status": "pass",
+      "checks": {
+        "runtimeCveZeroFromRealOsv": true,
+        "executableScopeCveZero": true,
+        "bcBumpedFrom172To185": true,
+        "runtimeClasspathsCleanProvenByResolvedSet": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "core/build.gradle.kts",
+        "benchmark/v040/results/cve-scan.json",
+        "verifier/tool/cve_scan.py"
+      ],
+      "notes": "首扫真发现并修复了打进 APK 的 BouncyCastle 1.72（13 个 CVE）与测试 guava/org.json、构建工具链 npm 漏洞；最终 runtime 与可执行类路径 OSV 0 命中。元数据与 Gradle _internal 内部配置的残余记录全量披露于 cve-scan.json 与 SPEC §9.3（不进 APK、不加载执行）。"
+    },
+    {
+      "id": "A07",
+      "title": "身份认证失败",
+      "v4PriorStatus": "na",
+      "status": "na",
+      "checks": {
+        "noAccountSystem": true,
+        "randomBearerTokenHighEntropy": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "app/src/main/java/dev/pdfblitzkrieg/TokenStore.kt",
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeAuth.kt"
+      ],
+      "notes": "有依据 na：产品无用户账户/登录口令体系；本地访问仅使用 256 位随机 bearer token（常量时间比较），不属于可撞库口令认证。"
+    },
+    {
+      "id": "A08",
+      "title": "软件/数据完整性",
+      "v4PriorStatus": "partial",
+      "status": "pass",
+      "checks": {
+        "dependencyLockfilesAndNpmIntegrity": true,
+        "sbomInventoryPresentWithHash": true,
+        "fontSha256EnforcedAtBuild": true,
+        "snapshotAndContentFingerprint": true,
+        "specReleaseHashPlan": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "core/build.gradle.kts",
+        "benchmark/v040/results/dependency-inventory.json",
+        "userscript/src/contract-v4.ts"
+      ],
+      "notes": "依赖锁 + lock integrity + SBOM 清单哈希 + 字体构建期 SHA-256 门禁 + 包络 snapshotId/内容指纹 + 发布脚本 SHA-256 与固定 scriptCommit 与 APK SHA-256。"
+    },
+    {
+      "id": "A09",
+      "title": "安全日志与监控",
+      "v4PriorStatus": "fail",
+      "status": "pass",
+      "checks": {
+        "auditStoreJsonlWithRotation": true,
+        "noRawThrowableInServiceLogs": true,
+        "auditTestsCoverRedactionAndLifecycle": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/AuditRecordStore.kt",
+        "app/src/main/java/dev/pdfblitzkrieg/BridgeForegroundService.kt",
+        "bridge/src/test/java/dev/pdfblitzkrieg/bridge/AuditRecordStoreTest.kt"
+      ],
+      "notes": "同 SD-07 的本地脱敏审计与生命周期事件 + 日志仅打异常类别名不打印原文。"
+    },
+    {
+      "id": "A10",
+      "title": "SSRF",
+      "v4PriorStatus": "na",
+      "status": "na",
+      "checks": {
+        "bridgeAndPdfNeverFetchUrls": true,
+        "sourceUrlHttpOnlyNeverDereferenced": true
+      },
+      "failedChecks": [],
+      "evidence": [
+        "core/src/main/java/dev/pdfblitzkrieg/core/Contract.kt",
+        "bridge/src/main/java/dev/pdfblitzkrieg/bridge/BridgeServer.kt"
+      ],
+      "notes": "有依据 na：桥与 App PDF 写入路径从不根据传入 URL 发起任何网络请求（契约明示 No URL is ever dereferenced）；图片以 Base64 字节随 JSON 提交，链接仅作为注解 URI 字符串写入 PDF，永不代取内网/元数据地址。"
+    }
+  ]
+}

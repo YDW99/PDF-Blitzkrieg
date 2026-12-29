@@ -8,12 +8,20 @@ android {
         applicationId = "dev.pdfblitzkrieg"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "0.3.34"
+        versionCode = 44
+        versionName = "0.4.0-rc.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
     buildFeatures { buildConfig = true }
+    packaging {
+        resources {
+            // BouncyCastle jdk18on jars are multi-release jars; versioned META-INF entries are not used on Android.
+            excludes += setOf("META-INF/versions/**", "module-info.class")
+            // Identical Bouncy Castle licence text ships once (kept in APK).
+            pickFirsts += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md")
+        }
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }

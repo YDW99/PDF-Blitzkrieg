@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>Embedded Frame Child</title>
+<style>body{margin:0;padding:10px;font:15px/1.4 system-ui,sans-serif;background:#eef6ff;color:#123456}</style>
+</head>
+<body>
+<div id="t" style="font-weight:700;font-size:17px">Embedded frame text</div>
+<p>iframe 内部可见文字行（跨源时对父页面脚本不可读）</p>
+<img src="/icons.svg" width="20" height="20" alt="">
+<script>
+  const label = new URLSearchParams(location.search).get("label");
+  if (label) document.getElementById("t").textContent = label;
+</script>
+</body>
+</html>

@@ -82,7 +82,8 @@ class JobStoreTest {
         val id = store.submit(contract())
         val job = store.await(id, 2_000)!!
         assertEquals(JobStore.State.FAILED, job.state)
-        assertEquals("disk full", job.reason)
+        assertEquals("Storage or file I/O error during PDF generation", job.reason)
+        assertTrue(!job.reason!!.contains("disk full"))
         assertEquals(1, output.aborts)
         assertEquals(null, job.contract.get())
     }
@@ -97,7 +98,8 @@ class JobStoreTest {
         val id = store.submit(contract())
         val job = store.await(id, 2_000)!!
         assertEquals(JobStore.State.FAILED, job.state)
-        assertEquals("real renderer failure", job.reason)
+        assertEquals("PDF generation failed", job.reason)
+        assertTrue(!job.reason!!.contains("real renderer failure"))
         assertEquals(1, output.aborts)
     }
 

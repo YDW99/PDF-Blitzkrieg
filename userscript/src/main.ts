@@ -7,6 +7,12 @@ import type { ExtractionResult } from "./extractor";
 import { preparePage } from "./readiness";
 import { captureVisualDocument, normalizeImageResource } from "./visual";
 import { captureStructuredDocument } from "./structured";
+import { detectCaptureRisks, buildModeRiskRecord } from "./mode-policy";
+import type { RiskAssessment } from "./mode-policy";
+import { captureVisualCompleteDocument } from "./raster-capture";
+import type { RasterCaptureOptions, TrustedRasterProvider } from "./raster-capture";
+import { buildDefaultEnvelope, cleanSingleLine, finalizeLosses, safeSourceUrl } from "./contract-v4";
+import type { LossItem, ModeRiskRecord, SelectedMode } from "./contract-v4";
 import {
   computeContentGeometry,
   confirmPrintOptions,
@@ -18,7 +24,7 @@ import {
   validatePrintOptions,
 } from "./print-options";
 
-const SCRIPT_VERSION = "0.3.34";
+export const SCRIPT_VERSION = "0.4.0-rc.1";
 const BUTTON_ID = "pdf-blitzkrieg-generate";
 const STYLE_ID = "pdf-blitzkrieg-style";
 const IMAGE_CONCURRENCY = 4;
@@ -26,7 +32,9 @@ const PAGE_BUDGET_MS = 180_000;
 const IMAGE_BUDGET_MS = 90_000;
 const TOTAL_BUDGET_MS = 8 * 60_000;
 
-type LayoutMode = "structured" | "visual" | "article";
+export type LayoutMode = "structured" | "visual-complete" | "article";
+type StoredLayoutMode = LayoutMode;
+export interface ModeChoiceDecision { mode: SelectedMode; limitationsPresented?: boolean }
 type Job = Record<string, any>;
 type BridgeTransport = {
   findBridge: () => Promise<number | null>;
@@ -44,13 +52,87 @@ export interface WorkflowDependencies {
   captureVisualDocument?: typeof captureVisualDocument;
   preparePage?: typeof preparePage;
   openBridgeApp?: () => void;
+  /** Q1/Q2/Q8 mode-policy hooks (defaults use read-only detector and native prompt). */
+  detectRisks?: (doc: Document) => RiskAssessment;
+  chooseMode?: (assessment: RiskAssessment, currentMode: StoredLayoutMode) => ModeChoiceDecision | null | Promise<ModeChoiceDecision | null>;
+  notifyLimitations?: (assessment: RiskAssessment) => boolean;
+  captureTrustedRaster?: (doc: Document, options: RasterCaptureOptions) => Promise<ExtractionResult>;
+  trustedRasterProvider?: TrustedRasterProvider;
+  rasterImageFormat?: "png" | "jpeg";
+  /** Q1/Q2: default false = never silently switch to article on semantic failure. */
+  allowArticleFallbackOnError?: boolean;
+  /** Benchmark harness marker: records choiceSource="benchmark-explicit" while still invoking chooser with full prompt. */
+  benchmarkExplicitChoice?: boolean;
+  explicitModeChoice?: ModeChoiceDecision | (() => ModeChoiceDecision | null);
 }
 
 let menusRegistered = false;
 
 function layoutMode(): LayoutMode {
   const saved = readValue<string>("layoutMode", "structured");
-  return saved === "visual" || saved === "article" ? saved : "structured";
+  return saved === "article" || saved === "visual-complete" ? saved : "structured";
+}
+
+/** Default interactive prompt (Q1): throws MODE_PROMPT_REQUIRED if host has no prompt rather than silently picking. */
+export function defaultPromptModeChoice(assessment: RiskAssessment, currentMode: LayoutMode): ModeChoiceDecision | null {
+  const globalPrompt = typeof prompt === "function" ? prompt.bind(globalThis) : null;
+  const windowPrompt = typeof window !== "undefined" && typeof window.prompt === "function" ? window.prompt.bind(window) : null;
+  const promptFn = globalPrompt || windowPrompt;
+  if (!promptFn) throw new Error("MODE_PROMPT_REQUIRED");
+  const defaultAnswer = currentMode === "article" ? "3" : currentMode === "visual-complete" ? "2" : "1";
+  const message = `${assessment.promptText}
+
+请输入 1 = 语义模式，2 = 视觉完备模式，3 = 正文重排（点取消则不生成）：`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const raw = promptFn(message, defaultAnswer);
+    if (raw === undefined) throw new Error("MODE_PROMPT_REQUIRED");
+    if (raw === null) return null;
+    const value = String(raw).trim().toLowerCase();
+    if (value === "1" || value === "semantic") return { mode: "semantic" };
+    if (value === "2" || value === "visual-complete" || value === "visual") return { mode: "visual-complete" };
+    if (value === "3" || value === "article") return { mode: "article" };
+  }
+  throw new Error("MODE_PROMPT_INVALID");
+}
+
+/** Presents semantic-mode coverage limitations visibly (alert and/or on-page status panel). */
+export function defaultNotifyLimitations(assessment: RiskAssessment, doc?: Document): boolean {
+  const d = doc || (typeof document !== "undefined" ? document : null);
+  const text = [
+    "你已选择语义模式。本页命中了需要视觉保真或受信任栅格面的特征，语义模式的覆盖范围与限制如下：",
+    ...assessment.features.map(f => `- ${assessment.reasons[f] || f}`),
+    "",
+    "语义模式只承诺文本可搜、链接可点、排版几何与 losses 账本，不承诺与原网页像素一致；",
+    "不可得区域标为 OPAQUE_* 或显式降级并逐条写入 losses 账本。",
+  ].join("\n");
+  let shown = false;
+  try { if (typeof alert === "function") { alert(text); shown = true; } } catch { /* alert may be blocked */ }
+  if (!shown && d?.defaultView) {
+    try { if (typeof d.defaultView.alert === "function") { d.defaultView.alert(text); shown = true; } } catch { /* ignore */ }
+  }
+  if (d && d.documentElement) {
+    try {
+      const panel = d.createElement("div");
+      panel.setAttribute("role", "status");
+      panel.setAttribute("data-blitzkrieg-limitations", "1");
+      panel.style.cssText = "position:fixed;left:12px;bottom:64px;max-width:min(90vw,520px);max-height:35vh;overflow:auto;z-index:2147483646;background:#17243b;color:#fff;padding:12px 14px;border-radius:10px;font:13px/1.5 system-ui;white-space:pre-wrap";
+      panel.textContent = text;
+      d.documentElement.appendChild(panel);
+      const timer = setTimeout(() => { try { panel.remove(); } catch { /* ignore */ } }, 12_000);
+      (timer as unknown as { unref?: () => void }).unref?.();
+      shown = true;
+    } catch { /* DOM unavailable */ }
+  }
+  return shown;
+}
+
+function pushContractLoss(extracted: ExtractionResult, entry: LossItem): void {
+  extracted.contract.losses = finalizeLosses([...(extracted.contract.losses || []), entry]);
+  if (extracted.contract.attestation) {
+    if (extracted.contract.attestation.scope !== "reference-raster") extracted.contract.attestation.status = "PARTIAL";
+  } else {
+    extracted.contract.attestation = { status: "PARTIAL", scope: "contract-geometry", referenceRasterizer: "", dpi: 0, mad: null, deltaGt8Ratio: null };
+  }
 }
 
 function token(): string {
@@ -128,17 +210,36 @@ export function install(): void {
       try { openBridgeApp(true); } catch { /* manual instructions below */ }
       alert("已尝试拉起 PDF Blitzkrieg App。若未自动打开，请手动打开 App 复制令牌，或使用菜单「设置本地桥令牌」粘贴。");
     });
-    GM_registerMenuCommand("使用元素保真布局（默认）", () => {
+    GM_registerMenuCommand("语义模式（文本可选/链接可点，默认）", () => {
       writeValue("layoutMode", "structured");
-      alert("已选择元素保真：文本、图片、图标和容器按原顺序独立输出");
+      alert("已选择语义模式：文本可选可搜、链接可点、标题生成书签、支持文本/复选/下拉表单域；不承诺像素一致。命中风险特征时仍会先提示限制并由你确认。");
     });
-    GM_registerMenuCommand("使用整页快照（兼容模式）", () => {
-      writeValue("layoutMode", "visual");
-      alert("已选择整页快照：保留外观，但页面主体是位图，仅建议兼容复杂页面时使用");
+    GM_registerMenuCommand("视觉完备模式（受信任栅格面）", () => {
+      writeValue("layoutMode", "visual-complete");
+      alert("已选择视觉完备模式：通过受信任栅格面保留合成像素并叠加可搜索文字层。需要扩展截图或调试协议等受信任入口；纯油猴页面没有受信任面时会明确提示不可用，不会用 SVG 克隆冒充。");
     });
-    GM_registerMenuCommand("使用正文重排（文章模式）", () => {
+    GM_registerMenuCommand("正文重排（文章模式）", () => {
       writeValue("layoutMode", "article");
-      alert("已选择正文重排：适合文章阅读，不保留网页原版布局");
+      alert("已选择正文重排：适合文章阅读，重排为标题/段落/表格，不保留网页原版布局");
+    });
+    GM_registerMenuCommand("包络策略（document 默认／viewport-sequence）", () => {
+      const ans = prompt("选择包络策略：\n1 = document（默认稳健：滚动懒加载回顶、fixed 只留一份、H_cap=20000px 或 200 页）\n2 = viewport-sequence（逐屏视口策略，固定层按屏呈现）", readValue<string>("envelopeStrategy", "document") === "viewport-sequence" ? "2" : "1");
+      if (ans === null) return;
+      const v = ans.trim().toLowerCase();
+      if (v === "1" || v === "document") { writeValue("envelopeStrategy", "document"); alert("已选择 document 稳健包络"); }
+      else if (v === "2" || v === "viewport-sequence") { writeValue("envelopeStrategy", "viewport-sequence"); alert("已选择 viewport-sequence 逐屏包络（策略差异会写入包络字段与账本）"); }
+      else alert("输入无效，未修改包络策略");
+    });
+    GM_registerMenuCommand("可见态策略（visible 自然可见／expand-all 展开静态折叠）", () => {
+      const ans = prompt("选择可见态策略（Q4）：\n1 = visible（默认保存当前自然可见态，不模拟 hover/focus/点击）\n2 = expand-all（静态展开 <details> 等折叠块并记包络账本；JS 驱动的 Tab/折叠不执行）", readValue<string>("interactionState", "visible") === "expand-all" ? "2" : "1");
+      if (ans === null) return;
+      const v = ans.trim().toLowerCase();
+      if (v === "1" || v === "visible") { writeValue("interactionState", "visible"); alert("已选择当前自然可见态（默认稳健）"); }
+      else if (v === "2" || v === "expand-all") { writeValue("interactionState", "expand-all"); alert("已选择展开全部静态折叠入口（仅限静态规则，不执行网页脚本交互）"); }
+      else alert("输入无效，未修改可见态策略");
+    });
+    GM_registerMenuCommand("广色域／ICC 色彩策略说明", () => {
+      alert("默认色彩策略（Q7）：统一按 sRGB 输出（探针 6/6 口径），检测到 display-p3/rec2020 时提示并在 losses 中落 L2 宽色域账本（WIDE_GAMUT_L2）。\n\n广色域/ICC 捕获入口当前未开放：按 Q7 拍板，必须等目标真机与目标阅读器验证通过（当前设备矩阵为 NOT_RUN）后才开放，本菜单不会静默启用未经证实的能力。");
     });
     GM_registerMenuCommand("打印选项（纸张／方向／边距／页范围）", () => {
       const paperInput = prompt("纸张：a4 或 letter", readValue("printPaper", DEFAULT_PAPER));
@@ -217,6 +318,15 @@ export class Workflow {
   private readonly captureVisualFn: typeof captureVisualDocument;
   private readonly preparePageFn: typeof preparePage;
   private readonly openAppFn: () => void;
+  private readonly detectRisksFn: (doc: Document) => RiskAssessment;
+  private readonly chooseModeFn?: WorkflowDependencies["chooseMode"];
+  private readonly notifyLimitationsFn: (assessment: RiskAssessment) => boolean;
+  private readonly captureTrustedRasterFn: (doc: Document, options: RasterCaptureOptions) => Promise<ExtractionResult>;
+  private readonly trustedRasterProvider?: TrustedRasterProvider;
+  private readonly rasterImageFormat: "png" | "jpeg";
+  private readonly allowArticleFallbackOnError: boolean;
+  private readonly benchmarkExplicitChoice: boolean;
+  explicitModeChoice?: ModeChoiceDecision | (() => ModeChoiceDecision | null);
 
   constructor(private readonly button: HTMLButtonElement, deps: WorkflowDependencies = {}) {
     this.transport = {
@@ -232,6 +342,15 @@ export class Workflow {
     this.captureVisualFn = deps.captureVisualDocument ?? captureVisualDocument;
     this.preparePageFn = deps.preparePage ?? preparePage;
     this.openAppFn = deps.openBridgeApp ?? (() => openBridgeApp(false));
+    this.detectRisksFn = deps.detectRisks ?? detectCaptureRisks;
+    this.chooseModeFn = deps.chooseMode;
+    this.notifyLimitationsFn = deps.notifyLimitations ?? ((a: RiskAssessment) => defaultNotifyLimitations(a, document));
+    this.captureTrustedRasterFn = deps.captureTrustedRaster ?? captureVisualCompleteDocument;
+    this.trustedRasterProvider = deps.trustedRasterProvider;
+    this.rasterImageFormat = deps.rasterImageFormat ?? "png";
+    this.allowArticleFallbackOnError = deps.allowArticleFallbackOnError === true;
+    this.benchmarkExplicitChoice = deps.benchmarkExplicitChoice === true;
+    this.explicitModeChoice = deps.explicitModeChoice;
   }
 
   private status(text: string): void {
@@ -320,7 +439,14 @@ export class Workflow {
           const print = printOptionsFromStorage(readValue);
           const geometry = computeContentGeometry(print);
           const ratio = geometry.contentRatio;
+          const envelopeStrategy = readValue<string>("envelopeStrategy", "document") === "viewport-sequence" ? "viewport-sequence" : "document";
+          const interactionState = readValue<string>("interactionState", "visible") === "expand-all" ? "expand-all" : "visible";
+          let activeRiskRecord: ModeRiskRecord = {
+            riskFeatures: [], promptShown: false, selectedMode: "semantic",
+            choiceSource: "default-no-risk", limitationsPresented: false, semanticLimitCodes: [],
+          };
           const attachPrint = (extracted: ExtractionResult): ExtractionResult => {
+            extracted.contract.version = 4;
             extracted.contract.meta.print = {
               paper: print.paper,
               orientation: print.orientation,
@@ -329,55 +455,127 @@ export class Workflow {
             };
             // Lets the bridge/App detect an outdated userscript in the browser.
             extracted.contract.meta.scriptVersion = SCRIPT_VERSION;
+            extracted.contract.meta.sourceUrl = safeSourceUrl(extracted.contract.meta.sourceUrl || document.location?.href || "");
+            extracted.contract.meta.risk = activeRiskRecord;
+            extracted.contract.meta.envelope = buildDefaultEnvelope({
+              ...(extracted.contract.meta.envelope || {}),
+              strategy: envelopeStrategy,
+              interactionState,
+            });
             if (preparationWarnings.length) extracted.warnings.push(...preparationWarnings);
             return extracted;
           };
-          if (layoutMode() === "article") {
+
+          // Q1/Q2/Q8: read-only auto-detection, mandatory user choice on risky pages, no silent mode switch.
+          const assessment = this.detectRisksFn(document);
+          let chosenMode: SelectedMode;
+          let promptShown = false;
+          let choiceSource: ModeRiskRecord["choiceSource"] = "default-no-risk";
+          let decisionLimitations = false;
+
+          const explicit = this.explicitModeChoice;
+          if (explicit) {
+            const resolved = typeof explicit === "function" ? explicit() : explicit;
+            if (!resolved) throw new Error("CANCELLED");
+            chosenMode = resolved.mode;
+            decisionLimitations = Boolean(resolved.limitationsPresented);
+            // Host/benchmark caller explicitly supplied the choice on its own behalf via this hook.
+            promptShown = true;
+            choiceSource = "benchmark-explicit";
+          } else if (assessment.risky) {
+            let decision: ModeChoiceDecision | null = null;
+            if (this.chooseModeFn) {
+              decision = await this.chooseModeFn(assessment, layoutMode());
+              promptShown = true;
+              choiceSource = this.benchmarkExplicitChoice ? "benchmark-explicit" : "user";
+            } else {
+              decision = defaultPromptModeChoice(assessment, layoutMode());
+              promptShown = true;
+              choiceSource = "user";
+            }
+            if (!decision) throw new Error("CANCELLED");
+            chosenMode = decision.mode;
+            decisionLimitations = Boolean(decision.limitationsPresented);
+          } else {
+            const current = layoutMode();
+            chosenMode = current === "article" ? "article" : current === "visual-complete" ? "visual-complete" : "semantic";
+            choiceSource = current === "structured" ? "default-no-risk" : "explicit-menu";
+          }
+
+          let limitationsPresented = false;
+          if (assessment.risky && chosenMode === "semantic") {
+            limitationsPresented = decisionLimitations || this.notifyLimitationsFn(assessment);
+            if (!limitationsPresented) throw new Error("MODE_LIMITATIONS_NOT_SHOWN");
+          }
+          activeRiskRecord = buildModeRiskRecord(assessment, chosenMode, promptShown, choiceSource, limitationsPresented);
+
+          if (chosenMode === "article") {
             this.status("正在重排正文…");
             const extracted = this.extractDocumentFn(document);
             if (!extracted.contract.pages.some(page => page.blocks.length > 0)) throw new Error("EMPTY_PAGE");
             return attachPrint(extracted);
           }
-          const mode = layoutMode();
-          this.status(mode === "structured" ? "正在提取独立网页元素…" : "正在保留整页视觉快照…");
-          try {
-            if (mode === "structured") {
-              const structured = await this.captureStructuredFn(document, {
-                shouldCancel,
-                signal: cancelSignal,
-                onProgress: (completed, total) => {
-                  if (this.running && total > 0) this.status(`处理独立图标与局部内容 ${completed}/${total}…`);
-                },
-                contentRatio: ratio,
-              });
-              if (!structured.contract.pages.length) throw new Error("EMPTY_PAGE");
-              return attachPrint(structured);
-            }
-            const visual = await this.captureVisualFn(document, {
+
+          if (chosenMode === "visual-complete") {
+            this.status("正在通过受信任栅格面捕获视觉完备页面…");
+            const visual = await this.captureTrustedRasterFn(document, {
               shouldCancel,
               signal: cancelSignal,
               onProgress: (completed, total, phase) => {
-                if (!this.running) return;
-                this.status(phase === "resources"
-                  ? `内联视觉资源 ${completed}/${total}…`
-                  : `渲染网页切片 ${completed}/${total}…`);
+                if (!this.running || total <= 0) return;
+                this.status(phase === "resources" ? `受信任栅格资源 ${completed}/${total}…` : `受信任栅格切片 ${completed}/${total}…`);
               },
               contentRatio: ratio,
               contentWidth: geometry.contentWidth,
+              contentHeightPt: geometry.contentHeight,
+              envelopeStrategy,
+              interactionState,
+              imageFormat: this.rasterImageFormat,
+              riskRecord: activeRiskRecord,
+              ...(this.trustedRasterProvider ? { trustedRasterProvider: this.trustedRasterProvider } : {}),
             });
             if (!visual.contract.pages.length) throw new Error("EMPTY_PAGE");
             return attachPrint(visual);
+          }
+
+          this.status(assessment.risky ? "正在按你选择的语义模式提取（限制已展示并记帐）…" : "正在提取独立网页元素…");
+          try {
+            const structured = await this.captureStructuredFn(document, {
+              shouldCancel,
+              signal: cancelSignal,
+              onProgress: (completed, total) => {
+                if (this.running && total > 0) this.status(`处理独立图标与局部内容 ${completed}/${total}…`);
+              },
+              contentRatio: ratio,
+              envelopeStrategy,
+              interactionState,
+              riskRecord: activeRiskRecord,
+            });
+            if (!structured.contract.pages.length) throw new Error("EMPTY_PAGE");
+            if (assessment.risky) {
+              pushContractLoss(structured, {
+                code: "MODE_SEMANTIC_LIMIT", count: 1, bbox: null, mechanism: "M1", severity: "warn", category: "F1",
+                reason: `User explicitly chose semantic mode after semantic-mode limitations were presented for: ${assessment.features.join(", ")}`,
+              });
+            }
+            return attachPrint(structured);
           } catch (error) {
             const code = error instanceof Error ? error.message : "STRUCTURED_RENDER_FAILED";
-            if (code === "CANCELLED" || code === "PAGE_TIMEOUT") throw error;
-            console.warn(`PDF Blitzkrieg ${mode} capture failed; using article fallback`, error);
-            this.status(mode === "structured" ? "元素提取不可用，正在降级为正文重排…" : "视觉快照不可用，正在降级为正文重排…");
+            if (code === "CANCELLED" || code === "PAGE_TIMEOUT" || code === "TIMEOUT") throw error;
+            // Q1/Q2: never silently switch to article on failure unless caller explicitly enabled it.
+            if (!this.allowArticleFallbackOnError) throw error;
+            this.status("元素提取失败，按显式配置降级为正文重排…");
             const fallback = this.extractDocumentFn(document);
-            fallback.warnings.unshift(mode === "structured"
-              ? `元素保真生成失败（${code}），已降级为正文重排；PDF 不保留网页原布局`
-              : `整页快照生成失败（${code}），已降级为正文重排；PDF 不保留网页原版布局`);
+            fallback.warnings.unshift(`元素保真生成失败（${cleanSingleLine(code, 80)}），已按显式配置降级为正文重排（MODE_FALLBACK_EXPLICIT）；PDF 不保留网页原布局`);
             if (!fallback.contract.pages.some(page => page.blocks.length > 0)) throw new Error("EMPTY_PAGE");
-            return attachPrint(fallback);
+            pushContractLoss(fallback, {
+              code: "MODE_FALLBACK_EXPLICIT", count: 1, bbox: null, mechanism: "M3", severity: "warn", category: "F8",
+              reason: `Explicit allowArticleFallbackOnError=true enabled article fallback after semantic capture failed (${cleanSingleLine(code, 80)})`,
+            });
+            const out = attachPrint(fallback);
+            out.contract.meta.risk = activeRiskRecord;
+            out.contract.meta.captureMode = "article";
+            return out;
           }
         })(),
         new Promise<never>((_, reject) => {
@@ -406,11 +604,11 @@ export class Workflow {
         this.status(`处理图片 ${Math.min(completed + 1, extracted.images.length)}/${extracted.images.length}…`);
         try {
           let resource = await this.imageResourceFn(image, {
-            allowBrowserFormats: extracted.contract.version >= 2,
+            allowBrowserFormats: extracted.contract.version === 4,
             ...(this.cancelController ? { signal: this.cancelController.signal } : {}),
           });
           this.checkpoint();
-          if (extracted.contract.version >= 2) {
+          if (extracted.contract.version === 4) {
             resource = await this.normalizeImageFn(document, resource, this.cancelController ? { signal: this.cancelController.signal } : {});
           }
           this.checkpoint();
@@ -419,7 +617,15 @@ export class Workflow {
           extracted.contract.resources[image.ref] = resource;
         } catch (error) {
           if (this.cancelRequested || (error instanceof Error && ["CANCELLED", "TOO_LARGE"].includes(error.message))) throw error;
-          extracted.warnings.push(`已跳过图片 ${image.ref}`);
+          extracted.warnings.push(`已跳过图片 ${image.ref}（已记入 losses 账本）`);
+          // Synchronous block: atomic within this JS turn (no await inside the catch).
+          extracted.contract.losses = finalizeLosses([...(extracted.contract.losses || []), {
+            code: "IMAGE_RESOURCE_SKIPPED", count: 1, bbox: null, mechanism: "M4", severity: "warn",
+            reason: "Image failed to load/normalize and was omitted instead of drawing a blank box",
+          }]);
+          if (extracted.contract.attestation && extracted.contract.attestation.status === "PASS") {
+            extracted.contract.attestation.status = "PARTIAL";
+          }
           for (const page of extracted.contract.pages) {
             page.blocks = page.blocks.map((block: Record<string, any>) => {
               if (block.type === "layout" && Array.isArray(block.elements)) {
@@ -560,8 +766,9 @@ export class Workflow {
     const failedPages = Number(result.failedPages || 0);
     const warningCount = Number(result.warnings?.length || 0) + extracted.warnings.length + failedPages;
     this.button.style.background = warningCount ? "#a15c00" : "#18794e";
-    const layoutLabel = extracted.contract.meta.layout === "structured" ? "元素保真"
-      : extracted.contract.meta.layout === "visual" ? "整页快照" : "正文重排";
+    const layoutLabel = extracted.contract.meta.captureMode === "visual-complete" || extracted.contract.meta.layout === "visual-complete" ? "视觉完备"
+      : extracted.contract.meta.layout === "structured" ? "元素保真"
+      : extracted.contract.meta.layout === "visual" ? "视觉克隆（兼容）" : "正文重排";
     const savedHint = result.outputUri && !downloaded ? " · 已保存到 下载/PDF Blitzkrieg" : "";
     this.status(warningCount
       ? `${layoutLabel} PDF 已生成 · ${warningCount} 条警告${savedHint}`
@@ -657,6 +864,11 @@ export class Workflow {
       case "BRIDGE_DISCONNECTED": return "桥连接中断，请重新打开 App";
       case "RESULT_UNKNOWN": return "提交结果未知，请在 App 检查任务，未自动重发或下载";
       case "BRIDGE_API_UNAVAILABLE": return "请启用油猴脚本及 GM 请求权限";
+      case "MODE_PROMPT_REQUIRED": return "当前环境无法弹出模式选择提示，已停止生成（不会静默替你选择模式）";
+      case "MODE_PROMPT_INVALID": return "模式选择输入无效，已停止生成，请重新发起并选择 1/2/3";
+      case "MODE_LIMITATIONS_NOT_SHOWN": return "语义模式限制说明未能展示，已停止生成（不会在未说明限制时静默选语义）";
+      case "TRUSTED_SURFACE_UNAVAILABLE": return "当前入口没有受信任栅格截图面，不能承诺 U_ref 视觉原样：请在扩展/调试协议入口使用，或显式改选语义模式";
+      case "UNSUPPORTED_CONTRACT_VERSION": return "App 只支持 Contract v4，请升级 App 与油猴脚本到 v0.4.0-rc.1 及以上";
       default: return `生成失败：${code.slice(0, 90)}`;
     }
   }

@@ -46,14 +46,20 @@ object PdfForge {
     ): GenerationStats {
         val geometry = PageGeometry.from(contract.meta.print)
         val selection = PageSelection.parse(contract.meta.print.pageRange)
-        val writeLinks = contract.pages.any { page ->
+        val hasLinks = contract.pages.any { page ->
             page.blocks.filterIsInstance<Block.Layout>().any { it.links.isNotEmpty() }
         }
+        val hasOutlinesOrForms = contract.pages.any { page ->
+            page.blocks.any { block ->
+                block is Block.Heading || (block is Block.Layout && (block.headings.isNotEmpty() || block.formFields.isNotEmpty()))
+            }
+        }
+        val needsPostProcess = hasLinks || hasOutlinesOrForms
         val queue = BoundedPageQueue<PreparedChunk>(options.queueCapacity)
         val queueResidentBytes = AtomicLong(0L)
         val effectiveByteBudget = options.memoryBudgetBytes.coerceAtLeast(16L * 1024 * 1024)
         val writer = PdfWriter(
-            outputStream, task.cancellation, progress, writeLinks,
+            outputStream, task.cancellation, progress, needsPostProcess,
             options.linkContext, options.temporaryDirectory, geometry, selection,
         ) { releasedBytes ->
             queueResidentBytes.updateAndGet { current -> maxOf(0L, current - releasedBytes) }
@@ -73,7 +79,7 @@ object PdfForge {
             fun submitOne() {
                 val index = next++
                 val content = contract.pages[index]
-                pending.addLast(preparer!!.submit(Callable { engine.prepare(index, content, contract.resources) }))
+                pending.addLast(preparer!!.submit(Callable { engine.prepare(index, content, contract.resources, contract.version) }))
             }
 
             fun hasWindowCapacity(): Boolean =

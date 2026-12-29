@@ -30,7 +30,7 @@ class BridgeEndToEndTest {
             assertTrue(JSONObject(health.second).getBoolean("ok"))
 
             val body = """
-                {"contract":"pdf-blitzkrieg/page-content","version":1,
+                {"contract":"pdf-blitzkrieg/page-content","version":4,
                  "meta":{"title":"Bridge instrumentation"},"pages":[{"blocks":[
                    {"type":"heading","level":1,"text":"End to end"},
                    {"type":"paragraph","runs":[{"text":"Loopback request to MediaStore bytes."}]},

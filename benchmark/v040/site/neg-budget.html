@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>Negative links and budget</title>
+<style>body{margin:0;width:390px;font:14px/1.5 system-ui,sans-serif;background:#fff;color:#111;padding:8px}</style>
+</head>
+<body>
+<h1>负面集：危险 URL scheme 与链接预算账本</h1>
+<p>合法链接与安全锚点应保留，危险 scheme/userinfo/超长 URI 必须拒绝并记 LINK_SKIPPED 账本。</p>
+<p><a id="goodExternal" href="https://example.test/safe?x=1&amp;y=2">安全外部链接</a></p>
+<p><a id="badJs" href="javascript:alert(1)">危险 javascript 链接</a></p>
+<p><a id="badData" href="data:text/html,hello">危险 data 链接</a></p>
+<p><a id="badFile" href="file:///etc/passwd">危险 file 链接</a></p>
+<p><a id="badIntent" href="intent://scan">危险 intent 链接</a></p>
+<p><a id="badUserInfo" href="https://user:pass@example.test/private">含 userinfo 的链接</a></p>
+<p id="longHrefAnchor">超长 href 容器</p>
+<div style="height:21000px;background:linear-gradient(#eef,#ffe);padding:8px"><p>超长尾部内容 long tail beyond H_cap=20000</p></div>
+<script>
+  const a = document.createElement("a");
+  a.href = "https://example.test/" + "a".repeat(8300);
+  a.textContent = "超长 URI 链接 8300 字符";
+  document.getElementById("longHrefAnchor").appendChild(a);
+</script>
+</body></html>

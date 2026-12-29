@@ -60,7 +60,7 @@ test("structured capture emits independent text, image and decoration rather tha
   const { document } = dom.window;
   mockLayout(document);
   const result = await captureStructuredDocument(document);
-  assert.equal(result.contract.version, 3);
+  assert.equal(result.contract.version, 4);
   assert.equal(result.contract.meta.layout, "structured");
   assert.equal(result.images.length, 1);
   const block = result.contract.pages[0].blocks[0];
@@ -297,7 +297,7 @@ test("structured capture preserves links as block metadata, not draw operations"
     getClientRects() { return [rect(12, 25, 160, 20)]; },
   });
   const result = await captureStructuredDocument(document);
-  assert.equal(result.contract.version, 3);
+  assert.equal(result.contract.version, 4);
   const block = result.contract.pages[0].blocks[0];
   assert.equal(block.type, "layout");
   assert.ok(Array.isArray(block.links));

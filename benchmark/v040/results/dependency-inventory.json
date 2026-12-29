@@ -1,0 +1,2934 @@
+{
+  "generatedAt": "2026-12-29T05:55:30.893527+00:00",
+  "npmLockIntegrityChecked": true,
+  "gradleLockFiles": [
+    "app/gradle.lockfile",
+    "benchmark/inspector/gradle.lockfile",
+    "benchmark/runner/gradle.lockfile",
+    "bridge/gradle.lockfile",
+    "core/gradle.lockfile"
+  ],
+  "dependencies": [
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.annotation:annotation",
+      "version": "1.6.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.annotation:annotation",
+      "version": "1.7.0-beta01",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.annotation:annotation-experimental",
+      "version": "1.4.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.annotation:annotation-jvm",
+      "version": "1.6.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.annotation:annotation-jvm",
+      "version": "1.7.0-beta01",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.arch.core:core-common",
+      "version": "2.2.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.arch.core:core-runtime",
+      "version": "2.2.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.collection:collection",
+      "version": "1.0.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.concurrent:concurrent-futures",
+      "version": "1.1.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.concurrent:concurrent-futures-ktx",
+      "version": "1.1.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.core:core",
+      "version": "1.13.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.interpolator:interpolator",
+      "version": "1.0.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.lifecycle:lifecycle-common",
+      "version": "2.3.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.lifecycle:lifecycle-common",
+      "version": "2.6.2",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.lifecycle:lifecycle-runtime",
+      "version": "2.6.2",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.profileinstaller:profileinstaller",
+      "version": "1.3.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.startup:startup-runtime",
+      "version": "1.1.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.test.espresso:espresso-core",
+      "version": "3.6.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.test.espresso:espresso-idling-resource",
+      "version": "3.6.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.test.ext:junit",
+      "version": "1.2.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.test.services:storage",
+      "version": "1.5.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.test:core",
+      "version": "1.6.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.test:monitor",
+      "version": "1.7.2",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.test:runner",
+      "version": "1.6.2",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.tracing:tracing",
+      "version": "1.0.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.tracing:tracing",
+      "version": "1.1.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "androidx.versionedparcelable:versionedparcelable",
+      "version": "1.1.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.almworks.sqlite4java:sqlite4java",
+      "version": "1.0.392",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.ddms:ddmlib",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.emulator:proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-device-provider-ddmlib",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-device-provider-ddmlib-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-device-provider-gradle",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-device-provider-gradle-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-device-provider-profile",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-device-provider-profile-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-additional-test-output",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-additional-test-output-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-apk-installer",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-apk-installer-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-coverage",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-coverage-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-device-info",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-device-info-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-emulator-control",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-emulator-control-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-logcat",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-logcat-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-retention",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-host-retention-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-result-listener-gradle",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:android-test-plugin-result-listener-gradle-proto",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools.utp:utp-common",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools:annotations",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.android.tools:common",
+      "version": "31.7.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.android:annotations",
+      "version": "4.1.1.4",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.api.grpc:proto-google-common-protos",
+      "version": "2.17.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.auto.value:auto-value-annotations",
+      "version": "1.11.0",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.code.findbugs:jsr305",
+      "version": "3.0.2",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.code.gson:gson",
+      "version": "2.10.1",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.crypto.tink:tink",
+      "version": "1.7.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.errorprone:error_prone_annotation",
+      "version": "2.34.0",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.errorprone:error_prone_annotations",
+      "version": "2.18.0",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.errorprone:error_prone_annotations",
+      "version": "2.28.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.errorprone:error_prone_annotations",
+      "version": "2.50.0",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.guava:failureaccess",
+      "version": "1.0.1",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.guava:failureaccess",
+      "version": "1.0.2",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.guava:failureaccess",
+      "version": "1.0.3",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.guava:guava",
+      "version": "32.0.1-jre",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.guava:guava",
+      "version": "33.3.1-jre",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.guava:guava",
+      "version": "33.7.2-jre",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.guava:listenablefuture",
+      "version": "1.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.guava:listenablefuture",
+      "version": "9999.0-empty-to-avoid-conflict-with-guava",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.j2objc:j2objc-annotations",
+      "version": "2.8",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.j2objc:j2objc-annotations",
+      "version": "3.0.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.j2objc:j2objc-annotations",
+      "version": "3.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.protobuf:protobuf-java",
+      "version": "3.22.3",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.testing.platform:android-device-provider-local",
+      "version": "0.0.9-alpha02",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.testing.platform:android-driver-instrumentation",
+      "version": "0.0.9-alpha02",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.testing.platform:android-test-plugin",
+      "version": "0.0.9-alpha02",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.testing.platform:core",
+      "version": "0.0.9-alpha02",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.testing.platform:core-proto",
+      "version": "0.0.9-alpha02",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.testing.platform:launcher",
+      "version": "0.0.9-alpha02",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.testparameterinjector:test-parameter-injector",
+      "version": "1.18",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.ibm.icu:icu4j",
+      "version": "75.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.tom-roush:pdfbox-android",
+      "version": "2.0.27.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "commons-io:commons-io",
+      "version": "2.13.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "commons-logging:commons-logging",
+      "version": "1.2",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/inspector/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.grpc:grpc-api",
+      "version": "1.57.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.grpc:grpc-context",
+      "version": "1.57.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.grpc:grpc-core",
+      "version": "1.57.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.grpc:grpc-netty",
+      "version": "1.57.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.grpc:grpc-protobuf",
+      "version": "1.57.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.grpc:grpc-protobuf-lite",
+      "version": "1.57.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.grpc:grpc-stub",
+      "version": "1.57.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-buffer",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-codec",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-codec-http",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-codec-http2",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-codec-socks",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-common",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-handler",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-handler-proxy",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-resolver",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-transport",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-transport-native-unix-common",
+      "version": "4.1.93.Final",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.perfmark:perfmark-api",
+      "version": "0.26.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "javax.annotation:javax.annotation-api",
+      "version": "1.3.2",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "javax.inject:javax.inject",
+      "version": "1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "junit:junit",
+      "version": "4.13.2",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "net.java.dev.jna:jna",
+      "version": "5.6.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "net.java.dev.jna:jna-platform",
+      "version": "5.6.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "net.sf.kxml:kxml2",
+      "version": "2.3.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.apache.pdfbox:fontbox",
+      "version": "2.0.31",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/inspector/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.apache.pdfbox:pdfbox",
+      "version": "2.0.31",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/inspector/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.bouncycastle:bcpkix-jdk15to18",
+      "version": "1.72",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.bouncycastle:bcpkix-jdk18on",
+      "version": "1.85",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.bouncycastle:bcprov-jdk15to18",
+      "version": "1.72",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.bouncycastle:bcprov-jdk18on",
+      "version": "1.78.1",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.bouncycastle:bcprov-jdk18on",
+      "version": "1.85",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.bouncycastle:bcutil-jdk15to18",
+      "version": "1.72",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.bouncycastle:bcutil-jdk18on",
+      "version": "1.85",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.checkerframework:checker-qual",
+      "version": "3.33.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.checkerframework:checker-qual",
+      "version": "3.43.0",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.codehaus.mojo:animal-sniffer-annotations",
+      "version": "1.23",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.conscrypt:conscrypt-openjdk-uber",
+      "version": "2.5.2",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.hamcrest:hamcrest-core",
+      "version": "1.3",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.hamcrest:hamcrest-library",
+      "version": "1.3",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.intellij.deps:trove4j",
+      "version": "1.0.20200330",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-build-common",
+      "version": "1.9.25",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-build-tools-api",
+      "version": "1.9.25",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-build-tools-impl",
+      "version": "1.9.25",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-compiler-embeddable",
+      "version": "1.9.25",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-compiler-runner",
+      "version": "1.9.25",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-daemon-client",
+      "version": "1.9.25",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-daemon-embeddable",
+      "version": "1.9.25",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-klib-commonizer-embeddable",
+      "version": "1.9.25",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-reflect",
+      "version": "1.6.10",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-script-runtime",
+      "version": "1.9.25",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib",
+      "version": "1.8.20",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib",
+      "version": "1.9.20",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib",
+      "version": "1.9.25",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-common",
+      "version": "1.8.20",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-common",
+      "version": "1.9.20",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-common",
+      "version": "1.9.25",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
+      "version": "1.8.0",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
+      "version": "1.8.20",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
+      "version": "1.9.20",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk8",
+      "version": "1.8.0",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "app/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk8",
+      "version": "1.8.20",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk8",
+      "version": "1.9.20",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlinx:atomicfu",
+      "version": "0.20.2",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+      "version": "1.6.4",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-bom",
+      "version": "1.6.4",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-bom",
+      "version": "1.7.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+      "version": "1.6.4",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+      "version": "1.7.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
+      "version": "1.5.0",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
+      "version": "1.6.4",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
+      "version": "1.7.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains:annotations",
+      "version": "13.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jetbrains:annotations",
+      "version": "23.0.0",
+      "scope": "runtime",
+      "sourceLocks": [
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.json:json",
+      "version": "20240303",
+      "scope": "metadata-or-internal-tooling",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.json:json",
+      "version": "20260719",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "bridge/gradle.lockfile",
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.jspecify:jspecify",
+      "version": "1.0.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.nanohttpd:nanohttpd",
+      "version": "2.3.1",
+      "scope": "runtime",
+      "sourceLocks": [
+        "app/gradle.lockfile",
+        "benchmark/runner/gradle.lockfile",
+        "bridge/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.ow2.asm:asm",
+      "version": "9.7.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.ow2.asm:asm-analysis",
+      "version": "9.7.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.ow2.asm:asm-commons",
+      "version": "9.7.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.ow2.asm:asm-tree",
+      "version": "9.7.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.ow2.asm:asm-util",
+      "version": "9.7.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:annotations",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:junit",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:nativeruntime",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:nativeruntime-dist-compat",
+      "version": "1.0.16",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:pluginapi",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:plugins-maven-dependency-resolver",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:resources",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:robolectric",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:sandbox",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:shadowapi",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:shadows-framework",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:utils",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.robolectric:utils-reflector",
+      "version": "4.14.1",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.yaml:snakeyaml",
+      "version": "2.3",
+      "scope": "build-or-test",
+      "sourceLocks": [
+        "core/gradle.lockfile"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@asamuzakjp/css-color",
+      "version": "3.2.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@csstools/color-helpers",
+      "version": "5.1.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@csstools/css-calc",
+      "version": "2.1.4",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@csstools/css-color-parser",
+      "version": "3.1.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@csstools/css-parser-algorithms",
+      "version": "3.0.5",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@csstools/css-tokenizer",
+      "version": "3.0.4",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/aix-ppc64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/android-arm",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/android-arm64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/android-x64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/darwin-arm64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/darwin-x64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/freebsd-arm64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/freebsd-x64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-arm",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-arm64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-ia32",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-loong64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-mips64el",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-ppc64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-riscv64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-s390x",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-x64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/netbsd-arm64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/netbsd-x64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/openbsd-arm64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/openbsd-x64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/openharmony-arm64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/sunos-x64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/win32-arm64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/win32-ia32",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/win32-x64",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@puppeteer/browsers",
+      "version": "3.3.3",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/jsdom",
+      "version": "21.1.7",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/node",
+      "version": "26.6.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/tough-cookie",
+      "version": "4.0.5",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "agent-base",
+      "version": "7.1.4",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ansi-regex",
+      "version": "6.6.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ansi-styles",
+      "version": "6.2.3",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "async-function",
+      "version": "1.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "async-generator-function",
+      "version": "1.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "asynckit",
+      "version": "0.4.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "call-bind-apply-helpers",
+      "version": "1.0.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "chromium-bidi",
+      "version": "157.0.8090-0",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "cliui",
+      "version": "9.0.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "combined-stream",
+      "version": "1.0.8",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "cssstyle",
+      "version": "4.6.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "data-urls",
+      "version": "5.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "debug",
+      "version": "4.4.3",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "decimal.js",
+      "version": "10.6.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "delayed-stream",
+      "version": "1.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "devtools-protocol",
+      "version": "0.0.1756183",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "dunder-proto",
+      "version": "1.0.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "emoji-regex",
+      "version": "10.6.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "entities",
+      "version": "9.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "es-define-property",
+      "version": "1.0.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "es-errors",
+      "version": "1.3.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "es-object-atoms",
+      "version": "1.1.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "es-set-tostringtag",
+      "version": "2.1.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "esbuild",
+      "version": "0.25.12",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "escalade",
+      "version": "3.2.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "form-data",
+      "version": "4.0.7",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "function-bind",
+      "version": "1.1.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "generator-function",
+      "version": "2.0.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "get-caller-file",
+      "version": "2.0.5",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "get-east-asian-width",
+      "version": "1.7.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "get-intrinsic",
+      "version": "1.3.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "get-proto",
+      "version": "1.0.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "gopd",
+      "version": "1.2.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "has-symbols",
+      "version": "1.1.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "has-tostringtag",
+      "version": "1.0.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "hasown",
+      "version": "2.0.4",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "html-encoding-sniffer",
+      "version": "4.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "http-proxy-agent",
+      "version": "7.0.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "https-proxy-agent",
+      "version": "7.0.6",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "iconv-lite",
+      "version": "0.6.3",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "is-potential-custom-element-name",
+      "version": "1.0.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "jsdom",
+      "version": "25.0.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lru-cache",
+      "version": "10.4.3",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "math-intrinsics",
+      "version": "1.1.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "mime-db",
+      "version": "1.52.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "mime-types",
+      "version": "2.1.35",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "mitt",
+      "version": "3.0.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "modern-tar",
+      "version": "0.8.7",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ms",
+      "version": "2.1.3",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "nwsapi",
+      "version": "2.2.28",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "parse5",
+      "version": "8.1.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "punycode",
+      "version": "2.3.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "puppeteer-core",
+      "version": "26.3.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "rrweb-cssom",
+      "version": "0.7.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "rrweb-cssom",
+      "version": "0.8.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "safer-buffer",
+      "version": "2.1.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "saxes",
+      "version": "6.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "string-width",
+      "version": "7.2.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "string-width",
+      "version": "8.3.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "strip-ansi",
+      "version": "7.2.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "symbol-tree",
+      "version": "3.2.4",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tldts",
+      "version": "6.1.86",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tldts-core",
+      "version": "6.1.86",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tough-cookie",
+      "version": "5.1.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tr46",
+      "version": "5.1.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "typed-query-selector",
+      "version": "2.12.4",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "typescript",
+      "version": "5.9.3",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "undici-types",
+      "version": "8.9.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "w3c-xmlserializer",
+      "version": "5.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "webdriver-bidi-protocol",
+      "version": "1.0.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "webidl-conversions",
+      "version": "7.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "whatwg-encoding",
+      "version": "3.1.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "whatwg-mimetype",
+      "version": "4.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "whatwg-url",
+      "version": "14.2.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "wrap-ansi",
+      "version": "9.0.2",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ws",
+      "version": "8.23.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ws",
+      "version": "8.23.4",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "xml-name-validator",
+      "version": "5.0.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "xmlchars",
+      "version": "2.2.0",
+      "scope": "dev",
+      "sourceLocks": [
+        "userscript/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "y18n",
+      "version": "5.0.8",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "yargs",
+      "version": "18.2.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "yargs-parser",
+      "version": "22.0.1",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "name": "zod",
+      "version": "4.6.7",
+      "scope": "dev",
+      "sourceLocks": [
+        "benchmark/package-lock.json"
+      ]
+    }
+  ],
+  "inventorySha256": "a9d6a9efff3db0e32880657b511abfabb879ccc85f89324d7ccdaa57ec3229d8"
+}

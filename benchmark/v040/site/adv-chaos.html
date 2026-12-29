@@ -1,0 +1,31 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>A5 adv-chaos reconstructed</title>
+<style>body{margin:0;width:390px;font:15px/1.45 system-ui,sans-serif;background:#fff;color:#111;padding:10px}#dynBox{margin-top:10px;padding:10px;border:1px solid #99a}</style>
+</head>
+<body>
+<h1>A5 非确定动态页（A5 重建）</h1>
+<div id="chaosCounter">counter=0</div>
+<div id="dynBox">dynamic content seed 0</div>
+<div style="margin-top:10px"><a href="https://example.test/chaos">稳定外链</a></div>
+<script>
+  let counter = 0;
+  const box = document.getElementById("dynBox");
+  const timer = setInterval(() => {
+    counter++;
+    const h = 30 + Math.floor(Math.random() * 140);
+    const txt = `random-${Math.random().toString(36).slice(2, 10)}-${counter}`;
+    box.style.height = h + "px";
+    box.style.background = `rgb(${Math.floor(Math.random()*200)},${Math.floor(Math.random()*200)},${Math.floor(Math.random()*200)})`;
+    box.textContent = txt;
+    document.getElementById("chaosCounter").textContent = "counter=" + counter + " height=" + h;
+  }, 35);
+  window.__freezeChaos = () => {
+    clearInterval(timer);
+    document.getElementById("stateFrozen").textContent = "frozen";
+  };
+</script>
+<div id="stateFrozen">live</div>
+</body></html>

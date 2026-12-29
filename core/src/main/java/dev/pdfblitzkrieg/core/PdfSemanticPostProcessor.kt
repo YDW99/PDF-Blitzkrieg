@@ -1,0 +1,378 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2026 YDW99
+package dev.pdfblitzkrieg.core
+
+import android.content.Context
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSFloat
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSString
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.PDResources
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceEntry
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDBorderStyleDictionary
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDCheckBox
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDComboBox
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDField
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDRadioButton
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField
+import com.tom_roush.pdfbox.pdmodel.interactive.form.PDVariableText
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+internal data class OutlineFormWriteResult(val outlines: Int, val formFields: Int)
+
+/**
+ * Chained PDFBox pass adding PDF outlines/bookmarks (Q5) and AcroForm fields (Q5 evaluated subset).
+ * Never adds JavaScript/Launch actions, never touches page content streams, and verifies its output
+ * by reloading before the file can be published. Page content stream equality is asserted here too.
+ */
+internal object PdfSemanticPostProcessor {
+    private data class ExpectedOutline(
+        val title: String,
+        val parentTitle: String?,
+        val pageIndex: Int,
+        val pdfTop: Int,
+    )
+
+    private data class ExpectedField(
+        val partialName: String,
+        val fieldType: String,
+        val expectedValueAsString: String,
+        val pageIndex: Int,
+        val rect: PDRectangle,
+    )
+
+    @Suppress("DEPRECATION")
+    fun process(
+        inputPdf: File,
+        outputPdf: File,
+        pages: List<WrittenPage>,
+        context: Context,
+        workDirectory: File,
+        cancellation: CancellationToken,
+        geometry: PageGeometry = PageGeometry.DEFAULT,
+    ): OutlineFormWriteResult {
+        PathSafety.normalizePrivateDirectory(workDirectory)
+        val canonicalInput = PathSafety.assertWithinDirectory(workDirectory, inputPdf)
+        val canonicalOutput = PathSafety.assertWithinDirectory(workDirectory, outputPdf)
+        if (canonicalInput == canonicalOutput) throw IOException("Input and output PDF paths must differ")
+        cancellation.throwIfCancelled()
+        PDFBoxResourceLoader.init(context.applicationContext)
+        val memory = MemoryUsageSetting.setupMixed(8L * 1024 * 1024).setTempDir(workDirectory)
+
+        val expectedOutlines = mutableListOf<ExpectedOutline>()
+        val expectedFields = mutableListOf<ExpectedField>()
+
+        PDDocument.load(canonicalInput, memory).use { document ->
+            if (document.numberOfPages != pages.size) throw IOException("PDF page count changed before semantic writing")
+
+            if (pages.any { it.outlines.isNotEmpty() }) {
+                val rootOutline = PDDocumentOutline()
+                val stack = ArrayList<Pair<Int, PDOutlineItem>>()
+                pages.forEachIndexed { pageIndex, written ->
+                    cancellation.throwIfCancelled()
+                    for (entry in written.outlines) {
+                        val item = PDOutlineItem()
+                        item.title = entry.title
+                        val pdfTop = (geometry.pageHeight - entry.top).roundToInt().coerceIn(0, geometry.pageHeight)
+                        item.destination = PDPageFitWidthDestination().apply {
+                            setPage(document.getPage(pageIndex))
+                            top = pdfTop
+                        }
+                        while (stack.isNotEmpty() && stack.last().first >= entry.level) stack.removeAt(stack.size - 1)
+                        val parentItem = stack.lastOrNull()?.second
+                        if (parentItem == null) rootOutline.addLast(item) else parentItem.addLast(item)
+                        stack.add(entry.level to item)
+                        expectedOutlines += ExpectedOutline(entry.title, parentItem?.title, pageIndex, pdfTop)
+                    }
+                }
+                document.documentCatalog.setDocumentOutline(rootOutline)
+                document.documentCatalog.cosObject.setItem(
+                    COSName.getPDFName("PageMode"), COSName.getPDFName("UseOutlines"),
+                )
+            }
+
+            if (pages.any { it.formFields.isNotEmpty() }) {
+                val acroForm = PDAcroForm(document)
+                document.documentCatalog.setAcroForm(acroForm)
+                acroForm.needAppearances = true
+                acroForm.defaultAppearance = "/Helv 10 Tf 0 g"
+                val defaultResources = PDResources()
+                defaultResources.put(COSName.getPDFName("Helv"), PDType1Font.HELVETICA)
+                acroForm.defaultResources = defaultResources
+
+                val allFields = ArrayList<PDField>()
+                val usedNames = HashSet<String>()
+                pages.forEachIndexed { pageIndex, written ->
+                    cancellation.throwIfCancelled()
+                    val page = document.getPage(pageIndex)
+                    for (f in written.formFields) {
+                        val partialName = uniqueFieldName(f.name, usedNames)
+                        val field: com.tom_roush.pdfbox.pdmodel.interactive.form.PDTerminalField = when (f.fieldType) {
+                            "text" -> PDTextField(acroForm)
+                            "checkbox" -> PDCheckBox(acroForm)
+                            "radio" -> PDRadioButton(acroForm)
+                            "dropdown" -> PDComboBox(acroForm)
+                            else -> throw ContractException("Unsupported form field type")
+                        }
+                        field.partialName = partialName
+                        if (f.label.isNotBlank()) field.alternateFieldName = f.label.take(200)
+
+                        val widget = field.widget
+                        val dict = widget.cosObject
+                        dict.setItem(COSName.getPDFName("Type"), COSName.getPDFName("Annot"))
+                        dict.setItem(COSName.getPDFName("Subtype"), COSName.getPDFName("Widget"))
+                        widget.page = page
+                        val pdRect = PDRectangle(
+                            f.rect.left,
+                            geometry.pageHeight - f.rect.bottom,
+                            f.rect.width(),
+                            f.rect.height(),
+                        )
+                        widget.rectangle = pdRect
+                        widget.borderStyle = PDBorderStyleDictionary().apply { width = 0f }
+                        dict.setItem(COSName.BORDER, COSArray().apply { repeat(3) { add(COSFloat(0f)) } })
+
+                        // Write /V directly instead of setValue() so AcroForm NeedAppearances does not trigger
+                        // Helvetica-only appearance reconstruction (which rejects CJK values). Viewers render
+                        // text/dropdown values from NeedAppearances + /DA; buttons also get explicit vector /AP.
+                        if (field is PDVariableText) field.defaultAppearance = "/Helv 10 Tf 0 g"
+                        val expectedValue: String = when (f.fieldType) {
+                            "text" -> {
+                                dict.setString(COSName.getPDFName("V"), f.value)
+                                field.getValueAsString()
+                            }
+                            "checkbox" -> {
+                                val token = if (f.value == "true") "Yes" else "Off"
+                                val name = COSName.getPDFName(token)
+                                dict.setItem(COSName.getPDFName("V"), name)
+                                dict.setItem(COSName.getPDFName("AS"), name)
+                                widget.appearance = buttonAppearances(document, pdRect.width, pdRect.height, "Yes", false)
+                                token
+                            }
+                            "radio" -> {
+                                val name = COSName.getPDFName(f.value)
+                                dict.setItem(COSName.getPDFName("V"), name)
+                                dict.setItem(COSName.getPDFName("AS"), name)
+                                widget.appearance = buttonAppearances(document, pdRect.width, pdRect.height, f.value, true)
+                                f.value
+                            }
+                            "dropdown" -> {
+                                if (f.options.isNotEmpty()) (field as PDComboBox).setOptions(f.options)
+                                dict.setString(COSName.getPDFName("V"), f.value)
+                                field.getValueAsString()
+                            }
+                            else -> throw ContractException("Unsupported form field type")
+                        }
+                        field.setActions(null)
+                        allFields += field
+                        val annotations = ArrayList<PDAnnotation>(page.annotations)
+                        annotations += widget
+                        page.annotations = annotations
+                        expectedFields += ExpectedField(partialName, f.fieldType, expectedValue, pageIndex, pdRect)
+                    }
+                }
+                acroForm.fields = allFields
+            }
+            cancellation.throwIfCancelled()
+            document.save(canonicalOutput)
+        }
+        cancellation.throwIfCancelled()
+        verify(canonicalInput, canonicalOutput, pages.size, expectedOutlines, expectedFields, memory, cancellation)
+        return OutlineFormWriteResult(expectedOutlines.size, expectedFields.size)
+    }
+
+    private fun buttonAppearances(
+        document: PDDocument,
+        width: Float,
+        height: Float,
+        onToken: String,
+        radio: Boolean,
+    ): PDAppearanceDictionary {
+        val states = COSDictionary()
+        states.setItem(COSName.getPDFName("Off"), stateStream(document, width, height, radio, false))
+        states.setItem(COSName.getPDFName(onToken), stateStream(document, width, height, radio, true))
+        return PDAppearanceDictionary().apply { normalAppearance = PDAppearanceEntry(states) }
+    }
+
+    private fun stateStream(
+        document: PDDocument,
+        width: Float,
+        height: Float,
+        radio: Boolean,
+        active: Boolean,
+    ): PDAppearanceStream {
+        val stream = PDAppearanceStream(document)
+        stream.bBox = PDRectangle(0f, 0f, width, height)
+        stream.resources = PDResources()
+        PDPageContentStream(document, stream).use { cs ->
+            cs.setStrokingColor(0.25f, 0.29f, 0.35f)
+            cs.setLineWidth(0.8f)
+            cs.addRect(0.5f, 0.5f, (width - 1f).coerceAtLeast(1f), (height - 1f).coerceAtLeast(1f))
+            cs.stroke()
+            if (active) {
+                cs.setStrokingColor(0.08f, 0.35f, 0.2f)
+                cs.setLineWidth((minOf(width, height) * 0.12f).coerceAtLeast(0.8f))
+                if (radio) {
+                    val m = minOf(width, height)
+                    val cx = width / 2f
+                    val cy = height / 2f
+                    val r = m * 0.22f
+                    cs.addRect(cx - r, cy - r, r * 2f, r * 2f)
+                    cs.stroke()
+                } else {
+                    cs.moveTo(width * 0.2f, height * 0.52f)
+                    cs.lineTo(width * 0.42f, height * 0.26f)
+                    cs.lineTo(width * 0.82f, height * 0.76f)
+                    cs.stroke()
+                }
+            }
+        }
+        return stream
+    }
+
+    private fun uniqueFieldName(base: String, used: MutableSet<String>): String {
+        var candidate = base.take(100)
+        var suffix = 2
+        while (!used.add(candidate)) {
+            val tail = "__$suffix"
+            candidate = base.take(120 - tail.length) + tail
+            suffix++
+            if (suffix > 100_000) throw ContractException("Too many duplicate form field names")
+        }
+        return candidate
+    }
+
+    private fun verify(
+        inputPdf: File,
+        outputPdf: File,
+        expectedPageCount: Int,
+        expectedOutlines: List<ExpectedOutline>,
+        expectedFields: List<ExpectedField>,
+        memory: MemoryUsageSetting,
+        cancellation: CancellationToken,
+    ) {
+        PDDocument.load(inputPdf, memory).use { native ->
+            PDDocument.load(outputPdf, memory).use { written ->
+                if (native.numberOfPages != written.numberOfPages || written.numberOfPages != expectedPageCount) {
+                    throw IOException("PDF page count changed during semantic writing")
+                }
+                repeat(written.numberOfPages) { index ->
+                    cancellation.throwIfCancelled()
+                    val a = native.getPage(index)
+                    val b = written.getPage(index)
+                    if (a.mediaBox.lowerLeftX != b.mediaBox.lowerLeftX || a.mediaBox.lowerLeftY != b.mediaBox.lowerLeftY ||
+                        a.mediaBox.upperRightX != b.mediaBox.upperRightX || a.mediaBox.upperRightY != b.mediaBox.upperRightY) {
+                        throw IOException("MediaBox changed during semantic writing")
+                    }
+                    if (!contentStreamsEqual(a.contents, b.contents, cancellation)) {
+                        throw IOException("Page content stream changed during semantic writing at page ${index + 1}")
+                    }
+                }
+
+                val actualOutlines = mutableListOf<ActualOutline>()
+                val root = written.documentCatalog.documentOutline
+                if (expectedOutlines.isEmpty()) {
+                    if (root != null && root.hasChildren()) throw IOException("Unexpected outline tree written")
+                } else {
+                    if (root == null || !root.hasChildren()) throw IOException("Expected PDF outline missing")
+                    flattenOutlines(root, written, null, actualOutlines)
+                    if (actualOutlines.size != expectedOutlines.size) throw IOException("Outline count mismatch")
+                    expectedOutlines.forEachIndexed { i, exp ->
+                        val actual = actualOutlines[i]
+                        if (actual.title != exp.title || actual.parentTitle != exp.parentTitle ||
+                            actual.pageIndex != exp.pageIndex || abs(actual.top - exp.pdfTop) > 1) {
+                            throw IOException("Outline entry mismatch at index $i")
+                        }
+                    }
+                }
+
+                if (expectedFields.isEmpty()) {
+                    val acro = written.documentCatalog.acroForm
+                    if (acro != null && acro.fields.isNotEmpty()) throw IOException("Unexpected AcroForm fields written")
+                } else {
+                    val acro = written.documentCatalog.acroForm ?: throw IOException("AcroForm missing after save")
+                    val actualFields = acro.fields
+                    if (actualFields.size != expectedFields.size) throw IOException("AcroForm field count mismatch")
+                    for (exp in expectedFields) {
+                        val field = actualFields.firstOrNull { it.partialName == exp.partialName }
+                            ?: throw IOException("AcroForm field missing: ${exp.partialName}")
+                        if (field.getValueAsString() != exp.expectedValueAsString || field.actions != null ||
+                            field.cosObject.getItem(COSName.getPDFName("AA")) != null) {
+                            throw IOException("AcroForm value or action policy mismatch for ${exp.partialName}")
+                        }
+                        val widgets = field.widgets
+                        if (widgets.size != 1) throw IOException("AcroForm widget count mismatch for ${exp.partialName}")
+                        val w = widgets[0]
+                        val r = w.rectangle
+                        val pageOnWidget = w.page
+                        val pageIndexOnWidget = written.pages.indexOfFirst { it.cosObject == pageOnWidget?.cosObject }
+                        if (pageIndexOnWidget != exp.pageIndex ||
+                            abs(r.lowerLeftX - exp.rect.lowerLeftX) > 0.01f ||
+                            abs(r.lowerLeftY - exp.rect.lowerLeftY) > 0.01f ||
+                            abs(r.width - exp.rect.width) > 0.01f ||
+                            abs(r.height - exp.rect.height) > 0.01f ||
+                            w.cosObject.getItem(COSName.getPDFName("AA")) != null) {
+                            throw IOException("AcroForm widget geometry or security check failed")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private data class ActualOutline(
+        val title: String,
+        val parentTitle: String?,
+        val pageIndex: Int,
+        val top: Int,
+    )
+
+    private fun flattenOutlines(node: PDOutlineNode, doc: PDDocument, parentTitle: String?, out: MutableList<ActualOutline>) {
+        for (child in node.children()) {
+            val dest = child.destination as? PDPageFitWidthDestination
+                ?: throw IOException("Outline destination is not FitWidth")
+            val page = dest.page ?: throw IOException("Outline destination has no page")
+            val pageIndex = doc.pages.indexOfFirst { it.cosObject == page.cosObject }
+            val title = child.title ?: ""
+            out += ActualOutline(title, parentTitle, pageIndex, dest.top)
+            flattenOutlines(child, doc, title, out)
+        }
+    }
+
+    private fun contentStreamsEqual(first: InputStream?, second: InputStream?, cancellation: CancellationToken): Boolean {
+        if (first == null || second == null) return first == null && second == null
+        try {
+            val bufferA = ByteArray(8192)
+            val bufferB = ByteArray(8192)
+            while (true) {
+                cancellation.throwIfCancelled()
+                val readA = first.read(bufferA)
+                val readB = second.read(bufferB)
+                if (readA != readB) return false
+                if (readA < 0) return true
+                for (i in 0 until readA) if (bufferA[i] != bufferB[i]) return false
+            }
+        } finally {
+            try { first.close() } finally { second.close() }
+        }
+    }
+}

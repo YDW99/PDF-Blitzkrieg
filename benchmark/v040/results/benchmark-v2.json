@@ -1,0 +1,1456 @@
+{
+  "version": "0.4.0-rc.1",
+  "generatedAt": "2026-12-29T06:18:36.491347+00:00",
+  "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）",
+  "chromeVersion": "Chrome/160.0.8195.19",
+  "chromeBrowserWs": "ws://127.0.0.1:40429/devtools/browser/d5e4b5fb-f253-4cd4-8f35-e34c243a1586",
+  "driverNote": "Pure Chrome DevTools Protocol (stdlib WebSocket, dual sessions) + product userscript bundle captureStructuredDocument / captureVisualCompleteDocument with TrustedRasterProvider backed by native CDP Page.captureScreenshot (scrollbar-free viewport client box). Independent reference frame sequence F is re-photographed from Python via real scrolled viewports (captureBeyondViewport=False) after product capture restored DOM, because a single giant captureBeyondViewport=True clip (>8k px) was measured to omit composited absolute-positioned labels in Chromium.",
+  "pdfAuditBoundary": "Raster/semantic page PDFs packaged by desktop Java PDFBox 2.0.31 and overlaid with PyMuPDF text (invisible render_mode=3 for visual underlay, visible for semantic). Harness text layer wraps strings by measured china-s font advance width with non-overlapping sequential flow per page (china-s uses 1em advance for ASCII; unwrapped lines would overflow page width and be truncated). Android Skia PdfDocument bytes and on-device PDFForge generation are NOT_RUN on this host (tested separately in JVM for link/semantic PDFBox post-processors).",
+  "thresholdsDeclaredBeforeRun": {
+    "MAD_NORMALIZED_MAX": 0.00392156862745098,
+    "MAD_255_MAX": 1.0,
+    "DELTA_GT8_RATIO_MAX": 0.001,
+    "TEXT_NODE_RECALL_MIN": 0.995,
+    "OVERLAY_PDF_TEXT_RECALL_MIN": 0.995,
+    "LINK_COVERAGE_MIN": 0.99,
+    "PDF_PAGE_MAX_HEIGHT_PT": 13999.5,
+    "PDF_PHYSICAL_LIMIT_PT": 14400.0,
+    "DEFAULT_H_CAP_PX": 20000,
+    "DEFAULT_P_CAP": 200,
+    "FALLBACK_BLANK_MEAN_ALPHA_LT": 6.0,
+    "FALLBACK_BLANK_MEAN_LUMA_LT": 12.0,
+    "FALLBACK_BLANK_STD_LUMA_LT": 12.0
+  },
+  "w2SpikeDecision": "W2_GO",
+  "w2SpikeGo": true,
+  "modeAndSurfaceChecks": {
+    "pCapSmallCapTruncationLedgered": true,
+    "noTrustedSurfaceFailsClosedWithCode": true,
+    "cleanPageNoFalseRiskPrompt": true,
+    "canvasPageRiskDetectedInBrowser": true
+  },
+  "samples": [
+    {
+      "sampleId": "probe-color",
+      "group": "probe",
+      "coverageClass": "U_sem",
+      "losses": [
+        {
+          "code": "WIDE_GAMUT_L2",
+          "count": 1,
+          "mechanism": "M9",
+          "reason": "Page uses display-p3/rec2020 wide-gamut colours; captured under default sRGB reference with gamut mapping/clipping (L2). Wide-gamut ICC capture remains gated on device+viewer verification.",
+          "severity": "warn",
+          "bbox": null,
+          "category": "F5"
+        }
+      ],
+      "lossSummaryByCode": {
+        "WIDE_GAMUT_L2": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M9"
+          ],
+          "withBbox": 0,
+          "withoutBbox": 1
+        }
+      },
+      "lossEntriesCount": 1,
+      "lossTotalCount": 1,
+      "mechanisms": [
+        "M9"
+      ],
+      "attestation": {
+        "status": "PARTIAL",
+        "scope": "contract-geometry",
+        "referenceRasterizer": "",
+        "dpi": 0,
+        "mad": null,
+        "deltaGt8Ratio": null,
+        "linkCoverage": null,
+        "textBboxCrossings": 0,
+        "blankPages": 0,
+        "blankFallbacksAccepted": 0,
+        "notes": [
+          "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+          "linesCut (protected-span warnings) = 0; rejectedBlankFallbacks = 0; acceptedBlankFallbacks = 0"
+        ]
+      },
+      "riskRecord": {
+        "riskFeatures": [
+          "wide-gamut-color"
+        ],
+        "promptShown": true,
+        "selectedMode": "semantic",
+        "choiceSource": "benchmark-explicit",
+        "limitationsPresented": true,
+        "semanticLimitCodes": [
+          "WIDE_GAMUT_L2"
+        ]
+      },
+      "envelope": {
+        "strategy": "document",
+        "interactionState": "visible",
+        "colorSpace": "srgb",
+        "scrollLazyLoad": true,
+        "lazyReturnToTop": true,
+        "animationFreeze": true,
+        "stickyMode": "in-flow",
+        "fixedMode": "once-ledger",
+        "hCap": 20000,
+        "pCap": 200,
+        "finalHeightPx": 705,
+        "coverageRatio": 1,
+        "stopReason": "complete",
+        "frozen": true,
+        "snapshotId": "97757c0528209031b5e8ae439ba12c75"
+      },
+      "metrics": {
+        "sRGBProbePassCount": 6,
+        "sRGBProbeRatio": 1.0,
+        "stackConsistent": true,
+        "measuredColorsVsBrowserCanvas": {
+          "c1": {
+            "contract": "#FF0000",
+            "canvasExpected": "#FF0000"
+          },
+          "c2": {
+            "contract": "#00BF54",
+            "canvasExpected": "#00BF54"
+          },
+          "c3": {
+            "contract": "#FF0000",
+            "canvasExpected": "#FF0000"
+          },
+          "c4": {
+            "contract": "#800080",
+            "canvasExpected": "#800080"
+          },
+          "c6": {
+            "contract": "#80FF0000",
+            "canvasExpected": "#80FF0000"
+          }
+        },
+        "c5Details": {
+          "rectOpacity": 0.45,
+          "rectFill": "#00FF00",
+          "textOpacity": 0.45,
+          "textColor": "#000000"
+        },
+        "textBboxCrossings": 0,
+        "domTextRecall": 1
+      },
+      "riskAssessment": {
+        "features": [
+          "wide-gamut-color"
+        ],
+        "risky": true,
+        "reasons": {
+          "wide-gamut-color": "广色域颜色（display-p3 / rec2020，默认 sRGB 参照会发生色域映射或裁剪，标记 L2）"
+        },
+        "wideGamutDetected": true,
+        "promptText": "本页检测到 1 类需要视觉保真或受信任栅格面的内容特征，请选择生成模式（不会自动替你切换）：\n命中的特征：\n- 广色域颜色（display-p3 / rec2020，默认 sRGB 参照会发生色域映射或裁剪，标记 L2）\n两种模式的效果与代价：\n1) 语义模式（structured）：文字可选可搜、链接可点、标题生成 PDF 书签、支持部分表单域，PDF 体积小。\n   局限：跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部像素与文字、复杂 blend/worklet 绘制可能缺失或需局部降级；\n   不承诺与原网页像素一致（只承诺文本/链接/排版几何与 losses 账本）。若你选语义模式，所有限制会显式列出并写入 losses 账本。\n2) 视觉完备模式（visual-complete）：通过受信任栅格捕获面（如 Chrome 调试协议截图或扩展截图）截取浏览器合成后的像素，\n   外观最接近原网页并叠加可搜索文字层；代价是 PDF 体积更大、依赖受信任截图入口（纯油猴入口没有受信任面时会明确提示不可用，不会拿克隆冒充）。\n另：页面含广色域颜色，默认统一按 sRGB 输出并记 L2 账本（广色域 ICC 捕获需真机+阅读器验证后才开放）。",
+        "limitationsPresented": true,
+        "choiceSimulatedByBenchmark": true
+      },
+      "contractRuleErrors": [],
+      "checks": {
+        "sRGBProbe6Of6": true,
+        "stackOrderConsistent": true,
+        "placedTextBboxCrossingsZero": true,
+        "noSilentMissingProbeLines": true,
+        "contractValidUnderV4Rules": true
+      },
+      "passed": true,
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "sampleId": "B1-semantic-reconstructed",
+      "group": "semantic-regression",
+      "coverageClass": "U_sem",
+      "losses": [
+        {
+          "code": "UNSUPPORTED_INTERACTION",
+          "count": 1,
+          "mechanism": "M3",
+          "reason": "Password input value intentionally not exported (privacy); visual appearance retained",
+          "severity": "warn",
+          "bbox": {
+            "x": 21,
+            "y": 1183.375,
+            "width": 185,
+            "height": 21
+          },
+          "category": "F5"
+        },
+        {
+          "code": "UNSUPPORTED_INTERACTION",
+          "count": 1,
+          "mechanism": "M3",
+          "reason": "Radio group gender_grp (2 options) requires multi-widget shared /V and mutual-exclusion appearance sync; v0.4.0 implements text/checkbox/dropdown AcroForm subset and retains radio visual appearance with explicit UNSUPPORTED_INTERACTION",
+          "severity": "warn",
+          "bbox": {
+            "x": 26,
+            "y": 1230.875,
+            "width": 13,
+            "height": 13
+          },
+          "category": "F5"
+        }
+      ],
+      "lossSummaryByCode": {
+        "UNSUPPORTED_INTERACTION": {
+          "entries": 2,
+          "totalCount": 2,
+          "mechanisms": [
+            "M3"
+          ],
+          "withBbox": 2,
+          "withoutBbox": 0
+        }
+      },
+      "lossEntriesCount": 2,
+      "lossTotalCount": 2,
+      "mechanisms": [
+        "M3"
+      ],
+      "attestation": {
+        "status": "PARTIAL",
+        "scope": "contract-geometry",
+        "referenceRasterizer": "",
+        "dpi": 0,
+        "mad": null,
+        "deltaGt8Ratio": null,
+        "linkCoverage": 1,
+        "textBboxCrossings": 0,
+        "blankPages": 0,
+        "blankFallbacksAccepted": 0,
+        "notes": [
+          "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+          "linesCut (protected-span warnings) = 0; rejectedBlankFallbacks = 0; acceptedBlankFallbacks = 0"
+        ]
+      },
+      "riskRecord": {
+        "riskFeatures": [],
+        "promptShown": true,
+        "selectedMode": "semantic",
+        "choiceSource": "benchmark-explicit",
+        "limitationsPresented": false,
+        "semanticLimitCodes": []
+      },
+      "envelope": {
+        "strategy": "document",
+        "interactionState": "visible",
+        "colorSpace": "srgb",
+        "scrollLazyLoad": true,
+        "lazyReturnToTop": true,
+        "animationFreeze": true,
+        "stickyMode": "in-flow",
+        "fixedMode": "once-ledger",
+        "hCap": 20000,
+        "pCap": 200,
+        "finalHeightPx": 1281,
+        "coverageRatio": 1,
+        "stopReason": "complete",
+        "frozen": true,
+        "snapshotId": "4b357ee291e8c6d6c30307d4203ddeb2"
+      },
+      "metrics": {
+        "domTextNodeExactRecallInContract": 1,
+        "missedDomTextExamples": [],
+        "domSafeVisibleLinks": 3,
+        "contractLinksCount": 3,
+        "linkCoverage": 1.0,
+        "formFieldTypes": [
+          "checkbox",
+          "dropdown",
+          "text"
+        ],
+        "formFieldTotalCount": 3,
+        "passwordValueAbsent": true,
+        "uriSamples": [
+          "https://example.test/external?q=1",
+          "https://example.test/"
+        ],
+        "pdfAudit": {
+          "finalPdfSha256": "140403f4a3605eb1b25647e978fa4be1e564109237dfd2f555a899690fada199",
+          "finalPdfBytes": 8246,
+          "pageCount": 3,
+          "uriLinkAnnotations": 2,
+          "gotoLinkAnnotations": 0,
+          "bookmarkCount": 3,
+          "bookmarksMatchExpected": true,
+          "replacementCharCountPyMuPDF": 0,
+          "replacementCharCountPdfBox": 0,
+          "overlayRecallPyMuPDF": 1.0,
+          "overlayRecallPdfBox": 1.0
+        }
+      },
+      "riskAssessment": {
+        "features": [],
+        "risky": false,
+        "reasons": {},
+        "wideGamutDetected": false,
+        "promptText": "未检测到必须视觉保真的风险特征。\n命中的特征：\n两种模式的效果与代价：\n1) 语义模式（structured）：文字可选可搜、链接可点、标题生成 PDF 书签、支持部分表单域，PDF 体积小。\n   局限：跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部像素与文字、复杂 blend/worklet 绘制可能缺失或需局部降级；\n   不承诺与原网页像素一致（只承诺文本/链接/排版几何与 losses 账本）。若你选语义模式，所有限制会显式列出并写入 losses 账本。\n2) 视觉完备模式（visual-complete）：通过受信任栅格捕获面（如 Chrome 调试协议截图或扩展截图）截取浏览器合成后的像素，\n   外观最接近原网页并叠加可搜索文字层；代价是 PDF 体积更大、依赖受信任截图入口（纯油猴入口没有受信任面时会明确提示不可用，不会拿克隆冒充）。",
+        "limitationsPresented": true,
+        "choiceSimulatedByBenchmark": true
+      },
+      "contractRuleErrors": [],
+      "checks": {
+        "semanticDomTextRecall>=0.995": true,
+        "linkCoverage>=0.99OrLedger": true,
+        "textCheckboxDropdownFormsPresent": true,
+        "passwordNeverExportedAndUnsupportedLedgered": true,
+        "cleanPageNoFalsePositiveRiskPrompt": true,
+        "pdfTextExtractedWithZeroUfffd": true,
+        "pdfTextRecall>=0.995BothExtractors": true,
+        "pdfBookmarksMatchHeadings": true,
+        "pdfLinkAnnotationsPresent": true
+      },
+      "passed": true,
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "sampleId": "A1-adv-isolated",
+      "group": "A1",
+      "coverageClass": "U_sem",
+      "losses": [
+        {
+          "code": "OPAQUE_REGION",
+          "count": 1,
+          "mechanism": "M1",
+          "reason": "<iframe> embedded region cannot be enumerated into DOM text (cross-origin or opaque plugin); ledgered explicitly",
+          "severity": "opaque",
+          "bbox": {
+            "x": 0,
+            "y": 83.688,
+            "width": 364,
+            "height": 114
+          },
+          "category": "F1"
+        },
+        {
+          "code": "OPAQUE_REGION",
+          "count": 1,
+          "mechanism": "M1",
+          "reason": "<iframe> embedded region cannot be enumerated into DOM text (cross-origin or opaque plugin); ledgered explicitly",
+          "severity": "opaque",
+          "bbox": {
+            "x": 0,
+            "y": 197.688,
+            "width": 364,
+            "height": 114
+          },
+          "category": "F1"
+        },
+        {
+          "code": "OPAQUE_REGION",
+          "count": 1,
+          "mechanism": "M1",
+          "reason": "Custom element without open shadow or child DOM may be a closed-shadow host: internal text is not enumerable",
+          "severity": "opaque",
+          "bbox": {
+            "x": 0,
+            "y": 380.688,
+            "width": 390,
+            "height": 81.5
+          },
+          "category": "F1"
+        }
+      ],
+      "lossSummaryByCode": {
+        "OPAQUE_REGION": {
+          "entries": 3,
+          "totalCount": 3,
+          "mechanisms": [
+            "M1"
+          ],
+          "withBbox": 3,
+          "withoutBbox": 0
+        }
+      },
+      "lossEntriesCount": 3,
+      "lossTotalCount": 3,
+      "mechanisms": [
+        "M1"
+      ],
+      "attestation": {
+        "status": "PARTIAL",
+        "scope": "contract-geometry",
+        "referenceRasterizer": "",
+        "dpi": 0,
+        "mad": null,
+        "deltaGt8Ratio": null,
+        "linkCoverage": null,
+        "textBboxCrossings": 0,
+        "blankPages": 0,
+        "blankFallbacksAccepted": 0,
+        "notes": [
+          "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+          "linesCut (protected-span warnings) = 0; rejectedBlankFallbacks = 0; acceptedBlankFallbacks = 0"
+        ]
+      },
+      "riskRecord": {
+        "riskFeatures": [
+          "closed-shadow-suspected",
+          "cross-origin-iframe",
+          "same-origin-iframe"
+        ],
+        "promptShown": true,
+        "selectedMode": "semantic",
+        "choiceSource": "benchmark-explicit",
+        "limitationsPresented": true,
+        "semanticLimitCodes": [
+          "OPAQUE_REGION"
+        ]
+      },
+      "envelope": {
+        "strategy": "document",
+        "interactionState": "visible",
+        "colorSpace": "srgb",
+        "scrollLazyLoad": true,
+        "lazyReturnToTop": true,
+        "animationFreeze": true,
+        "stickyMode": "in-flow",
+        "fixedMode": "once-ledger",
+        "hCap": 20000,
+        "pCap": 200,
+        "finalHeightPx": 525,
+        "coverageRatio": 1,
+        "stopReason": "complete",
+        "frozen": true,
+        "snapshotId": "5bbada3a7ee1d99ecc642c98da645d2a"
+      },
+      "metrics": {
+        "opaqueHostLedgerCoverage": {
+          "crossFrame": true,
+          "sameFrame": true,
+          "closedHost": true
+        },
+        "openShadowTextInOptionalLayer": true,
+        "closedHostTag": "closed-card",
+        "closedShadowTextAbsent": true,
+        "plainDivClosedShadowTextAbsent": true,
+        "plainDivClosedShadowNote": "T3: closed shadow on plain <div> has no JS-visible host marker; inner content is neither enumerated nor faked (L2). Custom-element closed hosts receive explicit OPAQUE_REGION ledger via closed-host heuristic.",
+        "crossFrameTextAbsent": true,
+        "riskFeaturesDetected": [
+          "closed-shadow-suspected",
+          "cross-origin-iframe",
+          "same-origin-iframe"
+        ],
+        "visualCoverageClass": "U_ref",
+        "visualTrustedSurface": "chrome-cdp",
+        "visualAttestationStatus": "NOT_RUN",
+        "visualLossSummary": {},
+        "visualPdfAudit": {
+          "finalPdfSha256": "08d4173d73f63f9ea525d4692f6adf523101a783c7108d8264348886a344b94c",
+          "finalPdfBytes": 43487,
+          "pageCount": 2,
+          "maxMediaBoxHeightPt": 583.0,
+          "pymupdfAllPagesEVisPass": true,
+          "pdfboxAllPagesEVisPass": true,
+          "worstMADNormalized": 0.0,
+          "worstDeltaGt8Ratio": 0.0,
+          "pdfboxWorstMADNormalized": 0.0,
+          "crossRasterizerWorstMADNormalized": 0.0,
+          "bookmarkCount": 1,
+          "replacementCharCountPyMuPDF": 0,
+          "overlayRecallPyMuPDF": 1.0,
+          "overlayRecallPdfBox": 1.0
+        },
+        "visualLossesFull": []
+      },
+      "riskAssessment": {
+        "features": [
+          "closed-shadow-suspected",
+          "cross-origin-iframe",
+          "same-origin-iframe"
+        ],
+        "risky": true,
+        "reasons": {
+          "closed-shadow-suspected": "疑似封闭 Shadow DOM 自定义组件（内部结构对脚本不可见）",
+          "cross-origin-iframe": "跨域 iframe（页面脚本受同源策略隔离，语义模式读不到内部文字与控件）",
+          "same-origin-iframe": "同源 iframe（结构化模式默认只记录区域与账本，不展开跨文档语义流）"
+        },
+        "wideGamutDetected": false,
+        "promptText": "本页检测到 3 类需要视觉保真或受信任栅格面的内容特征，请选择生成模式（不会自动替你切换）：\n命中的特征：\n- 疑似封闭 Shadow DOM 自定义组件（内部结构对脚本不可见）\n- 跨域 iframe（页面脚本受同源策略隔离，语义模式读不到内部文字与控件）\n- 同源 iframe（结构化模式默认只记录区域与账本，不展开跨文档语义流）\n两种模式的效果与代价：\n1) 语义模式（structured）：文字可选可搜、链接可点、标题生成 PDF 书签、支持部分表单域，PDF 体积小。\n   局限：跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部像素与文字、复杂 blend/worklet 绘制可能缺失或需局部降级；\n   不承诺与原网页像素一致（只承诺文本/链接/排版几何与 losses 账本）。若你选语义模式，所有限制会显式列出并写入 losses 账本。\n2) 视觉完备模式（visual-complete）：通过受信任栅格捕获面（如 Chrome 调试协议截图或扩展截图）截取浏览器合成后的像素，\n   外观最接近原网页并叠加可搜索文字层；代价是 PDF 体积更大、依赖受信任截图入口（纯油猴入口没有受信任面时会明确提示不可用，不会拿克隆冒充）。",
+        "limitationsPresented": true,
+        "choiceSimulatedByBenchmark": true
+      },
+      "contractRuleErrors": [],
+      "checks": {
+        "crossClosedSameIframeLedgerCovered": true,
+        "openShadowTextSelectable": true,
+        "closedAndCrossTextNotFaked": true,
+        "Q1RiskDetectedOnIsolatedPage": true,
+        "contractValidUnderV4Rules": true,
+        "visualW2GateGo": true,
+        "visualMediaBoxBelow14400pt": true,
+        "visualEVis_PyMuPDF_MAD<=1/255_d8<=0.1%": true,
+        "visualEVis_PDFBoxRenderer_MAD<=1/255_d8<=0.1%": true
+      },
+      "passed": true,
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "sampleId": "A2-adv-modern-css",
+      "group": "A2",
+      "coverageClass": "U_sem",
+      "losses": [
+        {
+          "code": "WIDE_GAMUT_L2",
+          "count": 1,
+          "mechanism": "M9",
+          "reason": "Page uses display-p3/rec2020 wide-gamut colours; captured under default sRGB reference with gamut mapping/clipping (L2). Wide-gamut ICC capture remains gated on device+viewer verification.",
+          "severity": "warn",
+          "bbox": null,
+          "category": "F5"
+        },
+        {
+          "code": "PAGE_BUDGET_REACHED",
+          "count": 1,
+          "mechanism": "M5",
+          "reason": "1 local fallbacks could not be rasterized or exceeded per-image limits",
+          "severity": "warn",
+          "bbox": null
+        }
+      ],
+      "lossSummaryByCode": {
+        "WIDE_GAMUT_L2": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M9"
+          ],
+          "withBbox": 0,
+          "withoutBbox": 1
+        },
+        "PAGE_BUDGET_REACHED": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M5"
+          ],
+          "withBbox": 0,
+          "withoutBbox": 1
+        }
+      },
+      "lossEntriesCount": 2,
+      "lossTotalCount": 2,
+      "mechanisms": [
+        "M5",
+        "M9"
+      ],
+      "attestation": {
+        "status": "PARTIAL",
+        "scope": "contract-geometry",
+        "referenceRasterizer": "",
+        "dpi": 0,
+        "mad": null,
+        "deltaGt8Ratio": null,
+        "linkCoverage": null,
+        "textBboxCrossings": 0,
+        "blankPages": 0,
+        "blankFallbacksAccepted": 0,
+        "notes": [
+          "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+          "linesCut (protected-span warnings) = 0; rejectedBlankFallbacks = 0; acceptedBlankFallbacks = 0"
+        ]
+      },
+      "riskRecord": {
+        "riskFeatures": [
+          "paint-worklet-or-blend",
+          "wide-gamut-color"
+        ],
+        "promptShown": true,
+        "selectedMode": "semantic",
+        "choiceSource": "benchmark-explicit",
+        "limitationsPresented": true,
+        "semanticLimitCodes": [
+          "BLEND_RASTERIZED",
+          "WIDE_GAMUT_L2"
+        ]
+      },
+      "envelope": {
+        "strategy": "document",
+        "interactionState": "visible",
+        "colorSpace": "srgb",
+        "scrollLazyLoad": true,
+        "lazyReturnToTop": true,
+        "animationFreeze": true,
+        "stickyMode": "in-flow",
+        "fixedMode": "once-ledger",
+        "hCap": 20000,
+        "pCap": 200,
+        "finalHeightPx": 638,
+        "coverageRatio": 1,
+        "stopReason": "complete",
+        "frozen": true,
+        "snapshotId": "0b3452c0351d7944540c1b862d6c53d0"
+      },
+      "metrics": {
+        "cssSupports": {
+          "conic": true,
+          "container": true,
+          "has": true,
+          "scope": true,
+          "colorMix": true,
+          "paintWorklet": true
+        },
+        "workletError": null,
+        "semanticLocalFallbackElements": 2,
+        "wideGamutL2Ledgered": true,
+        "visualCoverageClass": "U_ref",
+        "visualTrustedSurface": "chrome-cdp",
+        "visualAttestationStatus": "NOT_RUN",
+        "visualLossSummary": {},
+        "visualPdfAudit": {
+          "finalPdfSha256": "893fa347540ba40cece166593a9f374dc380cb67e0564f5bfc33c818d53cddc1",
+          "finalPdfBytes": 67413,
+          "pageCount": 2,
+          "maxMediaBoxHeightPt": 563.0,
+          "pymupdfAllPagesEVisPass": true,
+          "pdfboxAllPagesEVisPass": true,
+          "worstMADNormalized": 0.0,
+          "worstDeltaGt8Ratio": 0.0,
+          "pdfboxWorstMADNormalized": 0.0,
+          "crossRasterizerWorstMADNormalized": 0.0,
+          "bookmarkCount": 1,
+          "replacementCharCountPyMuPDF": 0,
+          "overlayRecallPyMuPDF": 1.0,
+          "overlayRecallPdfBox": 1.0
+        },
+        "visualLossesFull": []
+      },
+      "riskAssessment": {
+        "features": [
+          "paint-worklet-or-blend",
+          "wide-gamut-color"
+        ],
+        "risky": true,
+        "reasons": {
+          "paint-worklet-or-blend": "Paint Worklet / 混合模式 / backdrop-filter 复杂绘制（超出 PDF 基础图形白名单）",
+          "wide-gamut-color": "广色域颜色（display-p3 / rec2020，默认 sRGB 参照会发生色域映射或裁剪，标记 L2）"
+        },
+        "wideGamutDetected": true,
+        "promptText": "本页检测到 2 类需要视觉保真或受信任栅格面的内容特征，请选择生成模式（不会自动替你切换）：\n命中的特征：\n- Paint Worklet / 混合模式 / backdrop-filter 复杂绘制（超出 PDF 基础图形白名单）\n- 广色域颜色（display-p3 / rec2020，默认 sRGB 参照会发生色域映射或裁剪，标记 L2）\n两种模式的效果与代价：\n1) 语义模式（structured）：文字可选可搜、链接可点、标题生成 PDF 书签、支持部分表单域，PDF 体积小。\n   局限：跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部像素与文字、复杂 blend/worklet 绘制可能缺失或需局部降级；\n   不承诺与原网页像素一致（只承诺文本/链接/排版几何与 losses 账本）。若你选语义模式，所有限制会显式列出并写入 losses 账本。\n2) 视觉完备模式（visual-complete）：通过受信任栅格捕获面（如 Chrome 调试协议截图或扩展截图）截取浏览器合成后的像素，\n   外观最接近原网页并叠加可搜索文字层；代价是 PDF 体积更大、依赖受信任截图入口（纯油猴入口没有受信任面时会明确提示不可用，不会拿克隆冒充）。\n另：页面含广色域颜色，默认统一按 sRGB 输出并记 L2 账本（广色域 ICC 捕获需真机+阅读器验证后才开放）。",
+        "limitationsPresented": true,
+        "choiceSimulatedByBenchmark": true
+      },
+      "contractRuleErrors": [],
+      "checks": {
+        "wideGamutL2LossWithM9": true,
+        "complexCssLocalFallbackOrLossLedgerPresent": true,
+        "modernCssBrowserSupportMeasured": true,
+        "contractValidUnderV4Rules": true,
+        "visualW2GateGo": true,
+        "visualMediaBoxBelow14400pt": true,
+        "visualEVis_PyMuPDF_MAD<=1/255_d8<=0.1%": true,
+        "visualEVis_PDFBoxRenderer_MAD<=1/255_d8<=0.1%": true
+      },
+      "passed": true,
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "sampleId": "A3-adv-webgl",
+      "group": "A3",
+      "coverageClass": "U_sem",
+      "losses": [
+        {
+          "code": "OPAQUE_TEXT",
+          "count": 1,
+          "mechanism": "M1",
+          "reason": "Canvas/WebGL internal text is painted in pixel buffer and not enumerable as DOM text",
+          "severity": "opaque",
+          "bbox": {
+            "x": 10,
+            "y": 134.188,
+            "width": 360,
+            "height": 320
+          },
+          "category": "F2"
+        },
+        {
+          "code": "PAGE_BUDGET_REACHED",
+          "count": 1,
+          "mechanism": "M5",
+          "reason": "1 local fallbacks could not be rasterized or exceeded per-image limits",
+          "severity": "warn",
+          "bbox": null
+        }
+      ],
+      "lossSummaryByCode": {
+        "OPAQUE_TEXT": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M1"
+          ],
+          "withBbox": 1,
+          "withoutBbox": 0
+        },
+        "PAGE_BUDGET_REACHED": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M5"
+          ],
+          "withBbox": 0,
+          "withoutBbox": 1
+        }
+      },
+      "lossEntriesCount": 2,
+      "lossTotalCount": 2,
+      "mechanisms": [
+        "M1",
+        "M5"
+      ],
+      "attestation": {
+        "status": "PARTIAL",
+        "scope": "contract-geometry",
+        "referenceRasterizer": "",
+        "dpi": 0,
+        "mad": null,
+        "deltaGt8Ratio": null,
+        "linkCoverage": null,
+        "textBboxCrossings": 0,
+        "blankPages": 0,
+        "blankFallbacksAccepted": 0,
+        "notes": [
+          "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+          "linesCut (protected-span warnings) = 0; rejectedBlankFallbacks = 0; acceptedBlankFallbacks = 0"
+        ]
+      },
+      "riskRecord": {
+        "riskFeatures": [
+          "canvas-present"
+        ],
+        "promptShown": true,
+        "selectedMode": "semantic",
+        "choiceSource": "benchmark-explicit",
+        "limitationsPresented": true,
+        "semanticLimitCodes": [
+          "OPAQUE_REGION",
+          "FALLBACK_BLANK_REJECTED"
+        ]
+      },
+      "envelope": {
+        "strategy": "document",
+        "interactionState": "visible",
+        "colorSpace": "srgb",
+        "scrollLazyLoad": true,
+        "lazyReturnToTop": true,
+        "animationFreeze": true,
+        "stickyMode": "in-flow",
+        "fixedMode": "once-ledger",
+        "hCap": 20000,
+        "pCap": 200,
+        "finalHeightPx": 516,
+        "coverageRatio": 1,
+        "stopReason": "complete",
+        "frozen": true,
+        "snapshotId": "8f95465410c441c8c201fd863de14804"
+      },
+      "metrics": {
+        "webglSupported": true,
+        "acceptedFallbackResourcesChecked": 0,
+        "acceptedBlankFallbacksMeasuredByPython": 0,
+        "rejectedBlankFallbackLedgerCount": 0,
+        "visualCoverageClass": "U_ref",
+        "visualTrustedSurface": "chrome-cdp",
+        "visualAttestationStatus": "NOT_RUN",
+        "visualLossSummary": {},
+        "visualPdfAudit": {
+          "finalPdfSha256": "a514bfc0b7083394291c40c16c2c01d42173839fbf24634befe7218942e29cf4",
+          "finalPdfBytes": 22750,
+          "pageCount": 2,
+          "maxMediaBoxHeightPt": 583.0,
+          "pymupdfAllPagesEVisPass": true,
+          "pdfboxAllPagesEVisPass": true,
+          "worstMADNormalized": 0.0,
+          "worstDeltaGt8Ratio": 0.0,
+          "pdfboxWorstMADNormalized": 0.0,
+          "crossRasterizerWorstMADNormalized": 0.0,
+          "bookmarkCount": 1,
+          "replacementCharCountPyMuPDF": 0,
+          "overlayRecallPyMuPDF": 1.0,
+          "overlayRecallPdfBox": 1.0
+        },
+        "webglOrangePixelsPdfRenderVsReference": {
+          "pdfRender": 29980,
+          "reference": 29980
+        },
+        "visualLossesFull": []
+      },
+      "riskAssessment": {
+        "features": [
+          "canvas-present"
+        ],
+        "risky": true,
+        "reasons": {
+          "canvas-present": "Canvas / WebGL 画布（画面由像素或 GPU 着色器绘制，内部文字不在 DOM 文本节点中）"
+        },
+        "wideGamutDetected": false,
+        "promptText": "本页检测到 1 类需要视觉保真或受信任栅格面的内容特征，请选择生成模式（不会自动替你切换）：\n命中的特征：\n- Canvas / WebGL 画布（画面由像素或 GPU 着色器绘制，内部文字不在 DOM 文本节点中）\n两种模式的效果与代价：\n1) 语义模式（structured）：文字可选可搜、链接可点、标题生成 PDF 书签、支持部分表单域，PDF 体积小。\n   局限：跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部像素与文字、复杂 blend/worklet 绘制可能缺失或需局部降级；\n   不承诺与原网页像素一致（只承诺文本/链接/排版几何与 losses 账本）。若你选语义模式，所有限制会显式列出并写入 losses 账本。\n2) 视觉完备模式（visual-complete）：通过受信任栅格捕获面（如 Chrome 调试协议截图或扩展截图）截取浏览器合成后的像素，\n   外观最接近原网页并叠加可搜索文字层；代价是 PDF 体积更大、依赖受信任截图入口（纯油猴入口没有受信任面时会明确提示不可用，不会拿克隆冒充）。",
+        "limitationsPresented": true,
+        "choiceSimulatedByBenchmark": true
+      },
+      "contractRuleErrors": [],
+      "checks": {
+        "acceptedBlankFallbacksZeroIndependentMeasurement": true,
+        "canvasOpaqueTextLedgered": true,
+        "contractValidUnderV4Rules": true,
+        "visualW2GateGo": true,
+        "visualMediaBoxBelow14400pt": true,
+        "visualEVis_PyMuPDF_MAD<=1/255_d8<=0.1%": true,
+        "visualEVis_PDFBoxRenderer_MAD<=1/255_d8<=0.1%": true,
+        "webglOrangeTrianglePreservedInPdfPixels": true
+      },
+      "passed": true,
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "sampleId": "A4-adv-taint",
+      "group": "A4",
+      "coverageClass": "U_sem",
+      "losses": [
+        {
+          "code": "OPAQUE_TEXT",
+          "count": 1,
+          "mechanism": "M1",
+          "reason": "Canvas/WebGL internal text is painted in pixel buffer and not enumerable as DOM text",
+          "severity": "opaque",
+          "bbox": {
+            "x": 10,
+            "y": 281.688,
+            "width": 304,
+            "height": 144
+          },
+          "category": "F2"
+        },
+        {
+          "code": "IMAGE_RESOURCE_SKIPPED",
+          "count": 1,
+          "bbox": null,
+          "mechanism": "M4",
+          "severity": "warn",
+          "reason": "Image resource failed to load/normalize during harness materialization; omitted instead of blank box"
+        }
+      ],
+      "lossSummaryByCode": {
+        "OPAQUE_TEXT": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M1"
+          ],
+          "withBbox": 1,
+          "withoutBbox": 0
+        },
+        "IMAGE_RESOURCE_SKIPPED": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M4"
+          ],
+          "withBbox": 0,
+          "withoutBbox": 1
+        }
+      },
+      "lossEntriesCount": 2,
+      "lossTotalCount": 2,
+      "mechanisms": [
+        "M1",
+        "M4"
+      ],
+      "attestation": {
+        "status": "PARTIAL",
+        "scope": "contract-geometry",
+        "referenceRasterizer": "",
+        "dpi": 0,
+        "mad": null,
+        "deltaGt8Ratio": null,
+        "linkCoverage": 1,
+        "textBboxCrossings": 0,
+        "blankPages": 0,
+        "blankFallbacksAccepted": 0,
+        "notes": [
+          "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+          "linesCut (protected-span warnings) = 0; rejectedBlankFallbacks = 0; acceptedBlankFallbacks = 0"
+        ]
+      },
+      "riskRecord": {
+        "riskFeatures": [
+          "canvas-present",
+          "tainted-canvas"
+        ],
+        "promptShown": true,
+        "selectedMode": "semantic",
+        "choiceSource": "benchmark-explicit",
+        "limitationsPresented": true,
+        "semanticLimitCodes": [
+          "OPAQUE_REGION",
+          "FALLBACK_BLANK_REJECTED"
+        ]
+      },
+      "envelope": {
+        "strategy": "document",
+        "interactionState": "visible",
+        "colorSpace": "srgb",
+        "scrollLazyLoad": true,
+        "lazyReturnToTop": true,
+        "animationFreeze": true,
+        "stickyMode": "in-flow",
+        "fixedMode": "once-ledger",
+        "hCap": 20000,
+        "pCap": 200,
+        "finalHeightPx": 510,
+        "coverageRatio": 1,
+        "stopReason": "complete",
+        "frozen": true,
+        "snapshotId": "b0c1ee4a4a9abb6690fdefa49bea2f5a"
+      },
+      "metrics": {
+        "taintStatus": "tainted:SecurityError",
+        "riskFeatures": [
+          "canvas-present",
+          "tainted-canvas"
+        ],
+        "acceptedFallbackResourcesChecked": 1,
+        "acceptedBlankFallbacksMeasuredByPython": 0,
+        "rejectedBlankFallbackLedgerCount": 0,
+        "skippedImageResourceLedgerCount": 1,
+        "visualCoverageClass": "U_ref",
+        "visualTrustedSurface": "chrome-cdp",
+        "visualAttestationStatus": "NOT_RUN",
+        "visualLossSummary": {},
+        "visualPdfAudit": {
+          "finalPdfSha256": "89c93090cb858ed32299414734f67d705bfd5a5e9c8f7d76bbebfffa8958a61f",
+          "finalPdfBytes": 35868,
+          "pageCount": 2,
+          "maxMediaBoxHeightPt": 583.0,
+          "pymupdfAllPagesEVisPass": true,
+          "pdfboxAllPagesEVisPass": true,
+          "worstMADNormalized": 0.0,
+          "worstDeltaGt8Ratio": 0.0,
+          "pdfboxWorstMADNormalized": 0.0,
+          "crossRasterizerWorstMADNormalized": 0.0,
+          "bookmarkCount": 1,
+          "replacementCharCountPyMuPDF": 0,
+          "overlayRecallPyMuPDF": 1.0,
+          "overlayRecallPdfBox": 1.0
+        },
+        "visualLossesFull": []
+      },
+      "riskAssessment": {
+        "features": [
+          "canvas-present",
+          "tainted-canvas"
+        ],
+        "risky": true,
+        "reasons": {
+          "canvas-present": "Canvas / WebGL 画布（画面由像素或 GPU 着色器绘制，内部文字不在 DOM 文本节点中）",
+          "tainted-canvas": "被跨源图像污染的 Canvas（像素读取被浏览器安全策略拒绝）"
+        },
+        "wideGamutDetected": false,
+        "promptText": "本页检测到 2 类需要视觉保真或受信任栅格面的内容特征，请选择生成模式（不会自动替你切换）：\n命中的特征：\n- Canvas / WebGL 画布（画面由像素或 GPU 着色器绘制，内部文字不在 DOM 文本节点中）\n- 被跨源图像污染的 Canvas（像素读取被浏览器安全策略拒绝）\n两种模式的效果与代价：\n1) 语义模式（structured）：文字可选可搜、链接可点、标题生成 PDF 书签、支持部分表单域，PDF 体积小。\n   局限：跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部像素与文字、复杂 blend/worklet 绘制可能缺失或需局部降级；\n   不承诺与原网页像素一致（只承诺文本/链接/排版几何与 losses 账本）。若你选语义模式，所有限制会显式列出并写入 losses 账本。\n2) 视觉完备模式（visual-complete）：通过受信任栅格捕获面（如 Chrome 调试协议截图或扩展截图）截取浏览器合成后的像素，\n   外观最接近原网页并叠加可搜索文字层；代价是 PDF 体积更大、依赖受信任截图入口（纯油猴入口没有受信任面时会明确提示不可用，不会拿克隆冒充）。",
+        "limitationsPresented": true,
+        "choiceSimulatedByBenchmark": true
+      },
+      "contractRuleErrors": [],
+      "checks": {
+        "canvasActuallyTainted": true,
+        "taintOrCanvasRiskDetected": true,
+        "acceptedBlankFallbacksZeroIndependentMeasurement": true,
+        "canvasOrFallbackLimitLedgered": true,
+        "contractValidUnderV4Rules": true,
+        "visualW2GateGo": true,
+        "visualMediaBoxBelow14400pt": true,
+        "visualEVis_PyMuPDF_MAD<=1/255_d8<=0.1%": true,
+        "visualEVis_PDFBoxRenderer_MAD<=1/255_d8<=0.1%": true
+      },
+      "passed": true,
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "sampleId": "A5-adv-chaos",
+      "group": "A5",
+      "coverageClass": "U_sem",
+      "losses": [],
+      "lossSummaryByCode": {},
+      "lossEntriesCount": 0,
+      "lossTotalCount": 0,
+      "mechanisms": [],
+      "attestation": {
+        "status": "PASS",
+        "scope": "contract-geometry",
+        "referenceRasterizer": "",
+        "dpi": 0,
+        "mad": null,
+        "deltaGt8Ratio": null,
+        "linkCoverage": 1,
+        "textBboxCrossings": 0,
+        "blankPages": 0,
+        "blankFallbacksAccepted": 0,
+        "notes": [
+          "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+          "linesCut (protected-span warnings) = 0; rejectedBlankFallbacks = 0; acceptedBlankFallbacks = 0"
+        ]
+      },
+      "riskRecord": {
+        "riskFeatures": [],
+        "promptShown": true,
+        "selectedMode": "semantic",
+        "choiceSource": "benchmark-explicit",
+        "limitationsPresented": false,
+        "semanticLimitCodes": []
+      },
+      "envelope": {
+        "strategy": "document",
+        "interactionState": "visible",
+        "colorSpace": "srgb",
+        "scrollLazyLoad": true,
+        "lazyReturnToTop": true,
+        "animationFreeze": true,
+        "stickyMode": "in-flow",
+        "fixedMode": "once-ledger",
+        "hCap": 20000,
+        "pCap": 200,
+        "finalHeightPx": 305,
+        "coverageRatio": 1,
+        "stopReason": "complete",
+        "frozen": true,
+        "snapshotId": "af97770a9869386e06dd54cca14d987a"
+      },
+      "metrics": {
+        "unfrozenHash1": "c89ac60e26dd31f73aef7697abedef239ce890b90a044ef77659fe27e4ee057b",
+        "unfrozenHash2": "ba0c10b90593a92696d620bcc44dabafc94da2dd445bdc52a8f0abe03cea9839",
+        "frozenHash1": "90de5fb56c5c22585f441aeb4988c002bed6a23a00f3910139a37010046104cc",
+        "frozenHash2": "90de5fb56c5c22585f441aeb4988c002bed6a23a00f3910139a37010046104cc",
+        "unfrozenSnapshotIds": [
+          "76404b5a85bcc07efcfab85cae1672ca",
+          "a1ca4e16153ce7627f9999b0a8af0406"
+        ],
+        "frozenSnapshotIds": [
+          "af97770a9869386e06dd54cca14d987a",
+          "af97770a9869386e06dd54cca14d987a"
+        ],
+        "frozenHashesEqual": true
+      },
+      "riskAssessment": {
+        "features": [],
+        "risky": false,
+        "reasons": {},
+        "wideGamutDetected": false,
+        "promptText": "未检测到必须视觉保真的风险特征。\n命中的特征：\n两种模式的效果与代价：\n1) 语义模式（structured）：文字可选可搜、链接可点、标题生成 PDF 书签、支持部分表单域，PDF 体积小。\n   局限：跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部像素与文字、复杂 blend/worklet 绘制可能缺失或需局部降级；\n   不承诺与原网页像素一致（只承诺文本/链接/排版几何与 losses 账本）。若你选语义模式，所有限制会显式列出并写入 losses 账本。\n2) 视觉完备模式（visual-complete）：通过受信任栅格捕获面（如 Chrome 调试协议截图或扩展截图）截取浏览器合成后的像素，\n   外观最接近原网页并叠加可搜索文字层；代价是 PDF 体积更大、依赖受信任截图入口（纯油猴入口没有受信任面时会明确提示不可用，不会拿克隆冒充）。",
+        "limitationsPresented": true,
+        "choiceSimulatedByBenchmark": true
+      },
+      "contractRuleErrors": [],
+      "checks": {
+        "bothUnfrozenHaveCompleteEnvelope": true,
+        "unfrozenContentChangesRecorded": true,
+        "frozenTwoCapturesHashIdentical": true,
+        "frozenSnapshotIdIdentical": true,
+        "contractValidUnderV4Rules": true
+      },
+      "passed": true,
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "sampleId": "A6-adv-infinite",
+      "group": "A6",
+      "coverageClass": "U_ref",
+      "losses": [
+        {
+          "code": "CONTENT_TRUNCATED",
+          "count": 1,
+          "mechanism": "M5",
+          "reason": "Visual-complete capture stopped at 20000px of observed 35350px (coverage=56.58%, stopReason=h-cap, H_cap=20000, pCap=200)",
+          "severity": "warn",
+          "bbox": null
+        }
+      ],
+      "lossSummaryByCode": {
+        "CONTENT_TRUNCATED": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M5"
+          ],
+          "withBbox": 0,
+          "withoutBbox": 1
+        }
+      },
+      "lossEntriesCount": 1,
+      "lossTotalCount": 1,
+      "mechanisms": [
+        "M5"
+      ],
+      "attestation": {
+        "status": "NOT_RUN",
+        "scope": "reference-raster",
+        "referenceRasterizer": "",
+        "dpi": 0,
+        "mad": null,
+        "deltaGt8Ratio": null,
+        "textBboxCrossings": 0,
+        "blankPages": 0,
+        "blankFallbacksAccepted": 0,
+        "notes": [
+          "Capture-side contract only: pixel MAD and delta>8 require external render-back harness measurement.",
+          "Fingerprint: d625258fae13711b2d345af195cb0c1f"
+        ]
+      },
+      "riskRecord": {
+        "riskFeatures": [],
+        "promptShown": true,
+        "selectedMode": "visual-complete",
+        "choiceSource": "benchmark-explicit",
+        "limitationsPresented": false,
+        "semanticLimitCodes": []
+      },
+      "envelope": {
+        "strategy": "document",
+        "interactionState": "visible",
+        "colorSpace": "srgb",
+        "scrollLazyLoad": true,
+        "lazyReturnToTop": true,
+        "animationFreeze": true,
+        "stickyMode": "in-flow",
+        "fixedMode": "once-ledger",
+        "hCap": 20000,
+        "pCap": 200,
+        "finalHeightPx": 20000,
+        "coverageRatio": 0.5657708628005658,
+        "stopReason": "h-cap",
+        "frozen": true,
+        "snapshotId": "0a96156f13495d5b9c057439e5e84e7f"
+      },
+      "metrics": {
+        "initialFeed": {
+          "count": 24,
+          "appends": 1,
+          "height": 2422
+        },
+        "afterFeed": {
+          "count": 366,
+          "appends": 58,
+          "height": 35938
+        },
+        "visualCoverageRatio": 0.5657708628005658,
+        "visualFinalHeightPx": 20000,
+        "visualEnvelopeStopReason": "h-cap",
+        "truncationWarnings": [
+          "页面已按包络截断：覆盖 56.58%（CONTENT_TRUNCATED，原因 h-cap）"
+        ],
+        "pdfPageBoxAudit": {
+          "pageCount": 36,
+          "maxMediaBoxHeightPt": 560.0,
+          "mediaBoxBelow14400Pt": true
+        }
+      },
+      "riskAssessment": {
+        "features": [],
+        "risky": false,
+        "wideGamutDetected": false,
+        "promptText": "未检测到必须视觉保真的风险特征。\n命中的特征：\n两种模式的效果与代价：\n1) 语义模式（structured）：文字可选可搜、链接可点、标题生成 PDF 书签、支持部分表单域，PDF 体积小。\n   局限：跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部像素与文字、复杂 blend/worklet 绘制可能缺失或需局部降级；\n   不承诺与原网页像素一致（只承诺文本/链接/排版几何与 losses 账本）。若你选语义模式，所有限制会显式列出并写入 losses 账本。\n2) 视觉完备模式（visual-complete）：通过受信任栅格捕获面（如 Chrome 调试协议截图或扩展截图）截取浏览器合成后的像素，\n   外观最接近原网页并叠加可搜索文字层；代价是 PDF 体积更大、依赖受信任截图入口（纯油猴入口没有受信任面时会明确提示不可用，不会拿克隆冒充）。",
+        "choiceSimulatedByBenchmark": true
+      },
+      "contractRuleErrors": [],
+      "checks": {
+        "CONTENT_TRUNCATEDInLosses": true,
+        "coverageRatioBelowOne": true,
+        "envelopeFinalHeightWithinHCap": true,
+        "userTruncationWarningPresent": true,
+        "contractValidUnderV4Rules": true,
+        "pdfSinglePageBelow14400pt": true
+      },
+      "passed": true,
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "sampleId": "A7-adv-tall-largePage",
+      "group": "A7",
+      "coverageClass": "U_ref",
+      "losses": [
+        {
+          "code": "CONTENT_TRUNCATED",
+          "count": 1,
+          "mechanism": "M5",
+          "reason": "Visual-complete capture stopped at 20000px of observed 32016px (coverage=62.47%, stopReason=h-cap, H_cap=20000, pCap=200)",
+          "severity": "warn",
+          "bbox": null
+        },
+        {
+          "code": "FORCED_SPLIT",
+          "count": 1,
+          "mechanism": "M6",
+          "reason": "Forced raster slice cut after 12500px because no blank row existed before page-height limit",
+          "severity": "warn",
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "width": 375,
+            "height": 1
+          },
+          "sliceIndex": 0
+        }
+      ],
+      "lossSummaryByCode": {
+        "CONTENT_TRUNCATED": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M5"
+          ],
+          "withBbox": 0,
+          "withoutBbox": 1
+        },
+        "FORCED_SPLIT": {
+          "entries": 1,
+          "totalCount": 1,
+          "mechanisms": [
+            "M6"
+          ],
+          "withBbox": 1,
+          "withoutBbox": 0
+        }
+      },
+      "lossEntriesCount": 2,
+      "lossTotalCount": 2,
+      "mechanisms": [
+        "M5",
+        "M6"
+      ],
+      "attestation": {
+        "status": "NOT_RUN",
+        "scope": "reference-raster",
+        "referenceRasterizer": "",
+        "dpi": 0,
+        "mad": null,
+        "deltaGt8Ratio": null,
+        "textBboxCrossings": 0,
+        "blankPages": 0,
+        "blankFallbacksAccepted": 0,
+        "notes": [
+          "Capture-side contract only: pixel MAD and delta>8 require external render-back harness measurement.",
+          "Fingerprint: 4ae98ec260f418a612f892a8c283e3f2"
+        ]
+      },
+      "riskRecord": {
+        "riskFeatures": [],
+        "promptShown": true,
+        "selectedMode": "visual-complete",
+        "choiceSource": "benchmark-explicit",
+        "limitationsPresented": false,
+        "semanticLimitCodes": []
+      },
+      "envelope": {
+        "strategy": "document",
+        "interactionState": "visible",
+        "colorSpace": "srgb",
+        "scrollLazyLoad": true,
+        "lazyReturnToTop": true,
+        "animationFreeze": true,
+        "stickyMode": "in-flow",
+        "fixedMode": "once-ledger",
+        "hCap": 20000,
+        "pCap": 200,
+        "finalHeightPx": 20000,
+        "coverageRatio": 0.624687656171914,
+        "stopReason": "h-cap",
+        "frozen": true,
+        "snapshotId": "ee1b05a1547950ed964f4e2f3fd7a6f1"
+      },
+      "metrics": {
+        "sliceHeightsPx": [
+          12500,
+          7500
+        ],
+        "forcedSplitLossEntries": 1,
+        "expectedInteriorCuts": 1,
+        "strategy": "large-page 12500pt target with FORCED_SPLIT ledger (1 CSS px = 1 pt harness page)",
+        "pdfAudit": {
+          "pageCount": 2,
+          "maxMediaBoxHeightPt": 12500.0,
+          "mediaBoxBelow14400Pt": true,
+          "mediaBoxWithin13999_5Pt": true,
+          "pymupdfAllPagesEVisPass": true,
+          "pdfboxAllPagesEVisPass": true,
+          "worstMADNormalized": 0.0,
+          "worstDeltaGt8Ratio": 0.0,
+          "finalPdfSha256": "f2a39d412f0b9faeae2dcb5dc2053da92f22e9533fcc834bc9d5642b98f8b10e",
+          "finalPdfBytes": 1627717
+        },
+        "stitchedPdfBoxRenderVsCdpRefSlicesConcat": {
+          "comparedWidthPx": 375,
+          "comparedHeightPx": 20000,
+          "shapeExactMatch": true,
+          "aShape": [
+            20000,
+            375
+          ],
+          "bShape": [
+            20000,
+            375
+          ],
+          "mad255": 0.0,
+          "madNormalized": 0.0,
+          "deltaGt8Ratio": 0.0,
+          "refLumaStd": 16.222292826533614,
+          "pdfRenderOrangePixels": 146,
+          "refOrangePixels": 146
+        },
+        "blankRenderedPagesMeasured": 0,
+        "a4IdealRatioPageBoxAudit": {
+          "pageCount": 36,
+          "maxMediaBoxHeightPt": 560.0,
+          "mediaBoxBelow14400Pt": true
+        }
+      },
+      "riskAssessment": {
+        "features": [],
+        "risky": false,
+        "wideGamutDetected": false,
+        "promptText": "未检测到必须视觉保真的风险特征。\n命中的特征：\n两种模式的效果与代价：\n1) 语义模式（structured）：文字可选可搜、链接可点、标题生成 PDF 书签、支持部分表单域，PDF 体积小。\n   局限：跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部像素与文字、复杂 blend/worklet 绘制可能缺失或需局部降级；\n   不承诺与原网页像素一致（只承诺文本/链接/排版几何与 losses 账本）。若你选语义模式，所有限制会显式列出并写入 losses 账本。\n2) 视觉完备模式（visual-complete）：通过受信任栅格捕获面（如 Chrome 调试协议截图或扩展截图）截取浏览器合成后的像素，\n   外观最接近原网页并叠加可搜索文字层；代价是 PDF 体积更大、依赖受信任截图入口（纯油猴入口没有受信任面时会明确提示不可用，不会拿克隆冒充）。",
+        "choiceSimulatedByBenchmark": true
+      },
+      "contractRuleErrors": [],
+      "checks": {
+        "singlePageWithin13999_5ptEnvelope": true,
+        "forcedCutsAllLedgered100Pct": true,
+        "forcedSplitEntriesAllHaveBboxAndM6": true,
+        "contractValidUnderV4Rules": true,
+        "stitchedPagesMAD<=1/255": true,
+        "stitchedPagesDeltaGt8<=0.1%": true,
+        "blankPagesZero": true,
+        "pdfPagesBelow13999_5pt": true,
+        "pdfPagesEVisPassBothRasterizers": true,
+        "defaultA4RatioPagesAllBelow14400pt": true
+      },
+      "passed": true,
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    }
+  ],
+  "negatives": [
+    {
+      "id": "NEG-1-simulated-protected-plane",
+      "kind": "simulated-protected-plane (NOT real EME DRM)",
+      "realEmeDrmStatus": "NOT_RUN",
+      "coverageClass": "U_sem",
+      "lossCodes": [],
+      "metrics": {
+        "overlayMeanLuma": 0.0,
+        "overlayStdLuma": 0.0
+      },
+      "checks": {
+        "overlayObscuresTextInPixelsAndLowVarianceDetected": true,
+        "contractValid": true,
+        "explicitlyLabelledSimulationNotRealDrm": true
+      },
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）；DRM 为 simulated 黑色覆盖层示意，非 EME license 流"
+    },
+    {
+      "id": "NEG-2-cross-origin-iframe-unreadable",
+      "kind": "cross-origin-iframe semantic boundary",
+      "coverageClass": "U_sem",
+      "lossCodes": [
+        "OPAQUE_REGION"
+      ],
+      "checks": {
+        "crossFrameLedgeredWithBbox": true,
+        "crossFrameTextNotFabricated": true,
+        "Q1PromptTriggeredForRisk": true,
+        "contractValid": true
+      },
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "id": "NEG-3-infinite-scroll-truncation",
+      "kind": "infinite-scroll budget & truncation ledger",
+      "metrics": {
+        "initialFeed": {
+          "count": 24,
+          "appends": 1,
+          "height": 2422
+        },
+        "afterFeed": {
+          "count": 366,
+          "appends": 58,
+          "height": 35938
+        },
+        "coverageRatio": 0.5657708628005658,
+        "stopReason": "h-cap",
+        "finalHeightPx": 20000
+      },
+      "checks": {
+        "CONTENT_TRUNCATED100Pct": true
+      },
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    },
+    {
+      "id": "NEG-4-dangerous-urls-and-over-Hcap",
+      "kind": "URL scheme allowlist + link ledger + H_cap budget",
+      "coverageClass": "U_sem",
+      "lossCodes": [
+        "CONTENT_TRUNCATED",
+        "PAGE_BUDGET_REACHED",
+        "LINK_SKIPPED"
+      ],
+      "metrics": {
+        "domUnsafeVisibleLinks": 6,
+        "linkSkippedTotalCount": 6,
+        "retainedUris": [
+          "https://example.test/safe?x=1&y=2"
+        ]
+      },
+      "checks": {
+        "allUnsafeLinksLedgeredPerItemWithBbox": true,
+        "safeLinkRetained": true,
+        "zeroDangerousUrisInContractLinks": true,
+        "contentOverHCapLedgered": true,
+        "contractValid": true
+      },
+      "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）"
+    }
+  ],
+  "localChecksSummary": {
+    "samplesTotal": 9,
+    "samplesPassed": 9,
+    "negativesTotal": 4,
+    "negativesPassed": 4,
+    "modeSurfaceChecksPassed": 4,
+    "modeSurfaceChecksTotal": 4
+  },
+  "localVerificationAllPassed": true,
+  "gates": {
+    "G1_v0334DevicePdfBaseline": {
+      "status": "NOT_RUN",
+      "reason": "No target Android device / emulator on host; desktop renders never used as device PDF"
+    },
+    "G2_original17OnlineSamples": {
+      "status": "NOT_RUN",
+      "reason": "Original v0.4.0-plan evidence bundle not on host; reconstructed local samples measured instead (非原始证据包重跑)"
+    },
+    "G3_probeAndContractAudit": {
+      "status": "MEASURED_ON_RECONSTRUCTED_PROBE",
+      "sRGBProbe6Of6": 6
+    },
+    "G4_v040FixAcceptance": {
+      "status": "PARTIAL_RECONSTRUCTED_DESKTOP_AND_JVM_ONLY",
+      "localSamplesAllPassed": true,
+      "deviceAcceptance": "NOT_RUN"
+    },
+    "G5_crossReaderMatrix": {
+      "status": "NOT_RUN",
+      "reason": "No Android devices / cross-reader matrix; desktop PyMuPDF vs PDFBox cross-rasterizer diffs reported per PDF for reference only"
+    },
+    "G6_securityCompliance": {
+      "status": "SEE_SECURITY_AUDIT_JSON",
+      "note": "22 STR rules failCount checked by verifier/tool/security_audit.py; cve-scan runtime & executable classpaths 0 known CVEs with metadata/internal-only residuals disclosed"
+    }
+  },
+  "releaseGateConclusion": "证据不足，暂不能准出/关单"
+}

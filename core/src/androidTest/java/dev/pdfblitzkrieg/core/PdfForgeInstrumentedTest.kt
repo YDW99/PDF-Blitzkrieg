@@ -123,7 +123,7 @@ class PdfForgeInstrumentedTest {
             mapOf(
                 "img://structured-photo" to resource(8, 8, Color.RED),
                 "img://structured-icon" to resource(12, 12, Color.GREEN),
-            ), version = 2,
+            ), version = 4,
         )
         val file = File(context.getExternalFilesDir(null), "acceptance/structured-elements.pdf").apply { parentFile?.mkdirs() }
         file.outputStream().use { output ->
@@ -197,7 +197,7 @@ class PdfForgeInstrumentedTest {
                 sourcePage(3, links = listOf(removedInternal), destinations = listOf(LayoutDestination("end", 50f))),
             ),
             emptyMap(),
-            version = 3,
+            version = 4,
         )
         val file = File(context.getExternalFilesDir(null), "acceptance/geometry-page-range-links.pdf")
             .apply { parentFile?.mkdirs() }
@@ -304,7 +304,7 @@ class PdfForgeInstrumentedTest {
                 listOf(LayoutElement.Text(text, 10f, 10f, 200f, 24f, 14f)),
             )))),
             emptyMap(),
-            version = 2,
+            version = 4,
         )
         try {
             ByteArrayOutputStream().use { output ->

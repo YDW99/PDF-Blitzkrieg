@@ -3,6 +3,7 @@
 import { imageResource, imageSource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
 import { rawRequest } from "./bridge";
+import { safeSourceUrl } from "./contract-v4";
 
 const PDF_CONTENT_RATIO = 746 / 499;
 const MAX_VISUAL_PAGES = 200;
@@ -55,6 +56,12 @@ export interface CaptureOptions {
    * hides nothing on screen); otherwise aria-hidden labels stay excluded as usual.
    */
   ignoreAriaHidden?: boolean;
+  /** Contract v4 optional policy/audit inputs (Workflow attaches risk decision record). */
+  riskRecord?: import("./contract-v4").ModeRiskRecord;
+  envelopeStrategy?: "document" | "viewport-sequence";
+  interactionState?: "visible" | "expand-all";
+  hCap?: number;
+  colorSpace?: "srgb";
 }
 
 export interface VisualTextRun {
@@ -1898,13 +1905,46 @@ async function captureVisualDocumentExpanded(document: Document, options: Captur
     for (const canvas of canvases) { canvas.width = 1; canvas.height = 1; }
   }
   if (!nonBlank && (document.body.textContent || "").trim()) throw new Error("VISUAL_RENDER_FAILED");
+  const lastSlice = plan.slices[plan.slices.length - 1];
+  const capturedHeight = lastSlice ? Math.min(height, lastSlice.top + lastSlice.height) : 0;
+  const losses: import("./contract-v4").LossItem[] = [];
+  if (plan.truncated) {
+    losses.push({ code: "CONTENT_TRUNCATED", count: 1, bbox: null, mechanism: "M5", reason: "Legacy visual-clone slice plan reached page limit" });
+  }
   return {
     contract: {
       contract: "pdf-blitzkrieg/page-content",
-      version: 1,
-      meta: { title: document.title.trim().slice(0, 300) || "Untitled", sourceUrl: document.location?.href || "", createdAt: new Date().toISOString(), layout: "visual" },
+      version: 4,
+      meta: {
+        title: document.title.trim().slice(0, 300) || "Untitled",
+        sourceUrl: (safeSourceUrl(document.location?.href || document.baseURI || "")),
+        createdAt: new Date().toISOString(), layout: "visual",
+        captureMode: "visual-clone", coverageClass: "U_cur",
+        envelope: {
+          strategy: options.envelopeStrategy === "viewport-sequence" ? "viewport-sequence" : "document",
+          interactionState: options.interactionState === "expand-all" ? "expand-all" : "visible",
+          colorSpace: "srgb",
+          scrollLazyLoad: true, lazyReturnToTop: true, animationFreeze: true,
+          stickyMode: options.envelopeStrategy === "viewport-sequence" ? "viewport" : "in-flow",
+          fixedMode: options.envelopeStrategy === "viewport-sequence" ? "per-viewport" : "once-ledger",
+          hCap: options.hCap && options.hCap >= 64 ? options.hCap : 20_000,
+          pCap: options.maxPages && options.maxPages > 0 ? Math.min(200, Math.floor(options.maxPages)) : 200,
+          finalHeightPx: capturedHeight,
+          coverageRatio: height > 0 ? Math.min(1, capturedHeight / height) : 1,
+          stopReason: plan.truncated ? "p-cap" : "complete",
+          frozen: true,
+          snapshotId: `clone-${Math.round(width)}-${Math.round(capturedHeight)}-${plan.slices.length}`,
+        },
+        ...(options.riskRecord ? { risk: options.riskRecord } : {}),
+      },
       pages,
       resources,
+      losses,
+      attestation: {
+        status: losses.length ? "PARTIAL" : "NOT_RUN", scope: "contract-geometry",
+        referenceRasterizer: "", dpi: 0, mad: null, deltaGt8Ratio: null, blankFallbacksAccepted: 0,
+        notes: ["SVG/foreignObject visual-clone is NOT a trusted raster surface and is never labelled U_ref."],
+      },
     },
     images: [],
     warnings,

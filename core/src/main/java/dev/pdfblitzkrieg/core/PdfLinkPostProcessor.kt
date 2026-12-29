@@ -55,6 +55,8 @@ object PdfWorkRegistry {
 internal data class WrittenPage(
     val links: List<PreparedLink>,
     val destinations: List<PreparedDestination>,
+    val outlines: List<PreparedOutline> = emptyList(),
+    val formFields: List<PreparedFormField> = emptyList(),
 )
 
 internal data class LinkWriteResult(val annotations: Int, val destinations: Int)

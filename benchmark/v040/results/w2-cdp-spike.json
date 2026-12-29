@@ -1,0 +1,95 @@
+{
+  "gate": "M1-W2 trusted raster surface spike",
+  "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）",
+  "generatedAt": "2026-12-29T05:15:49.206444+00:00",
+  "budgets": {
+    "fullPageCaptureBeyondViewportMsMax": 5000.0,
+    "viewportPngMedianMsMax": 1000.0,
+    "lazyLoadAfterEnvelopeMinRatio": 0.95,
+    "bottomRegionStdIncreaseAfterLazyMin": 5.0,
+    "webglOrangePixelsMin": 500,
+    "crossIframeRegionStdMin": 5.0,
+    "fullPageDimensionTolerancePx": 8,
+    "fullPagePixelMemoryBudgetMiB": 128.0,
+    "protectedSimulatedBlankDetectionRequired": true
+  },
+  "budgetsDeclaredBeforeRun": true,
+  "fixtureRevisionNotes": [
+    "Run 1 placed lazy cards inside initial 600px viewport so 10/10 loaded before scroll (lazyPixelsPresentInCdpFullFrame=false, W2_NO_GO). Fixed fixture layout by adding a 1000px spacer so lazy grid starts below fold. Budgets and check formulas unchanged."
+  ],
+  "browserVersion": "160.0.8195.19",
+  "chromeBinary": "/root/.cache/puppeteer/chrome/linux-160.0.8195.19/chrome-linux64/chrome",
+  "cdpTransport": "Playwright context.new_cdp_session -> native CDP Page.captureScreenshot / Page.getLayoutMetrics",
+  "webglAvailableInHeadlessSwiftShader": true,
+  "measurements": {
+    "lazyBeforeEnvelope": {
+      "total": 10,
+      "loaded": 0
+    },
+    "lazyAfterEnvelope": {
+      "total": 10,
+      "loaded": 10
+    },
+    "lazyAfterEnvelopeRatio": 1.0,
+    "preEnvelopeFullPageCaptureMs": 246.81,
+    "preEnvelopeFullPagePngBytes": 133417,
+    "preEnvelopeFullPageSha256": "fe94bf88aae76b177975f720e0bba5f9e89ec4ca8e4b0b4fcfd9e2e59ae9bae1",
+    "postEnvelopeFullPageCaptureMs": 201.52,
+    "postEnvelopeFullPagePngBytes": 122908,
+    "postEnvelopeFullPageSha256": "82bd095b295a2b42ab30cdaf2722e540de81ba62b7661e086e9b54743bce7a3f",
+    "fullFrameWidthPx": 800,
+    "fullFrameHeightPx": 3806,
+    "expectedCssContentWidth": 800.0,
+    "expectedCssContentHeight": 3806.0,
+    "estimatedFullFrameRgbaMiB": 11.61,
+    "bottomLazyRegionStdBeforeEnvelope": 26.953,
+    "bottomLazyRegionStdAfterEnvelope": 68.678,
+    "fixedBarColorBandsInFullPageCaptureBeyondViewport": 1,
+    "fixedBarColorBandsPerViewportFrame": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "fixedBarColorBandsNaiveViewportStitchTotal": 4,
+    "viewportPngMedianMs": 36.23,
+    "viewportPngMedianBytes": 19176,
+    "viewportJpegQ85MedianMs": 29.07,
+    "viewportJpegQ85MedianBytes": 26113,
+    "jpegQ85ByteCompressionRatioVsPng": 0.73,
+    "webglRegion": {
+      "std": 43.61467822192078,
+      "mean": 56.61658882738095,
+      "orangePixels": 7492
+    },
+    "crossIframeRegion": {
+      "std": 31.503761035356746,
+      "mean": 248.9903829000268,
+      "orangePixels": 0
+    },
+    "simulatedProtectedPlaneMeanLuma": 0.0,
+    "simulatedProtectedPlaneStdLuma": 0.0
+  },
+  "checks": {
+    "fullPageDimensionsWithinBudget": true,
+    "fullPageCaptureWithinMsBudget": true,
+    "viewportPngMedianWithinMsBudget": true,
+    "lazyLoadTriggeredByDocumentEnvelope": true,
+    "lazyPixelsPresentInCdpFullFrame": true,
+    "pixelMemoryWithinBudget": true,
+    "crossOriginIframeAppearanceInCdpFrame": true,
+    "simulatedProtectedBlackPlaneDetected": true,
+    "scrollReturnedToTop": true,
+    "webglAppearanceInCdpFrame": true
+  },
+  "decision": "W2_GO",
+  "go": true,
+  "surfaceCandidates": {
+    "chromeCdpPageCaptureScreenshot": "TESTED_DESKTOP_GO",
+    "chromeExtensionCaptureVisibleTab": "DESIGN_CANDIDATE_NOT_PACKAGED (NOT_RUN)",
+    "androidWebViewOrMediaProjection": "NOT_RUN_DEVICE (no Android device/emulator on this host)",
+    "plainTampermonkeyForeignObjectClone": "REJECTED_AS_TRUSTED_SURFACE (not compositor output; never labelled U_ref)",
+    "realEmeDrmSample": "NOT_RUN (no DRM license stream/sample; simulated black overlay measured separately)"
+  },
+  "uRefScopeStatement": "W2 Go 仅适用于桌面 Chrome 160 调试协议 CDP Page.captureScreenshot 宿主入口（S1–S3 合成像素，对声明参考光栅器/DPI）。Android WebView/MediaProjection 捕获面、真机 DRM 与扩展打包入口未在本机验证，不作 U_ref 保证。"
+}

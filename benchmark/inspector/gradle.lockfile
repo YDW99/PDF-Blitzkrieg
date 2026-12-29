@@ -1,0 +1,7 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+commons-logging:commons-logging:1.2=compileClasspath,runtimeClasspath
+org.apache.pdfbox:fontbox:2.0.31=compileClasspath,runtimeClasspath
+org.apache.pdfbox:pdfbox:2.0.31=compileClasspath,runtimeClasspath
+empty=annotationProcessor

@@ -10,7 +10,7 @@ const main = (await import("./.build/main.cjs")).default ?? await import("./.bui
 const { Workflow, throwForTerminalJob, install } = main;
 const { writeValue } = bridge;
 
-function makeExtraction(version = 3, layout = "structured") {
+function makeExtraction(version = 4, layout = "structured") {
   return {
     contract: {
       contract: "pdf-blitzkrieg/page-content",
@@ -261,7 +261,7 @@ test("ROB-02: slow image TIMEOUT skips only that image; cancel between fetch and
   assert.equal(calls, 0, "normalizeImageResource skipped after cancellation");
 });
 
-test("BUG-13 / ROB-07: loadContract passes contentWidth for landscape visual and falls back to article on capture error", async () => {
+test("BUG-13 / ROB-07 / Q1-Q2: landscape visual-complete passes contentWidth; semantic failure is fail-closed unless explicit fallback", async () => {
   const { dom, button } = makeButton();
   const prevDoc = globalThis.document, prevWin = globalThis.window;
   globalThis.document = dom.window.document;
@@ -269,7 +269,7 @@ test("BUG-13 / ROB-07: loadContract passes contentWidth for landscape visual and
   const savedStorage = {};
   globalThis.GM_getValue = (key, fallback) => key in savedStorage ? savedStorage[key] : fallback;
   globalThis.GM_setValue = (key, value) => { savedStorage[key] = value; };
-  savedStorage.layoutMode = "visual";
+  savedStorage.layoutMode = "visual-complete";
   savedStorage.printPaper = "a4";
   savedStorage.printOrientation = "landscape";
   savedStorage.printMargins = "default";
@@ -277,27 +277,50 @@ test("BUG-13 / ROB-07: loadContract passes contentWidth for landscape visual and
   try {
     const wf = new Workflow(button, {
       preparePage: async () => ({ mutations: 0, scrollRounds: 0, truncated: false }),
-      captureVisualDocument: async (_doc, opts) => {
+      detectRisks: (doc) => ({ features: [], risky: false, reasons: {}, promptText: "no risk", semanticLimitations: [], wideGamutDetected: false }),
+      captureTrustedRaster: async (_doc, opts) => {
         visualOpts = opts;
-        return { ...makeExtraction(1, "visual"), contract: { ...makeExtraction(1, "visual").contract, version: 1, pages: [{ blocks: [{ type: "image", ref: "img://visual-0", widthHint: Math.round(opts.contentWidth) }] }] } };
+        const base = makeExtraction(4, "visual-complete");
+        base.contract.meta.captureMode = "visual-complete";
+        base.contract.meta.coverageClass = "U_ref";
+        base.contract.meta.trustedSurface = "chrome-cdp";
+        base.contract.pages = [{ blocks: [{ type: "layout", sourceWidth: 800, sourceHeight: 600, elements: [{ type: "image", ref: "img://visual-0", x: 0, y: 0, width: opts.contentWidth, height: 600, role: "raster", fit: "fill", radius: 0 }] }] }];
+        return base;
       },
       transport: { jsonRequest: async () => ({ status: 200, body: {} }) },
     });
     const out = await wf.loadContract();
     assert.equal(visualOpts.contentWidth, 746, "A4 landscape content width = 842 - 48 - 48 = 746");
     assert.equal(out.contract.meta.print.orientation, "landscape");
-    assert.equal(out.contract.pages[0].blocks[0].widthHint, 746);
+    assert.equal(out.contract.meta.captureMode, "visual-complete");
+    assert.equal(out.contract.meta.risk.selectedMode, "visual-complete");
 
+    // Q1/Q2: semantic failure must NOT silently downgrade to article by default.
     savedStorage.layoutMode = "structured";
+    let articleCalls = 0;
     const wf2 = new Workflow(button, {
       preparePage: async () => ({ mutations: 0, scrollRounds: 0, truncated: false }),
+      detectRisks: () => ({ features: [], risky: false, reasons: {}, promptText: "no risk", semanticLimitations: [], wideGamutDetected: false }),
       captureStructuredDocument: async () => { throw new Error("ELEMENT_BROKEN"); },
-      extractDocument: (doc) => ({ ...makeExtraction(1, "article"), images: [], warnings: [] }),
+      extractDocument: () => { articleCalls++; return makeExtraction(4, "article"); },
       transport: { jsonRequest: async () => ({ status: 200, body: {} }) },
     });
-    const fallback = await wf2.loadContract();
+    await assert.rejects(wf2.loadContract(), /ELEMENT_BROKEN/);
+    assert.equal(articleCalls, 0, "default semantic failure must not call article fallback");
+
+    // Explicit opt-in fallback works and records MODE_FALLBACK_EXPLICIT in losses.
+    const wf3 = new Workflow(button, {
+      allowArticleFallbackOnError: true,
+      preparePage: async () => ({ mutations: 0, scrollRounds: 0, truncated: false }),
+      detectRisks: () => ({ features: [], risky: false, reasons: {}, promptText: "no risk", semanticLimitations: [], wideGamutDetected: false }),
+      captureStructuredDocument: async () => { throw new Error("ELEMENT_BROKEN"); },
+      extractDocument: () => makeExtraction(4, "article"),
+      transport: { jsonRequest: async () => ({ status: 200, body: {} }) },
+    });
+    const fallback = await wf3.loadContract();
     assert.equal(fallback.contract.meta.layout, "article");
-    assert.ok(fallback.warnings.some(w => w.includes("已降级为正文重排")));
+    assert.ok(fallback.warnings.some(w => w.includes("降级为正文重排")));
+    assert.ok(fallback.contract.losses.some(l => l.code === "MODE_FALLBACK_EXPLICIT"));
   } finally {
     delete globalThis.GM_getValue;
     delete globalThis.GM_setValue;

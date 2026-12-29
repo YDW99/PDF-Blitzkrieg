@@ -1,0 +1,26 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>A1 adv-isolated reconstructed</title>
+<style>body{margin:0;width:390px;font:15px/1.45 system-ui,sans-serif;background:#fff;color:#172033} .box{margin:8px 10px;padding:8px;border:1px solid #ccd;min-height:44px}</style>
+</head>
+<body>
+<h1 id="mainTitle">A1 隔离边界主标题</h1>
+<iframe id="crossFrame" src="__ORIGIN_B__/child-embed.html?label=CrossOriginInnerText" title="cross origin frame" style="width:360px;height:110px;display:block"></iframe>
+<iframe id="sameFrame" src="__ORIGIN_A__/child-embed.html?label=SameOriginInnerText" title="same origin frame" style="width:360px;height:110px;display:block"></iframe>
+<div id="openHost" class="box"></div>
+<closed-card id="closedHost" class="box"></closed-card>
+<div id="plainDivClosedHost" class="box"></div>
+<script>
+  const oh = document.getElementById("openHost");
+  const osr = oh.attachShadow({ mode: "open" });
+  osr.innerHTML = '<div style="font-size:15px;color:#111111">OpenShadowVisibleLine</div>';
+  const ch = document.getElementById("closedHost");
+  const csr = ch.attachShadow({ mode: "closed" });
+  csr.innerHTML = '<div style="font-size:15px;color:#111111">ClosedShadowSecretLine</div>';
+  const pd = document.getElementById("plainDivClosedHost");
+  const psr = pd.attachShadow({ mode: "closed" });
+  psr.innerHTML = '<div style="font-size:15px;color:#111111">PlainDivClosedShadowLine</div>';
+</script>
+</body></html>

@@ -15,6 +15,7 @@ async page => {
   let bridgeToken = "initial-token-" + "a".repeat(32);
   let mockMode = "normal";
   let allowBusyConsoleError = false;
+  let allowTrustedUnavailableConsoleError = false;
   let phase = "normal";
   const jobs = new Map();
   let jobSeq = 0;
@@ -28,6 +29,7 @@ async page => {
     const text = `${message.text()} ${(message.location?.() || {}).url || ""}`;
     if (phase === "authProbe" && /status of 401/.test(text)) return;
     if (allowBusyConsoleError && (/PDF Blitzkrieg.*BUSY/.test(text) || /status of 409/.test(text))) return;
+    if (allowTrustedUnavailableConsoleError && /TRUSTED_SURFACE_UNAVAILABLE/.test(text)) return;
     consoleErrors.push(text);
   };
   const onDownload = download => downloads.push(download.suggestedFilename());
@@ -48,7 +50,7 @@ async page => {
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors, body: "" });
     if (url.pathname === "/v1/health") {
-      return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ ok: true, appVersion: "test", contractVersions: [1, 2, 3] }) });
+      return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ ok: true, appVersion: "test", contractVersions: [4] }) });
     }
     if (url.port !== "47500") return route.fulfill({ status: 404, headers: cors, body: "{}" });
     if (request.headers()["x-blitzkrieg-token"] !== bridgeToken) {
@@ -158,8 +160,8 @@ async page => {
 
 
     const menus = await target.evaluate(() => window.__pdfTestMenus.map(item => item.label));
-    if (!menus.includes("使用元素保真布局（默认）") || !menus.includes("使用整页快照（兼容模式）") ||
-      !menus.includes("使用正文重排（文章模式）") || !menus.includes("打印选项（纸张／方向／边距／页范围）")) {
+    if (!menus.includes("语义模式（文本可选/链接可点，默认）") || !menus.includes("视觉完备模式（受信任栅格面）") ||
+      !menus.includes("正文重排（文章模式）") || !menus.includes("打印选项（纸张／方向／边距／页范围）")) {
       throw new Error("layout or print menu commands missing");
     }
 
@@ -217,7 +219,7 @@ async page => {
 
     await run({ expectedSubmissions: 1 });
     const structured = submissions[0];
-    if (structured.version !== 3 || structured.meta.layout !== "structured" || structured.pages.length < 2) {
+    if (structured.version !== 4 || structured.meta.layout !== "structured" || structured.pages.length < 2) {
       throw new Error("default workflow is not multi-page structured capture");
     }
     if (structured.pages.some(item => item.blocks.length !== 1 || item.blocks[0].type !== "layout" || !Array.isArray(item.blocks[0].elements))) {
@@ -258,40 +260,57 @@ async page => {
     if (submissions[1].meta.layout !== "article" || submissions[1].pages.length !== 1) throw new Error("article mode did not use the article contract");
     const articleStatus = await target.locator("#pdf-blitzkrieg-generate").textContent();
 
-    await target.evaluate(() => window.GM_setValue("layoutMode", "visual"));
+    // v4 Q1/Q3: visual-complete requires a trusted raster surface and never falls back silently.
+    await target.evaluate(() => {
+      window.__PDF_BLITZKRIEG_TRUSTED_RASTER__ = {
+        surfaceKind: "chrome-cdp",
+        async captureViewport(req) {
+          const c = document.createElement("canvas");
+          c.width = 390; c.height = Math.max(64, Math.floor(req.height || 600));
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#eef4ff"; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.fillStyle = "#173d7a"; ctx.fillRect(20, 20, c.width - 40, 120);
+          ctx.fillStyle = "#e0245e"; ctx.fillRect(40, 160, 120, 120);
+          return { dataUrl: c.toDataURL("image/png"), width: c.width, height: c.height, scrollX: 0, scrollY: req.scrollY, viewportWidth: req.width || 390, viewportHeight: c.height };
+        },
+      };
+      window.GM_setValue("layoutMode", "visual-complete");
+    });
     await run({ expectedSubmissions: 3 });
-    if (submissions[2].version !== 1 || submissions[2].meta.layout !== "visual" ||
-      submissions[2].pages.some(item => item.blocks[0].type !== "image")) throw new Error("explicit visual compatibility mode did not use the v1 snapshot contract");
+    if (submissions[2].version !== 4 || submissions[2].meta.captureMode !== "visual-complete" ||
+      submissions[2].pages.some(item => item.blocks[0].type !== "layout")) throw new Error("visual-complete did not emit Contract v4 layout raster contract");
     const visualStatus = await target.locator("#pdf-blitzkrieg-generate").textContent();
 
-    await target.evaluate(() => {
-      window.__savedGetContext = window.HTMLCanvasElement.prototype.getContext;
-      window.HTMLCanvasElement.prototype.getContext = () => null;
-    });
+    // Fail-closed without provider: button surfaces TRUSTED_SURFACE_UNAVAILABLE friendly message and submissions stay at 3.
+    allowTrustedUnavailableConsoleError = true;
     try {
-      await run({ expectedSubmissions: 4 });
-    } finally {
       await target.evaluate(() => {
-        if (window.__savedGetContext) window.HTMLCanvasElement.prototype.getContext = window.__savedGetContext;
+        delete window.__PDF_BLITZKRIEG_TRUSTED_RASTER__;
+        window.GM_setValue("layoutMode", "visual-complete");
+        document.getElementById("pdf-blitzkrieg-generate").click();
       });
-    }
-    if (submissions[3].meta.layout !== "article") throw new Error("visual failure did not fall back to article mode");
-    if (!submissions.every(item => JSON.stringify(item.meta.print) === JSON.stringify(expectedPrint))) {
-      throw new Error("structured, article, visual and fallback did not share the same print options");
+      await target.waitForFunction(() => (document.getElementById("pdf-blitzkrieg-generate")?.textContent || "").includes("没有受信任栅格截图面"), null, { timeout: 30_000 });
+    } finally {
+      allowTrustedUnavailableConsoleError = false;
     }
     const fallbackStatus = await target.locator("#pdf-blitzkrieg-generate").textContent();
-    if (!fallbackStatus.includes("警告")) throw new Error("article fallback was not visibly marked with a warning");
+    if (submissions.length !== 3) throw new Error("visual-complete without trusted surface must fail closed without submitting");
+    if (!submissions.every(item => JSON.stringify(item.meta.print) === JSON.stringify(expectedPrint))) {
+      throw new Error("structured, article and visual-complete did not share the same print options");
+    }
+    if (!fallbackStatus.includes("视觉")) throw new Error("trusted-surface fail-closed message was not surfaced visibly");
 
     // 409 BUSY conflict branch (does not create a submission).
+    await target.evaluate(() => window.GM_setValue("layoutMode", "article"));
     mockMode = "busy";
     allowBusyConsoleError = true;
     try {
-      await run({ kind: "busy", expectedSubmissions: 4 });
+      await run({ kind: "busy", expectedSubmissions: 3 });
     } finally {
       mockMode = "normal";
       allowBusyConsoleError = false;
     }
-    if (postAttempts !== 5) throw new Error(`expected exactly 5 POST attempts (4 accepted + 1 busy), got ${postAttempts}`);
+    if (postAttempts !== 4) throw new Error(`expected exactly 4 POST attempts (3 accepted + 1 busy), got ${postAttempts}`);
     if (pageErrors.length || consoleErrors.length) throw new Error(`unexpected browser errors: ${JSON.stringify({ pageErrors, consoleErrors })}`);
 
     const report = {
@@ -313,8 +332,8 @@ async page => {
       printOptionsByMode: {
         structured: submissions[0].meta.print,
         article: submissions[1].meta.print,
-        visualCompatibility: submissions[2].meta.print,
-        fallback: submissions[3].meta.print,
+        visualComplete: submissions[2].meta.print,
+        failClosedWithoutTrustedSurface: null,
       },
       structured: {
         contractVersion: structured.version, sourcePages: structured.pages.length,
@@ -328,8 +347,8 @@ async page => {
         destinations: destinations.length, invalidPaperRejected: true,
       },
       article: { sourcePages: submissions[1].pages.length, status: articleStatus },
-      visualCompatibility: { contractVersion: submissions[2].version, sourcePages: submissions[2].pages.length, status: visualStatus },
-      fallback: { sourcePages: submissions[3].pages.length, status: fallbackStatus },
+      visualComplete: { contractVersion: submissions[2].version, sourcePages: submissions[2].pages.length, status: visualStatus },
+      failClosedWithoutTrustedSurface: { submissionsAfterRejectedRun: submissions.length, status: fallbackStatus },
       pageErrors,
       consoleErrors,
       realSohu: "not_run", realXBrowser: "not_run",

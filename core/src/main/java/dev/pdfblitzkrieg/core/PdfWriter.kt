@@ -61,7 +61,7 @@ internal class PdfWriter(
     private val outputStream: OutputStream,
     private val cancellation: CancellationToken,
     private val progress: (Int, Int) -> Unit,
-    private val writeLinks: Boolean,
+    private val needsPostProcess: Boolean,
     private val linkContext: Context?,
     private val temporaryDirectory: File?,
     private val geometry: PageGeometry,
@@ -93,17 +93,21 @@ internal class PdfWriter(
         var sourceCount = 0
         var nativePdf: File? = null
         var linkedPdf: File? = null
+        var semanticPdf: File? = null
         var workDirectory: File? = null
         var counting: CountingOutputStream? = null
         val writtenPages = mutableListOf<WrittenPage>()
         try {
-            if (writeLinks) {
+            if (needsPostProcess) {
                 val baseDirectory = temporaryDirectory ?: linkContext?.cacheDir
                 if (baseDirectory != null) {
-                    val dir = File(baseDirectory, "pdf-blitzkrieg-work")
-                    if (dir.exists() && !dir.isDirectory) throw IOException("PDF work path is not a directory")
-                    if (!dir.exists() && !dir.mkdirs()) throw IOException("Cannot create PDF work directory")
-                    workDirectory = dir
+                    val base = PathSafety.normalizePrivateDirectory(baseDirectory)
+                    val created = java.nio.file.Files.createTempDirectory(base.toPath(), "pdf-blitzkrieg-work-").toFile()
+                    workDirectory = PathSafety.normalizePrivateDirectory(created).also {
+                        if (it.parentFile?.canonicalFile != base) {
+                            throw IOException("PDF work directory escaped private base")
+                        }
+                    }
                 }
                 // Native intermediate is buffered to disk so selected pages with no links can be
                 // emitted directly without PDFBox or linkContext/temporaryDirectory.
@@ -144,7 +148,9 @@ internal class PdfWriter(
                         } finally {
                             document!!.finishPage(page)
                         }
-                        writtenPages += WrittenPage(prepared.links, prepared.destinations)
+                        writtenPages += WrittenPage(
+                            prepared.links, prepared.destinations, prepared.outlines, prepared.formFields,
+                        )
                         pageCount++
                     }
                     sourceCount++
@@ -157,7 +163,7 @@ internal class PdfWriter(
                 throw ContractException("Page range selected no output pages")
             }
             val selectedWrittenPages = retainAvailableDestinations(writtenPages)
-            val hasSelectedLinks = writeLinks && selectedWrittenPages.any { it.links.isNotEmpty() }
+            val hasSelectedLinks = selectedWrittenPages.any { it.links.isNotEmpty() }
             document.writeTo(counting)
             // Android's native SkJavaOutputStream clears Java write exceptions before
             // returning. Re-throw the captured failure instead of publishing a partial PDF.
@@ -173,29 +179,39 @@ internal class PdfWriter(
             var finalBytes: Long
             var linkAnnotations = 0
             var internalDestinations = 0
-            if (hasSelectedLinks) {
-                if (linkContext == null || temporaryDirectory == null || workDirectory == null) {
-                    throw ContractException("Link output requires application context and a private temporary directory")
+            var outlineCount = 0
+            var formFieldCount = 0
+            if (needsPostProcess) {
+                val workDir = workDirectory
+                val appContext = linkContext
+                if (appContext == null || workDir == null) {
+                    throw ContractException("PDF post-processing requires application context and a private temporary directory")
                 }
-                linkedPdf = File.createTempFile(".linked-", ".pdf", workDirectory)
-                    .also { PdfWorkRegistry.register(it) }
-                val result = PdfLinkPostProcessor.process(
-                    nativePdf!!, linkedPdf!!, selectedWrittenPages, linkContext, workDirectory, cancellation,
-                    geometry,
-                )
-                linkAnnotations = result.annotations
-                internalDestinations = result.destinations
-                val finalOutput = CountingOutputStream(outputStream)
-                linkedPdf.inputStream().buffered().use { input ->
-                    copyWithCancellation(input, finalOutput, cancellation)
+                var currentInput: File = nativePdf!!
+                if (hasSelectedLinks) {
+                    linkedPdf = File.createTempFile(".linked-", ".pdf", workDir)
+                        .also { PdfWorkRegistry.register(it); PathSafety.assertWithinDirectory(workDir, it) }
+                    val result = PdfLinkPostProcessor.process(
+                        currentInput, linkedPdf!!, selectedWrittenPages, appContext, workDir, cancellation,
+                        geometry,
+                    )
+                    linkAnnotations = result.annotations
+                    internalDestinations = result.destinations
+                    currentInput = linkedPdf!!
                 }
-                finalOutput.flush()
-                finalOutput.throwIfFailed()
-                finalBytes = finalOutput.count
-            } else if (nativePdf != null) {
-                // Selected output has zero links: bypass PDFBox rewrite entirely.
+                if (selectedWrittenPages.any { it.outlines.isNotEmpty() || it.formFields.isNotEmpty() }) {
+                    semanticPdf = File.createTempFile(".semantic-", ".pdf", workDir)
+                        .also { PdfWorkRegistry.register(it); PathSafety.assertWithinDirectory(workDir, it) }
+                    val sem = PdfSemanticPostProcessor.process(
+                        currentInput, semanticPdf!!, selectedWrittenPages, appContext, workDir, cancellation,
+                        geometry,
+                    )
+                    outlineCount = sem.outlines
+                    formFieldCount = sem.formFields
+                    currentInput = semanticPdf!!
+                }
                 val finalOutput = CountingOutputStream(outputStream)
-                nativePdf.inputStream().buffered().use { input ->
+                currentInput.inputStream().buffered().use { input ->
                     copyWithCancellation(input, finalOutput, cancellation)
                 }
                 finalOutput.flush()
@@ -212,6 +228,8 @@ internal class PdfWriter(
                 writerThread = Thread.currentThread().name,
                 linkAnnotations = linkAnnotations,
                 internalDestinations = internalDestinations,
+                outlines = outlineCount,
+                formFields = formFieldCount,
             )
         } finally {
             // Close intermediate file stream on all paths; never close caller's outputStream.
@@ -219,7 +237,7 @@ internal class PdfWriter(
                 try { counting?.close() } catch (_: Throwable) { }
             }
             try { document?.close() } finally {
-                listOfNotNull(nativePdf, linkedPdf).forEach { file ->
+                listOfNotNull(nativePdf, linkedPdf, semanticPdf).forEach { file ->
                     try { file.delete() } finally { PdfWorkRegistry.unregister(file) }
                 }
                 // Native and linked files are closed by now; remove the empty per-job directory too.

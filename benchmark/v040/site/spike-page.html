@@ -1,0 +1,101 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>W2 CDP Spike Reconstructed Sample</title>
+<style>
+  body { margin:0; font:16px/1.4 system-ui,sans-serif; background:#f6f8fb; color:#172033; width:800px; }
+  .fixed-bar { position:fixed; left:0; top:0; width:800px; height:32px; background:#123456; color:#ffffff; z-index:1000; font-weight:700; line-height:32px; padding-left:16px; box-sizing:border-box; }
+  .hero { margin-top:40px; padding:16px; background:#ffffff; border:1px solid #ccd; }
+  .grid { display:grid; grid-template-columns:repeat(4, 180px); gap:16px; padding:16px; }
+  .lazy-card { width:180px; height:150px; background:#e8ecf4; }
+  .lazy-card img { width:160px; height:90px; display:block; }
+  .webgl-box { margin:16px; padding:12px; background:#1b2230; color:#fff; }
+  iframe { width:360px; height:160px; border:2px solid #457; margin:16px; background:#fff; }
+</style>
+</head>
+<body>
+<div class="fixed-bar" id="fixedBar">FIXED_BAR_MARKER</div>
+<div class="hero">
+  <h1>W2 受信任栅格面 Spike（重建样本）</h1>
+  <p>测试 CDP Page.captureScreenshot 的整页合成帧、滚动、固定层、懒加载、跨域 iframe、WebGL、体积与时延。</p>
+  <p id="liveClock">状态：初始化</p>
+</div>
+<div style="height:1000px;margin:16px;padding:16px;background:#ffffff;border:1px solid #ccd">
+  <h2>首屏以下占位区（保证懒加载区初始不在视口内）</h2>
+  <p>此占位高度 1000px，使初始 600px 视口无法看到下方懒加载卡片，真正测试 document 包络滚动触发懒加载。</p>
+</div>
+<div class="grid" id="lazyGrid">
+  <!-- 10 lazy cards filled by script with data-src -->
+</div>
+<div class="webgl-box">
+  <h2>WebGL 像素区域</h2>
+  <canvas id="glCanvas" width="240" height="140" style="width:240px;height:140px"></canvas>
+</div>
+<div>
+  <h2>跨源 iframe 外观区域</h2>
+  <iframe src="__ORIGIN_B__/child-embed.html?label=CrossFrameCDP" title="cross frame"></iframe>
+</div>
+<div style="height:1400px;background:linear-gradient(180deg,#ffffff,#d9e6ff);padding:16px">
+  <p>长页面尾部内容 Long page tail for scrolling and clipping.</p>
+</div>
+<script>
+  const grid = document.getElementById("lazyGrid");
+  for (let i = 0; i < 10; i++) {
+    const card = document.createElement("div");
+    card.className = "lazy-card";
+    const img = document.createElement("img");
+    img.setAttribute("data-src", `/lazy-${i + 1}.png`);
+    img.setAttribute("alt", `懒加载图 ${i + 1}`);
+    card.appendChild(img);
+    const span = document.createElement("div");
+    span.textContent = `懒加载卡片 ${i + 1}`;
+    card.appendChild(span);
+    grid.appendChild(card);
+  }
+  const io = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (e.isIntersecting) {
+        const im = e.target.querySelector("img[data-src]");
+        if (im && !im.getAttribute("src")) im.setAttribute("src", im.getAttribute("data-src"));
+      }
+    }
+  }, { rootMargin: "40px" });
+  document.querySelectorAll(".lazy-card").forEach(c => io.observe(c));
+
+  // WebGL orange triangle on contrasting dark background (software SwiftShader in headless Chrome).
+  const canvas = document.getElementById("glCanvas");
+  const gl = canvas.getContext("webgl");
+  window.__webglOk = Boolean(gl);
+  if (gl) {
+    function drawTri(angleDeg) {
+      gl.clearColor(0.10, 0.13, 0.20, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const rad = angleDeg * Math.PI / 180;
+      const pts = [[0, 0.75], [-0.7, -0.55], [0.7, -0.55]];
+      const vs = pts.map(([x, y]) => [x * Math.cos(rad) - y * Math.sin(rad), x * Math.sin(rad) + y * Math.cos(rad)]).flat();
+      const vsBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vsBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vs), gl.STREAM_DRAW);
+      const vsSrc = "attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }";
+      const fsSrc = "precision mediump float; void main(){ gl_FragColor = vec4(1.0, 0.45, 0.05, 1.0); }";
+      function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }
+      const prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(prog); gl.useProgram(prog);
+      const loc = gl.getAttribLocation(prog, "p");
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    let angle = 18;
+    drawTri(angle);
+    window.__freezeGl = () => { drawTri(18); };
+  }
+</script>
+</body>
+</html>

@@ -142,8 +142,8 @@ object DirectPdfRunner {
             } catch (error: Throwable) {
                 val message = when {
                     task.isCancellationRequested -> "已取消，未完成文件已清理"
-                    error is GenerationBusyException -> error.message ?: "另一份 PDF 正在生成，请稍后再试"
-                    else -> "生成失败：${error.message ?: error.javaClass.simpleName}"
+                    error is GenerationBusyException -> "另一份 PDF 正在生成，请稍后再试"
+                    else -> "生成失败（${dev.pdfblitzkrieg.bridge.ErrorSanitizer.safeFailureCode(error)}），未完成文件已清理"
                 }
                 val previous = state
                 outcome = State(false, message, previous.lastUri, previous.openVisible)

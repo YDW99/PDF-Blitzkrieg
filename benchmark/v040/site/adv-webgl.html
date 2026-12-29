@@ -1,0 +1,57 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>A3 adv-webgl reconstructed</title>
+<style>body{margin:0;width:390px;font:15px/1.4 system-ui,sans-serif;background:#101828;color:#ffffff;padding:10px;box-sizing:border-box}</style>
+</head>
+<body>
+<h1>WebGL 旋转三角形（A3 重建）</h1>
+<canvas id="glc" width="360" height="320" style="width:360px;height:320px;display:block"></canvas>
+<p id="stateLabel">状态标签</p>
+<script>
+  const canvas = document.getElementById("glc");
+  const gl = canvas.getContext("webgl"); // default preserveDrawingBuffer=false
+  window.__glSupported = Boolean(gl);
+  let frozenAngle = 22;
+  let running = true;
+  let angle = 0;
+  let program = null, buf = null, loc = -1;
+
+  if (gl) {
+    function sh(t, s) { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }
+    program = gl.createProgram();
+    gl.attachShader(program, sh(gl.VERTEX_SHADER, "attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}"));
+    gl.attachShader(program, sh(gl.FRAGMENT_SHADER, "precision mediump float;void main(){gl_FragColor=vec4(1.0,0.45,0.05,1.0);}"));
+    gl.linkProgram(program); gl.useProgram(program);
+    loc = gl.getAttribLocation(program, "p");
+    buf = gl.createBuffer();
+  }
+
+  function drawAt(deg) {
+    if (!gl) return;
+    gl.clearColor(0.07, 0.12, 0.25, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const r = deg * Math.PI / 180;
+    const pts = [[0, 0.8], [-0.75, -0.6], [0.75, -0.6]].map(([x, y]) => [x*Math.cos(r)-y*Math.sin(r), x*Math.sin(r)+y*Math.cos(r)]).flat();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pts), gl.STREAM_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  function tick() {
+    if (running) { angle = (angle + 3) % 360; drawAt(angle); requestAnimationFrame(tick); }
+  }
+  drawAt(0);
+  requestAnimationFrame(tick);
+
+  window.__freezeGl = () => {
+    running = false;
+    drawAt(frozenAngle);
+    document.getElementById("stateLabel").textContent = `冻结角度 frozenAngle=${frozenAngle}`;
+  };
+  window.__resumeGl = () => { if (!running) { running = true; requestAnimationFrame(tick); } };
+</script>
+</body></html>

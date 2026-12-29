@@ -35,6 +35,7 @@ class JobStore(
     private val visualTextAssets: AssetManager? = null,
     private val linkContext: Context? = null,
     private val temporaryDirectory: File? = null,
+    private val auditStore: AuditRecordStore? = null,
 ) {
     enum class State { QUEUED, RUNNING, COMPLETE, FAILED, CANCELLED }
 
@@ -46,11 +47,18 @@ class JobStore(
         @Volatile var reason: String? = null
         @Volatile var warnings: List<String> = emptyList()
         @Volatile var createdAt = System.currentTimeMillis()
+        @Volatile var lossEntries: Int = 0
+        @Volatile var lossCount: Int = 0
+        @Volatile var coverageClass: String = ""
+        @Volatile var attestationStatus: String = "NOT_RUN"
+        @Volatile var sourceUrlSha256: String = ""
+        @Volatile var scriptVersion: String = ""
         internal val settled = CountDownLatch(1)
         internal val contract = AtomicReference<PageContentContract?>()
         internal val renderTask = RenderTask(id)
         internal var timeout: ScheduledFuture<*>? = null
         internal val terminal: Boolean get() = state == State.COMPLETE || state == State.FAILED || state == State.CANCELLED
+        internal val auditSettled = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -84,8 +92,19 @@ class JobStore(
             job.contract.set(contract)
             job.warnings = scriptVersionWarnings(contract.meta.scriptVersion)
             job.totalPages = contract.pages.size
+            job.lossEntries = contract.losses.size
+            job.lossCount = contract.losses.sumOf { it.count }
+            job.coverageClass = contract.meta.coverageClass
+            job.attestationStatus = contract.attestation.status
+            job.sourceUrlSha256 = sha256Hex(contract.meta.sourceUrl)
+            job.scriptVersion = contract.meta.scriptVersion
             jobs[job.id] = job
             active.set(job.id)
+            auditStore?.record("job_submitted", mapOf(
+                "jobId" to job.id, "createdAt" to job.createdAt, "sourceUrlSha256" to job.sourceUrlSha256,
+                "scriptVersion" to job.scriptVersion, "coverageClass" to job.coverageClass,
+                "lossEntries" to job.lossEntries, "totalPages" to job.totalPages,
+            ))
             try {
                 job.timeout = scheduler.schedule({ cancel(job.id, "Generation exceeded ${jobTimeoutMs} ms") }, jobTimeoutMs, TimeUnit.MILLISECONDS)
                 executor.execute { run(job) }
@@ -95,7 +114,7 @@ class JobStore(
                 job.contract.set(null)
                 job.renderTask.cancel()
                 job.state = if (closed || error is java.util.concurrent.RejectedExecutionException) State.CANCELLED else State.FAILED
-                job.reason = error.message ?: "Job scheduling failed"
+                job.reason = "Job scheduling failed"
                 job.settled.countDown()
                 throw error
             }
@@ -132,16 +151,29 @@ class JobStore(
                 job.state = State.COMPLETE
             }
         } catch (error: Throwable) {
-            if (job.reason == null || !job.renderTask.isCancellationRequested) {
-                job.reason = (error.message ?: error.javaClass.simpleName).take(500)
+            if (job.renderTask.isCancellationRequested) {
+                if (job.reason == null) job.reason = "PDF generation cancelled"
+            } else if (job.reason == null) {
+                job.reason = ErrorSanitizer.safeFailureReason(error)
             }
             job.state = if (job.renderTask.isCancellationRequested) State.CANCELLED else State.FAILED
         } finally {
+            auditJobSettled(job)
             if (!committed) try { transaction?.abort() } catch (_: Throwable) { }
             job.contract.set(null)
             job.timeout?.cancel(false)
             active.compareAndSet(job.id, null)
             job.settled.countDown()
+        }
+    }
+
+    private fun auditJobSettled(job: Job) {
+        if (job.auditSettled.compareAndSet(false, true)) {
+            auditStore?.record("job_settled", mapOf(
+                "jobId" to job.id, "state" to job.state.name, "lossCount" to job.lossCount,
+                "preparedPages" to job.preparedPages, "totalPages" to job.totalPages,
+                "attestationStatus" to job.attestationStatus, "coverageClass" to job.coverageClass,
+            ))
         }
     }
 
@@ -166,6 +198,7 @@ class JobStore(
                 job.contract.set(null)
                 job.timeout?.cancel(false)
                 active.compareAndSet(job.id, null)
+                auditJobSettled(job)
                 job.settled.countDown()
             }
         }
@@ -190,6 +223,12 @@ class JobStore(
         .put("completedPages", job.preparedPages)
         .put("totalPages", job.totalPages)
         .put("createdAt", job.createdAt)
+        .put("lossEntries", job.lossEntries)
+        .put("lossCount", job.lossCount)
+        .put("coverageClass", job.coverageClass)
+        .put("attestationStatus", job.attestationStatus)
+        .put("sourceUrlSha256", job.sourceUrlSha256)
+        .put("scriptVersion", job.scriptVersion)
         .also { json ->
             job.result?.let { result ->
                 json.put("uri", result.uri)
@@ -227,9 +266,14 @@ class JobStore(
         if (running != null && !running.terminal) running.settled.await(1_500, TimeUnit.MILLISECONDS)
     }
 
+    private fun sha256Hex(value: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+    }
+
     private companion object {
         const val PRUNE_RETENTION_MS = 10 * 60_000L
-        const val EXPECTED_SCRIPT_VERSION = "0.3.34"
+        const val EXPECTED_SCRIPT_VERSION = "0.4.0-rc.1"
 
         /** A bridge cannot tell which userscript build a browser tab runs; this catches stale installs. */
         fun scriptVersionWarnings(version: String): List<String> = when {

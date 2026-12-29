@@ -19,6 +19,11 @@ import {
   withExpandedPage,
 } from "./visual";
 import type { CaptureOptions, VisualSlice } from "./visual";
+import {
+  DEFAULT_H_CAP, DEFAULT_P_CAP, applyCssTextTransform, buildDefaultEnvelope,
+  cleanSingleLine, finalizeLosses, fingerprintText, safeSourceUrl,
+} from "./contract-v4";
+import type { LayoutFormField, LayoutHeading, LossItem } from "./contract-v4";
 
 export { detectAriaHiddenContentTrap, normalizedFallbackRootCss, visibleTextParent } from "./visual";
 
@@ -402,6 +407,11 @@ export interface StructuredText {
   textDecoration?: string;
   /** Optional CSS text-decoration-color (#RRGGBB/#AARRGGBB); omitted when it equals `color`. */
   textDecorationColor?: string;
+  opacity?: number;
+  letterSpacing?: number;
+  textTransform?: string;
+  writingMode?: string;
+  underlayText?: boolean;
 }
 export interface StructuredImage {
   type: "image";
@@ -410,7 +420,7 @@ export interface StructuredImage {
   y: number;
   width: number;
   height: number;
-  role: "image" | "icon" | "fallback";
+  role: "image" | "icon" | "fallback" | "raster";
   fit: "fill" | "cover" | "contain";
   radius: number;
   /** Optional vertical CSS mask on an ancestor (page-space CSS px): clipped to [maskTop, maskBottom]. */
@@ -424,6 +434,7 @@ export interface StructuredImage {
   clipTop?: number;
   clipRight?: number;
   clipBottom?: number;
+  opacity?: number;
 }
 export interface StructuredRect {
   type: "rect";
@@ -435,6 +446,7 @@ export interface StructuredRect {
   stroke?: string;
   strokeWidth?: number;
   radius: number;
+  opacity?: number;
 }
 export type StructuredElement = StructuredText | StructuredImage | StructuredRect;
 
@@ -762,6 +774,7 @@ interface CollectedLinks {
   destinations: CapturedDestination[];
   skipped: number;
   truncated: boolean;
+  skippedItems: Array<{ bbox: SourceRect; reason: string }>;
 }
 
 /** Percent-encode anything outside java.net.URI's accepted ASCII grammar; never fail the page for one bad href. */
@@ -823,35 +836,50 @@ export function collectStructuredLinks(
   const destinationTargets = new Map<Element, string>();
   let skipped = 0;
   let truncated = false;
+  const skippedItems: Array<{ bbox: SourceRect; reason: string }> = [];
+  const noteSkip = (reason: string, anchorEl: Element): void => {
+    skipped++;
+    if (skippedItems.length >= 2_000) return;
+    try {
+      const b = anchorEl.getBoundingClientRect();
+      const rawLeft = b.left + view.scrollX, rawTop = b.top + view.scrollY;
+      const left = Math.max(0, Math.min(Math.max(0, sourceWidth - 1), rawLeft));
+      const top = Math.max(0, rawTop);
+      const w = Math.min(Math.max(1, sourceWidth - left), Math.max(1, b.width || 1));
+      skippedItems.push({ bbox: { x: rounded(left), y: rounded(top), width: rounded(w), height: Math.max(1, rounded(b.height || 1)) }, reason });
+    } catch {
+      skippedItems.push({ bbox: { x: 0, y: 0, width: 1, height: 1 }, reason });
+    }
+  };
   let fragments = 0;
   const documentUrl = new URL(document.location?.href || document.baseURI);
   const anchors = Array.from(document.querySelectorAll("a[href]"));
   for (const item of anchors) {
     checkpoint(options);
     const anchor = item as HTMLAnchorElement;
-    if (options.omitElements?.has(anchor)) { skipped++; continue; }
+    if (options.omitElements?.has(anchor)) { noteSkip("anchor omitted with overlapping fixed overlay", anchor); continue; }
     if (!visibleTextParent(anchor, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
     const anchorStyle = view.getComputedStyle(anchor);
-    if (anchorStyle.pointerEvents === "none" || anchor.getAttribute("aria-disabled") === "true") { skipped++; continue; }
+    if (anchorStyle.pointerEvents === "none" || anchor.getAttribute("aria-disabled") === "true") { noteSkip("anchor pointer-events disabled or aria-disabled", anchor); continue; }
     if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) { truncated = true; break; }
     try {
       const raw = anchor.getAttribute("href")?.trim() || "";
       if (!raw || Array.from(raw).some(character => character.charCodeAt(0) <= 0x20 || character.charCodeAt(0) === 0x7f)) {
-        skipped++;
+        noteSkip("empty or control-character href", anchor);
         continue;
       }
       const url = new URL(raw, document.baseURI);
       let action: StructuredAction;
       if (url.hash.length > 1 && withoutHash(url) === withoutHash(documentUrl)) {
         let id: string;
-        try { id = decodeURIComponent(url.hash.slice(1)); } catch { skipped++; continue; }
+        try { id = decodeURIComponent(url.hash.slice(1)); } catch { noteSkip("malformed fragment percent-encoding", anchor); continue; }
         const target = document.getElementById(id) || Array.from(document.getElementsByName(id))[0];
-        if (!target || !visibleTextParent(target, view, { ignoreAriaHidden: options.ignoreAriaHidden })) { skipped++; continue; }
+        if (!target || !visibleTextParent(target, view, { ignoreAriaHidden: options.ignoreAriaHidden })) { noteSkip("internal link target missing or not visible", anchor); continue; }
         let destination = destinationTargets.get(target);
         if (!destination) {
-          if (destinations.length >= MAX_STRUCTURED_DESTINATIONS) { truncated = true; skipped++; continue; }
+          if (destinations.length >= MAX_STRUCTURED_DESTINATIONS) { truncated = true; noteSkip("destination budget reached", anchor); continue; }
           const targetRect = target.getBoundingClientRect();
-          if (!Number.isFinite(targetRect.top)) { skipped++; continue; }
+          if (!Number.isFinite(targetRect.top)) { noteSkip("invalid or invisible internal link destination", anchor); continue; }
           destination = `dest-${destinationTargets.size}`;
           destinationTargets.set(target, destination);
           destinations.push({
@@ -862,7 +890,7 @@ export function collectStructuredLinks(
         action = { type: "goto", destination };
       } else {
         const uri = toNativeUri(url);
-        if (!uri) { skipped++; continue; }
+        if (!uri) { noteSkip("unsupported URL scheme, userinfo or unsafe URI", anchor); continue; }
         action = { type: "uri", uri };
       }
       const clientRects = typeof anchor.getClientRects === "function" ? Array.from(anchor.getClientRects()) : [];
@@ -944,15 +972,97 @@ export function collectStructuredLinks(
         }
         addFragment({ x: rounded(left), y: rounded(top), width: rounded(width), height: rounded(height) });
       }
-      if (!lineFragments.length) { skipped++; continue; }
+      if (!lineFragments.length) { noteSkip("no clickable line rectangle inside visible canvas", anchor); continue; }
       links.push({
         fragments: lineFragments,
         action,
         description: cleanLinkDescription(anchor.getAttribute("aria-label") || anchor.textContent || ""),
       });
-    } catch { skipped++; }
+    } catch { noteSkip("link skipped by validation or parse guard", anchor); }
   }
-  return { links, destinations, skipped, truncated };
+  return { links, destinations, skipped, truncated, skippedItems };
+}
+
+export function collectLayoutFormFields(
+  document: Document,
+  options: CaptureOptions = {},
+): {
+  items: Array<{ field: LayoutFormField; docY: number; heightCss: number }>;
+  unsupported: Array<{ bbox: SourceRect; reason: string }>;
+} {
+  const view = document.defaultView;
+  const items: Array<{ field: LayoutFormField; docY: number; heightCss: number }> = [];
+  const unsupported: Array<{ bbox: SourceRect; reason: string }> = [];
+  if (!view) return { items, unsupported };
+  const cleanVal = (raw: string): string => String(raw || "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "")
+    .slice(0, 2_000);
+  const radioGroups = new Map<string, { bbox: SourceRect; count: number }>();
+  const controls = Array.from(document.querySelectorAll("input,textarea,select")).slice(0, 2_000);
+  const canvasWidth = Math.max(64, Math.ceil(Math.max(document.documentElement?.scrollWidth || 0, document.body?.scrollWidth || 0, view.innerWidth || 390)));
+  let index = 0;
+  for (const el of controls) {
+    checkpoint(options);
+    index++;
+    if (el.closest(OWN_UI) || (el as HTMLInputElement).disabled) continue;
+    if (!visibleTextParent(el, view)) continue;
+    const r = el.getBoundingClientRect();
+    if (!(r.width >= 6 && r.height >= 6)) continue;
+    const left = Math.max(0, Math.min(Math.max(0, canvasWidth - 1), r.left + view.scrollX));
+    const bbox: SourceRect = {
+      x: rounded(left), y: Math.max(0, rounded(r.top + view.scrollY)),
+      width: Math.max(1, Math.min(canvasWidth - left, Math.round(r.width))),
+      height: Math.max(1, Math.round(r.height)),
+    };
+    const rawName = (el.getAttribute("name") || el.getAttribute("id") || "").replace(/[^A-Za-z0-9_.:-]/g, "_");
+    const name = /^[A-Za-z0-9_.:-]{1,128}$/.test(rawName) ? rawName : `field_${index}`;
+    const label = cleanSingleLine(el.getAttribute("aria-label") || (el as HTMLElement).title || "", 200, "");
+    const base = { name, rect: bbox, ...(label ? { label } : {}) };
+    const docY = r.top + view.scrollY;
+    if (el.tagName === "SELECT") {
+      const sel = el as HTMLSelectElement;
+      const opts: string[] = [];
+      for (const o of Array.from(sel.options || [])) {
+        const val = cleanVal(o.value || o.textContent || "").trim().slice(0, 500);
+        if (val && !opts.includes(val) && opts.length < 200) opts.push(val);
+      }
+      const current = cleanVal(sel.value || "");
+      if (opts.length > 0 && current && opts.includes(current)) {
+        items.push({ field: { ...base, fieldType: "dropdown", value: current, options: opts }, docY, heightCss: r.height });
+      } else {
+        unsupported.push({ bbox, reason: "Dropdown current value is not among safely exportable options; appearance kept, no partial form field emitted" });
+      }
+    } else if (el.tagName === "TEXTAREA") {
+      items.push({ field: { ...base, fieldType: "text", value: cleanVal((el as HTMLTextAreaElement).value || "") }, docY, heightCss: r.height });
+    } else {
+      const input = el as HTMLInputElement;
+      const type = (input.type || "text").toLowerCase();
+      if (type === "checkbox") {
+        items.push({ field: { ...base, fieldType: "checkbox", value: input.checked ? "true" : "false" }, docY, heightCss: r.height });
+      } else if (type === "radio") {
+        const key = input.name || name;
+        const existing = radioGroups.get(key);
+        if (existing) existing.count++;
+        else radioGroups.set(key, { bbox, count: 1 });
+      } else if (["text", "search", "email", "url", "tel", "number"].includes(type)) {
+        items.push({ field: { ...base, fieldType: "text", value: cleanVal(input.value || "") }, docY, heightCss: r.height });
+      } else {
+        const why = type === "password" ? "Password input value intentionally not exported (privacy)"
+          : type === "file" ? "File picker cannot be reproduced inside PDF"
+          : (type === "button" || type === "submit" || type === "reset") ? "Button actions rely on page JS and are not PDF form values"
+          : `input[type=${type}] is outside the supported AcroForm subset`;
+        unsupported.push({ bbox, reason: `${why}; visual appearance retained` });
+      }
+    }
+  }
+  for (const [key, group] of radioGroups) {
+    unsupported.push({
+      bbox: group.bbox,
+      reason: `Radio group ${cleanSingleLine(key, 60)} (${group.count} options) requires multi-widget shared /V and mutual-exclusion appearance sync; v0.4.0 implements text/checkbox/dropdown AcroForm subset and retains radio visual appearance with explicit UNSUPPORTED_INTERACTION`,
+    });
+  }
+  return { items, unsupported };
 }
 
 /** Parse computed CSS colors into Android's #RRGGBB or #AARRGGBB notation. */
@@ -2231,9 +2341,18 @@ export async function captureStructuredDocument(document: Document, options: Cap
     ...(fetchFont ? { fetchFont } : {}),
   }).catch(() => null);
   const restoreHeaders = restoreParkedStickyHeaders(document, document.defaultView);
+  const openedDetails: HTMLDetailsElement[] = [];
+  if (options.interactionState === "expand-all") {
+    for (const item of Array.from(document.querySelectorAll("details:not([open])")).slice(0, 500)) {
+      const d = item as HTMLDetailsElement;
+      d.open = true;
+      openedDetails.push(d);
+    }
+  }
   try {
     return await withExpandedPage(document, (expanded) => captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload));
   } finally {
+    for (const d of openedDetails) { try { d.open = false; } catch { /* ignore */ } }
     restoreHeaders();
   }
 }
@@ -2254,6 +2373,15 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const idealHeight = width * (options.contentRatio || 746 / 499);
   const boundaryHints = boundariesOf(document, width, options.contentRatio);
   const warnings: string[] = [];
+  const losses: Array<LossItem | null | undefined> = [];
+  const pushLoss = (entry: LossItem) => { losses.push(entry); };
+  const sourceBbox = (el: Element): SourceRect => {
+    const r = el.getBoundingClientRect();
+    const x = Math.max(0, Math.min(Math.max(0, width - 1), r.left + view.scrollX));
+    const y = Math.max(0, r.top + view.scrollY);
+    const w = Math.max(1, Math.min(width - x, Math.max(1, r.width)));
+    return { x: rounded(x), y: rounded(y), width: rounded(w), height: Math.max(1, rounded(r.height || 1)) };
+  };
   // v0.3.22: newer aria-hidden text selection would silently empty the whole PDF when a modal /
   // focus trap / browser helper marks the page shell aria-hidden. Detect that state once and
   // ignore aria-hidden for text + link visibility in this capture.
@@ -2324,8 +2452,26 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     anchorCache.set(node, chain);
     return chain;
   };
+  function effectiveOpacity(element: Element): number {
+    let product = 1;
+    let node: Element | null = element;
+    for (let depth = 0; node && depth < 64; depth++, node = node.parentElement) {
+      let raw = Number.NaN;
+      try { raw = Number.parseFloat(view!.getComputedStyle(node).opacity); } catch { raw = Number.NaN; }
+      if (Number.isFinite(raw)) product *= Math.max(0, Math.min(1, raw));
+      if (product <= 0.0005) return 0;
+    }
+    return product;
+  }
   const record = (element: StructuredElement, source?: Node): void => {
-    records.push({ order: order++, anchors: source ? anchorsFor(source) : [], element });
+    let out = element;
+    const sourceEl = source ? (source.nodeType === 1 ? source as Element : source.parentElement) : null;
+    const pseudoComposed = element.type === "image" && element.ref.startsWith("img://pseudo-icon-");
+    if (sourceEl && !pseudoComposed) {
+      const op = effectiveOpacity(sourceEl);
+      if (op < 0.999) out = { ...element, opacity: Math.round(op * 10_000) / 10_000 } as StructuredElement;
+    }
+    records.push({ order: order++, anchors: source ? anchorsFor(source) : [], element: out });
   };
   const sourceUrl = document.location?.href || document.baseURI || "";
 
@@ -3135,6 +3281,74 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // fragments is laid out at its true width instead of being absorbed by the native glyph spreader.
   let pendingJoin: { target: Text; element: StructuredText } | null = null;
 
+  const shadowTextCollected = new WeakSet<ShadowRoot>();
+  const verticalLossHosts = new WeakSet<Element>();
+  const transformLossHosts = new WeakSet<Element>();
+  const trackLossHosts = new WeakSet<Element>();
+  const collectOpenShadowText = (shadowRoot: ShadowRoot, host: Element): void => {
+    const innerWalker = document.createTreeWalker(shadowRoot, 4 /* text */);
+    let tNode = innerWalker.nextNode();
+    let localCount = 0;
+    while (tNode && localCount++ < 2_000) {
+      checkpoint(options);
+      const tn = tNode as Text;
+      const p = tn.parentElement;
+      tNode = innerWalker.nextNode();
+      if (!p || !(tn.textContent || "").trim()) continue;
+      if (p.closest("script,style,noscript,svg,canvas") || !visibleTextParent(p, view, { ignoreAriaHidden })) continue;
+      const st = view.getComputedStyle(p);
+      const fs = Number.parseFloat(st.fontSize);
+      if (!Number.isFinite(fs) || fs < 1 || fs > 512) continue;
+      const lsRaw = st.letterSpacing === "normal" ? 0 : Number.parseFloat(st.letterSpacing);
+      const ls = Number.isFinite(lsRaw) ? Math.max(-100, Math.min(100, lsRaw)) : 0;
+      const tt = (st.textTransform || "").trim();
+      const laid = textNodeLines(document, tn, options);
+      for (const ln of laid.lines) {
+        const lr = ln.rect;
+        if (lr.width <= 0 || lr.height <= 0) continue;
+        const txt = truncateUtf16(applyCssTextTransform(ln.text, ["uppercase", "lowercase", "capitalize"].includes(tt) ? tt : ""), MAX_STRUCTURED_TEXT_LINE_CHARS);
+        if (!txt.trim()) continue;
+        const out: StructuredText = {
+          type: "text", text: txt, x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY),
+          width: rounded(lr.width), height: rounded(lr.height), fontSize: fs,
+          bold: /bold/.test(st.fontWeight) || Number.parseInt(st.fontWeight, 10) >= 600,
+          italic: /italic|oblique/.test(st.fontStyle), color: androidColor(st.color) || "#111111",
+          clipX: ln.clipX === true,
+          ...(ls !== 0 ? { letterSpacing: ls } : {}),
+          ...(tt && ["uppercase", "lowercase", "capitalize"].includes(tt) ? { textTransform: tt } : {}),
+        };
+        record(out, host);
+      }
+    }
+  };
+
+  if (options.interactionState !== "expand-all") {
+    const closedDetails = Array.from(document.querySelectorAll("details:not([open])")).slice(0, 500);
+    if (closedDetails.length) {
+      pushLoss({ code: "INTERACTION_LIMIT_DOC", count: closedDetails.length, bbox: null, mechanism: "M2", severity: "info", reason: `Natural visible-state envelope keeps ${closedDetails.length} <details> collapsed (no hover/focus or click simulation); select expand-all to open static details` });
+      warnings.push(`${closedDetails.length} 个折叠 <details> 按当前自然可见态保留关闭状态（未自动展开；可在包络菜单选择展开全部）`);
+    }
+  } else {
+    pushLoss({ code: "INTERACTION_LIMIT_DOC", count: 1, bbox: null, mechanism: "M2", severity: "info", reason: "expand-all envelope statically opened <details> only; JS-driven tabs/accordions/hover states are not simulated" });
+  }
+
+  let wideGamutDetected = false;
+  try {
+    wideGamutDetected = Array.from(document.querySelectorAll("[style]")).slice(0, 2_000)
+      .some(el => /display-p3|rec2020/i.test(el.getAttribute("style") || ""));
+    if (!wideGamutDetected) {
+      for (const sheet of Array.from(document.styleSheets || []).slice(0, 20)) {
+        try {
+          const text = sheet.cssRules ? Array.from(sheet.cssRules).slice(0, 300).map(r => r.cssText).join("\n") : "";
+          if (/display-p3|rec2020/i.test(text)) { wideGamutDetected = true; break; }
+        } catch { /* cross-origin stylesheet */ }
+      }
+    }
+  } catch { /* non-DOM test harness */ }
+  if (wideGamutDetected) {
+    pushLoss({ code: "WIDE_GAMUT_L2", count: 1, bbox: null, mechanism: "M9", severity: "warn", category: "F5", reason: "Page uses display-p3/rec2020 wide-gamut colours; captured under default sRGB reference with gamut mapping/clipping (L2). Wide-gamut ICC capture remains gated on device+viewer verification." });
+  }
+
   const walker = document.createTreeWalker(document.body, 1 | 4 /* element and text nodes */);
   let current = walker.nextNode();
   while (current) {
@@ -3148,7 +3362,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         (!ignoreAriaHidden && visibleAriaHiddenTickerText(parent, view));
       if (!textVisible) { current = walker.nextNode(); continue; }
       const style = view.getComputedStyle(parent);
-      if (style.writingMode && style.writingMode !== "horizontal-tb") { truncatedText = true; current = walker.nextNode(); continue; }
+      if (style.writingMode && style.writingMode !== "horizontal-tb" && !verticalLossHosts.has(parent)) {
+        verticalLossHosts.add(parent);
+        pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: sourceBbox(parent), mechanism: "M11", severity: "warn", category: "F6", reason: `vertical writing-mode=${style.writingMode} kept as selectable text with horizontal approximated glyph direction (not pixel-identical)` });
+      }
       const fontSize = Number.parseFloat(style.fontSize);
       if (!Number.isFinite(fontSize) || fontSize < 1) { current = walker.nextNode(); continue; }
       if (fontSize > 512) { truncatedText = true; current = walker.nextNode(); continue; }
@@ -3200,8 +3417,21 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         const lr = line.rect;
         if (lr.right <= textClip.left + 0.5 || lr.left >= textClip.right - 0.5 ||
           lr.bottom <= textClip.top + 0.5 || lr.top >= textClip.bottom - 0.5) continue;
-        const lineText = truncateUtf16(line.text, MAX_STRUCTURED_TEXT_LINE_CHARS);
-        if (lineText.length !== line.text.length) truncatedText = true;
+        const ttRaw = (style.textTransform || "").trim();
+        const ttSupported = Boolean(ttRaw && ["uppercase", "lowercase", "capitalize"].includes(ttRaw));
+        const transformedFull = applyCssTextTransform(line.text, ttSupported ? ttRaw : "");
+        const lineText = truncateUtf16(transformedFull, MAX_STRUCTURED_TEXT_LINE_CHARS);
+        if (lineText.length !== transformedFull.length || line.text.length > MAX_STRUCTURED_TEXT_LINE_CHARS) truncatedText = true;
+        if (ttRaw && !ttSupported && ttRaw !== "none" && !transformLossHosts.has(parent)) {
+          transformLossHosts.add(parent);
+          pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: { x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY), width: Math.max(1, rounded(lr.width)), height: Math.max(1, rounded(lr.height)) }, mechanism: "M8", severity: "warn", category: "F6", reason: `Unsupported CSS text-transform=${cleanSingleLine(ttRaw, 40)}; original text kept` });
+        }
+        const lsParsed = !style.letterSpacing || style.letterSpacing === "normal" ? 0 : Number.parseFloat(style.letterSpacing);
+        const lsValue = Number.isFinite(lsParsed) ? rounded(Math.max(-100, Math.min(100, lsParsed))) : 0;
+        if (Number.isFinite(lsParsed) && Math.abs(lsParsed) > 100 && !trackLossHosts.has(parent)) {
+          trackLossHosts.add(parent);
+          pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: { x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY), width: Math.max(1, rounded(lr.width)), height: Math.max(1, rounded(lr.height)) }, mechanism: "M8", severity: "warn", category: "F6", reason: `letter-spacing ${lsParsed}px clamped to ${lsValue}px contract bound` });
+        }
         if (!lineText.trim()) continue;
         const container = blockContainerOf(parent);
         if (lineIndex === 0 && pendingJoin && pendingJoin.target === text) {
@@ -3224,6 +3454,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           width: rounded(line.rect.width), height: rounded(line.rect.height),
           fontSize, bold, italic: /italic|oblique/i.test(style.fontStyle), color,
           clipX: line.clipX === true,
+          ...(lsValue !== 0 ? { letterSpacing: lsValue } : {}),
+          ...(ttSupported ? { textTransform: ttRaw } : {}),
+          ...(style.writingMode && style.writingMode !== "horizontal-tb" && ["horizontal-tb", "vertical-rl", "vertical-lr"].includes(style.writingMode) ? { writingMode: style.writingMode } : {}),
         };
         if (decoration.line) {
           elementOut.textDecoration = decoration.line;
@@ -3245,14 +3478,22 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     // scrims) are still painted on screen and must reach the printed page as pixels.
     const textVisible = visibleTextParent(element, view, { ignoreAriaHidden });
     const decorationOnly = !textVisible && visibleDecorationParent(element, view);
-    if (omittedNodes.has(element) || element.matches(OWN_UI) || element.closest(OWN_UI) || element.parentElement?.closest("svg,canvas") ||
-      element.closest("[hidden],[inert],script,style,noscript,iframe,object,embed") ||
-      (!textVisible && !decorationOnly && !hasPseudoBackgroundLayer(element))) { current = walker.nextNode(); continue; }
+    const isOpaqueEmbed = tag === "IFRAME" || tag === "OBJECT" || tag === "EMBED";
+    if (omittedNodes.has(element) || element.matches(OWN_UI) || element.closest(OWN_UI) || element.parentElement?.closest("svg,canvas,iframe,object,embed") ||
+      element.closest("[hidden],[inert],script,style,noscript") ||
+      (!textVisible && !decorationOnly && !hasPseudoBackgroundLayer(element) && !isOpaqueEmbed)) { current = walker.nextNode(); continue; }
     const rect = element.getBoundingClientRect();
     const style = view.getComputedStyle(element);
     // Custom elements may render their content inside an open shadow root (invisible to the
     // body-scoped TreeWalker). Extract shadow media before treating the host as a plain box.
     const shadow = (element as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+    if (shadow && !shadowTextCollected.has(shadow)) {
+      shadowTextCollected.add(shadow);
+      collectOpenShadowText(shadow, element);
+    }
+    if (!shadow && tag.includes("-") && element.childElementCount === 0 && !(element.textContent || "").trim() && rect.width >= 8 && rect.height >= 8 && elementVisibleBox(element)) {
+      pushLoss({ code: "OPAQUE_REGION", count: 1, bbox: sourceBbox(element), mechanism: "M1", severity: "opaque", category: "F1", reason: "Custom element without open shadow or child DOM may be a closed-shadow host: internal text is not enumerable" });
+    }
     if (shadow && tag.includes("-") && typeof shadow.querySelectorAll === "function" && addShadowMedia(element)) {
       current = walker.nextNode();
       continue;
@@ -3271,15 +3512,25 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         catch { unsupported++; }
       } else unsupported++;
     } else if (tag === "SVG") addFallback(element, "icon", false, false);
-    else if (tag === "CANVAS") addFallback(element, "fallback", false, true);
-    else if (["IFRAME", "OBJECT", "EMBED"].includes(tag)) unsupported++;
+    else if (tag === "CANVAS") {
+      addFallback(element, "fallback", false, true);
+      pushLoss({ code: "OPAQUE_TEXT", count: 1, bbox: sourceBbox(element), mechanism: "M1", severity: "opaque", category: "F2", reason: "Canvas/WebGL internal text is painted in pixel buffer and not enumerable as DOM text" });
+    }
+    else if (["IFRAME", "OBJECT", "EMBED"].includes(tag)) {
+      unsupported++;
+      pushLoss({ code: "OPAQUE_REGION", count: 1, bbox: sourceBbox(element), mechanism: "M1", severity: "opaque", category: "F1", reason: `<${tag.toLowerCase()}> embedded region cannot be enumerated into DOM text (cross-origin or opaque plugin); ledgered explicitly` });
+    }
     else if (rect.width > 0 && rect.height > 0) {
       const pseudoBgVisible = elementVisibleBox(element);
       if (pseudoBgVisible) addPseudoBackground(element, rect, pseudoBgVisible);
       const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none") ||
         (style.clipPath && style.clipPath !== "none") || (style.maskImage && style.maskImage !== "none"));
-      if (complex) {
+      const hasBlend = Boolean(style.mixBlendMode && style.mixBlendMode !== "normal");
+      if (complex || hasBlend) {
         addFallback(element, "fallback", true, true);
+        if (hasBlend) {
+          pushLoss({ code: "BLEND_RASTERIZED", count: 1, bbox: sourceBbox(element), mechanism: "M9", severity: "degraded", category: "F5", reason: `mix-blend-mode=${style.mixBlendMode} has no PDF display-list state here; decoration rasterized locally and ledgered` });
+        }
         // The local snapshot is decoration-only (no children/pseudo boxes), so icon-font pseudo
         // glyphs painted by ::before/::after (e.g. Outlook's carousel arrows) are rasterized on top.
         const visible = elementVisibleBox(element);
@@ -3315,6 +3566,52 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     current = walker.nextNode();
   }
 
+  // W4/M4 blank/near-black fallback criterion: meanAlpha < 6 OR (meanLuma < 12 AND stdLuma < 12).
+  // If image decoding is unavailable (e.g. minimal jsdom mock), returns false (not proven blank).
+  let rejectedBlankFallbacks = 0;
+  const checkFallbackBlank = async (data: string): Promise<boolean> => {
+    if (!data || data.length <= 32) return false;
+    try {
+      const ImageCtor = (view as unknown as { Image: new () => HTMLImageElement }).Image;
+      const img = await new Promise<HTMLImageElement | null>((resolve) => {
+        const image = new ImageCtor();
+        let done = false;
+        const finish = (v: HTMLImageElement | null) => { if (!done) { done = true; resolve(v); } };
+        const timer = setTimeout(() => finish(null), 4_000);
+        (timer as unknown as { unref?: () => void }).unref?.();
+        image.onload = () => { clearTimeout(timer); finish(image); };
+        image.onerror = () => { clearTimeout(timer); finish(null); };
+        image.src = `data:image/png;base64,${data}`;
+      });
+      if (!img || !img.naturalWidth || !img.naturalHeight) return false;
+      const probe = document.createElement("canvas");
+      const pw = Math.min(64, img.naturalWidth), ph = Math.min(64, img.naturalHeight);
+      probe.width = pw; probe.height = ph;
+      const ctx = probe.getContext("2d");
+      if (!ctx) return false;
+      ctx.drawImage(img, 0, 0, pw, ph);
+      const pixels = ctx.getImageData(0, 0, pw, ph).data;
+      probe.width = 1; probe.height = 1;
+      let sumL = 0, sumL2 = 0, sumA = 0, n = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const a = pixels[i + 3];
+        sumA += a;
+        // Alpha-composite onto white (#FFFFFF) before computing luma/variance (SPEC §2.1): on a cleared
+        // transparent canvas both transparent pixels and black glyph pixels have RGB=(0,0,0), so skipping
+        // compositing makes black-on-transparent icons look like zero-variance near-black frames.
+        const af = a / 255;
+        const r = pixels[i] * af + 255 * (1 - af);
+        const g = pixels[i + 1] * af + 255 * (1 - af);
+        const b = pixels[i + 2] * af + 255 * (1 - af);
+        const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        sumL += l; sumL2 += l * l; n++;
+      }
+      if (!n) return false;
+      const meanA = sumA / n, meanL = sumL / n, stdL = Math.sqrt(Math.max(0, sumL2 / n - meanL * meanL));
+      return meanA < 6 || (meanL < 12 && stdL < 12);
+    } catch { return false; }
+  };
+
   // Materialize only the marked icons/fallback regions with bounded concurrency.
   let cursor = 0;
   let failedFallbacks = 0;
@@ -3339,6 +3636,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           failedRefs.add(task.ref);
           failedFallbacks++;
           break;
+        }
+        if (await checkFallbackBlank(resource.data)) {
+          failedRefs.add(task.ref);
+          failedFallbacks++;
+          rejectedBlankFallbacks++;
+          pushLoss({ code: "FALLBACK_BLANK_REJECTED", count: 1, bbox: sourceBbox(task.element), mechanism: "M4", severity: "degraded", category: "F2", reason: "Local fallback rejected by pixel alpha/variance check (blank or near-black frame); not accepted as preserved appearance" });
+          continue;
         }
         totalCharacters += resource.data.length;
         resources[task.ref] = resource;
@@ -3402,9 +3706,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     let insertAt = 0;
     for (let j = paintOrdered.length - 1; j >= 0; j--) {
       const later = paintOrdered[j];
-      if (later.element.type !== "rect" && later.element.type !== "image") continue;
       const overlap = overlapFraction(item.element, later.element);
-      const threshold = item.element.type === "text" ? 0.15 : 0.3;
+      const threshold = item.element.type === "text" || later.element.type === "text" ? 0.15 : 0.3;
       if (overlap < threshold) continue;
       if (comparePaintOrder(item, later) <= 0) continue;
       insertAt = j + 1;
@@ -3437,12 +3740,26 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (rows.length >= 3) paragraphKeepSpans.push({ top: rows[rows.length - 2].top, bottom: rows[rows.length - 1].bottom });
   }
   const keepSpans = [...textLineSpans, ...paragraphKeepSpans];
-  const plan = planStructuredSlices(height, idealHeight, boundaryHints, options.maxPages ?? MAX_STRUCTURED_PAGES, keepSpans, {
+  const envelopeStrategy = options.envelopeStrategy === "viewport-sequence" ? "viewport-sequence" : "document";
+  const interactionState = options.interactionState === "expand-all" ? "expand-all" : "visible";
+  const hCap = Number.isFinite(options.hCap) && (options.hCap as number) >= 64 ? Math.floor(options.hCap as number) : DEFAULT_H_CAP;
+  const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages as number))) : DEFAULT_P_CAP;
+  const plannedSourceHeight = Math.min(height, hCap);
+  const plan = planStructuredSlices(plannedSourceHeight, idealHeight, boundaryHints.filter(b => b > 0 && b < plannedSourceHeight), pCap, keepSpans, {
     ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
-    softSpans: cardKeepSpans,
+    softSpans: cardKeepSpans.filter(span => span.top < plannedSourceHeight),
   });
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
+  const lastSlice = plan.slices[plan.slices.length - 1];
+  const finalHeight = Math.min(plannedSourceHeight, height, lastSlice.top + lastSlice.height);
+  const truncatedEnvelope = height > hCap + 0.5 || finalHeight < height - 0.5 || plan.truncated;
+  const stopReason: "complete" | "h-cap" | "p-cap" = !truncatedEnvelope ? "complete" : (finalHeight >= hCap - 0.5 ? "h-cap" : "p-cap");
   if (plan.truncated) warnings.push("页面过长，结构化元素已达到页数上限");
+  if (truncatedEnvelope) {
+    const coverage = Math.min(1, finalHeight / Math.max(1, height));
+    pushLoss({ code: "CONTENT_TRUNCATED", count: 1, bbox: null, mechanism: "M5", severity: "warn", category: "F4", reason: `Envelope stopped at ${Math.round(finalHeight)}px of ${height}px (coverage=${(coverage * 100).toFixed(2)}%, H_cap=${hCap}, pCap=${pCap}, stopReason=${stopReason})` });
+    warnings.push(`页面已按包络截断（CONTENT_TRUNCATED）：覆盖率 ${(coverage * 100).toFixed(2)}%，原因 ${stopReason}（H_cap=${hCap}px，pCap=${pCap}）`);
+  }
   if (plan.linesCut) warnings.push(`${plan.linesCut} 处受保护文本行或卡片区间因缺少安全分页间隙被切分`);
   if (omittedFixedOverlays.length) warnings.push("已省略遮挡正文的悬浮固定引导条或弹窗（如 App 下载悬浮按钮、Cookie 同意弹窗）");
   if (duplicateFixedOverlays.length) warnings.push("已忽略与正文重复的吸顶悬浮导航（滚动后残留在视口顶部的克隆栏）");
@@ -3466,23 +3783,122 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   if (failedFallbacks) warnings.push(`${failedFallbacks} 个独立图标或局部降级区域无法读取，已跳过`);
   if (complexFallbacks) warnings.push(`${complexFallbacks} 处画布或复杂背景已按独立局部图像保留，未生成整页截图`);
   if (fallbackOverflow) warnings.push(`${fallbackOverflow} 处局部降级内容超过数量上限，已跳过`);
-  if (unsupported) warnings.push(`${unsupported} 处嵌入内容无法安全拆分，已跳过`);
+  if (unsupported) warnings.push(`${unsupported} 处嵌入内容无法安全拆分，已跳过（均已逐项记入 losses 账本）`);
+
+  if (budgetStopped) pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M5", reason: "44MiB total image budget reached; remaining local fallbacks skipped" });
+  if (fallbackOverflow > 0) pushLoss({ code: "PAGE_BUDGET_REACHED", count: fallbackOverflow, bbox: null, mechanism: "M5", reason: `${fallbackOverflow} local fallbacks exceeded MAX_LOCAL_FALLBACKS cap` });
+  if (pseudoIconDropped > 0) pushLoss({ code: "PAGE_BUDGET_REACHED", count: pseudoIconDropped, bbox: null, mechanism: "M5", reason: `${pseudoIconDropped} pseudo icons exceeded icon cap` });
+  if (failedFallbacks > 0 && rejectedBlankFallbacks < failedFallbacks) {
+    pushLoss({ code: "PAGE_BUDGET_REACHED", count: failedFallbacks - rejectedBlankFallbacks, bbox: null, mechanism: "M5", reason: `${failedFallbacks - rejectedBlankFallbacks} local fallbacks could not be rasterized or exceeded per-image limits` });
+  }
+  if (laidOut.truncated || truncatedText) pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M5", reason: "Structured element/text/JSON budget limit reached during slice layout" });
+  if (plan.linesCut > 0) pushLoss({ code: "PROTECTED_SPAN_CUT", count: plan.linesCut, bbox: { x: 0, y: 0, width, height: Math.max(1, Math.round(finalHeight)) }, mechanism: "M6", severity: "warn", category: "F4", reason: `${plan.linesCut} protected line/card spans crossed slice boundaries (protected-span warning, distinct from placed text bbox crossings)` });
+  for (const item of collectedLinks.skippedItems) {
+    pushLoss({ code: "LINK_SKIPPED", count: 1, bbox: item.bbox, mechanism: "M12", severity: "warn", reason: item.reason });
+  }
+  if (collectedLinks.truncated || linkLayout.truncated) {
+    pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M12", reason: "Link/destination budget or cross-slice link layout limit reached" });
+  }
+
+  const formData = collectLayoutFormFields(document, options);
+  for (const item of formData.unsupported) {
+    pushLoss({ code: "UNSUPPORTED_INTERACTION", count: 1, bbox: item.bbox, mechanism: "M3", severity: "warn", category: "F5", reason: item.reason });
+  }
+
+  const docHeadings: LayoutHeading[] = [];
+  for (const hEl of Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).slice(0, 2_000)) {
+    const r = hEl.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || !visibleTextParent(hEl, view, { ignoreAriaHidden })) continue;
+    const text = cleanSingleLine(hEl.textContent || "", 300, "");
+    if (text) docHeadings.push({ level: Number(hEl.tagName[1]), text, y: Math.max(0, r.top + view.scrollY) });
+  }
+
+  let textBboxCrossings = 0;
+  laidOut.pages.forEach((pageEls, idx) => {
+    const sh = plan.slices[idx].height;
+    for (const el of pageEls) {
+      if (el.type === "text" && (el.y < -0.5 || el.y + el.height > sh + 0.5)) textBboxCrossings++;
+    }
+  });
+  if (textBboxCrossings > 0) {
+    pushLoss({ code: "TEXT_BBOX_CROSSING", count: textBboxCrossings, bbox: { x: 0, y: 0, width, height: Math.max(1, Math.round(finalHeight)) }, mechanism: "M6", severity: "warn", reason: `${textBboxCrossings} placed text elements cross their slice bbox bounds` });
+  }
+
+  const finalLosses = finalizeLosses(losses);
+  const coverageRatio = height > 0 ? Math.min(1, finalHeight / height) : 1;
+  const envelope = buildDefaultEnvelope({
+    strategy: envelopeStrategy,
+    interactionState,
+    hCap, pCap,
+    finalHeightPx: Math.round(finalHeight * 1000) / 1000,
+    coverageRatio: Math.round(coverageRatio * 1_000_000) / 1_000_000,
+    stopReason,
+    frozen: true,
+    snapshotId: fingerprintText(`v4|${envelopeStrategy}|${interactionState}|${width}|${hCap}|${pCap}|${Math.round(finalHeight)}|${document.title}`),
+  });
+  const eligibleLinks = collectedLinks.links.length + collectedLinks.skipped;
+  const linkCoverage = eligibleLinks > 0 ? collectedLinks.links.length / eligibleLinks : null;
+  const emptyPages = laidOut.pages.filter(els => els.length === 0).length;
+  const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 ? "PASS" : "PARTIAL";
 
   return {
     contract: {
       contract: "pdf-blitzkrieg/page-content",
-      version: 3,
+      version: 4,
       meta: {
         title: document.title.trim().slice(0, 300) || "Untitled",
-        sourceUrl,
+        sourceUrl: safeSourceUrl(sourceUrl),
         createdAt: new Date().toISOString(),
         layout: "structured",
+        captureMode: "semantic",
+        coverageClass: "U_sem",
+        envelope,
+        ...(options.riskRecord ? { risk: options.riskRecord } : {}),
       },
-      pages: laidOut.pages.map((elements, index) => ({ blocks: [{
-        type: "layout", sourceWidth: width, sourceHeight: plan.slices[index].height, elements,
-        links: linkLayout.links[index], destinations: linkLayout.destinations[index],
-      }] })),
+      pages: laidOut.pages.map((elements, index) => {
+        const slice = plan.slices[index];
+        const sliceTop = slice.top, sliceH = slice.height;
+        const pageHeadings = docHeadings
+          .filter(h => h.y >= sliceTop - 0.5 && h.y < sliceTop + sliceH)
+          .map(h => ({ level: h.level, text: h.text, y: rounded(Math.max(0, Math.min(sliceH, h.y - sliceTop))) }));
+        const pageForms: LayoutFormField[] = [];
+        const namesInSlice = new Set<string>();
+        for (const item of formData.items) {
+          if (item.docY < sliceTop - 0.5 || item.docY >= sliceTop + sliceH) continue;
+          let fname = item.field.name;
+          let suffix = 2;
+          while (namesInSlice.has(fname)) fname = `${item.field.name.slice(0, 110)}__${suffix++}`;
+          namesInSlice.add(fname);
+          const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - sliceTop));
+          const localH = Math.max(0.5, Math.min(item.field.rect.height, sliceH - localY));
+          const fx = Math.max(0, Math.min(Math.max(0, width - 1), item.field.rect.x));
+          const fw = Math.max(0.5, Math.min(item.field.rect.width, width - fx));
+          pageForms.push({ ...item.field, name: fname, rect: { x: rounded(fx), y: rounded(localY), width: rounded(fw), height: rounded(localH) } });
+        }
+        return { blocks: [{
+          type: "layout", sourceWidth: width, sourceHeight: slice.height, elements,
+          links: linkLayout.links[index], destinations: linkLayout.destinations[index],
+          headings: pageHeadings, formFields: pageForms,
+        }] };
+      }),
       resources,
+      losses: finalLosses,
+      attestation: {
+        status: attStatus,
+        scope: "contract-geometry",
+        referenceRasterizer: "",
+        dpi: 0,
+        mad: null,
+        deltaGt8Ratio: null,
+        linkCoverage,
+        textBboxCrossings,
+        blankPages: emptyPages,
+        blankFallbacksAccepted: 0,
+        notes: [
+          "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+          `linesCut (protected-span warnings) = ${plan.linesCut}; rejectedBlankFallbacks = ${rejectedBlankFallbacks}; acceptedBlankFallbacks = 0`,
+        ],
+      },
     },
     images,
     warnings,

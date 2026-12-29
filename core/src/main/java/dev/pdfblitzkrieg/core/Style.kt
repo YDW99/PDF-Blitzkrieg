@@ -54,4 +54,6 @@ data class GenerationStats(
     val writerThread: String,
     val linkAnnotations: Int = 0,
     val internalDestinations: Int = 0,
+    val outlines: Int = 0,
+    val formFields: Int = 0,
 )
