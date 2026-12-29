@@ -336,6 +336,7 @@ class PdfForgeInstrumentedTest {
         )
         val before = context.cacheDir.list()?.filter { it.startsWith("pdf-blitzkrieg-work-") }?.toSet().orEmpty()
         val file = File(context.getExternalFilesDir(null), "acceptance/default-headings.pdf")
+        file.parentFile?.mkdirs()
         val stats = file.outputStream().use { output ->
             PdfForge.generate(contract, output, options = GenerationOptions())
         }
@@ -375,6 +376,7 @@ class PdfForgeInstrumentedTest {
         )
         val contract = PageContentContract(Meta("Default links forms"), listOf(PageContent(listOf(layout))), emptyMap())
         val file = File(context.getExternalFilesDir(null), "acceptance/default-links-forms.pdf")
+        file.parentFile?.mkdirs()
         val stats = file.outputStream().use { output ->
             PdfForge.generate(contract, output)
         }
@@ -412,6 +414,7 @@ class PdfForgeInstrumentedTest {
             emptyMap(),
         )
         val file = File(context.getExternalFilesDir(null), "acceptance/surrogate-tall.pdf")
+        file.parentFile?.mkdirs()
         val stats = file.outputStream().use { output -> PdfForge.generate(contract, output) }
         assertEquals(2, stats.pages)
         assertEquals(1, stats.outlines)

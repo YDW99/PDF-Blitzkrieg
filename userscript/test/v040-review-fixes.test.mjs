@@ -710,6 +710,103 @@ test("#43 FORCED_SPLIT bbox.y is actual cut position (slice top + slice height),
   }
 });
 
+test("#65 Shadow DOM host position/z-index anchors enter text paint chain and control overlap order", async () => {
+  const { dom, document } = makeDom(
+    `<div id="host" style="position:relative;z-index:5;width:200px;height:80px"></div>` +
+    `<div id="cover" style="position:relative;z-index:1;width:200px;height:80px;background-color:#ff0000"></div>`,
+    { width: 390, height: 600 },
+  );
+  const host = document.getElementById("host");
+  const cover = document.getElementById("cover");
+  host.getBoundingClientRect = () => rect(10, 20, 200, 80);
+  cover.getBoundingClientRect = () => rect(10, 20, 200, 80);
+  const sr = host.attachShadow({ mode: "open" });
+  const span = document.createElement("span");
+  span.style.fontSize = "16px";
+  span.style.color = "#111111";
+  span.style.display = "block";
+  span.textContent = "Shadow anchor text";
+  span.getBoundingClientRect = () => rect(20, 30, 120, 24);
+  sr.appendChild(span);
+  try {
+    const r = await captureStructuredDocument(document, {});
+    const els = allElements(r.contract);
+    const stIdx = els.findIndex(e => e.type === "text" && e.text.includes("Shadow anchor text"));
+    const coverIdx = els.findIndex(e => e.type === "rect" && e.fill && String(e.fill).toUpperCase().includes("FF0000"));
+    assert.ok(stIdx >= 0, `shadow text present: ${JSON.stringify(els.map(e => e.type))}`);
+    assert.ok(coverIdx >= 0, `overlapping red cover rect emitted: ${JSON.stringify(els.map(e => [e.type, e.fill]))}`);
+    assert.ok(
+      stIdx > coverIdx,
+      `host z-index:5 must hoist shadow text above later light-DOM z-index:1 cover rect; stIdx=${stIdx}, coverIdx=${coverIdx}`,
+    );
+
+    // Reverse z-index: host anchor must also keep shadow text below a higher z-index cover.
+    host.style.zIndex = "1";
+    cover.style.zIndex = "5";
+    const r2 = await captureStructuredDocument(document, {});
+    const els2 = allElements(r2.contract);
+    const st2 = els2.findIndex(e => e.type === "text" && e.text.includes("Shadow anchor text"));
+    const cover2 = els2.findIndex(e => e.type === "rect" && e.fill && String(e.fill).toUpperCase().includes("FF0000"));
+    assert.ok(st2 >= 0 && cover2 >= 0);
+    assert.ok(st2 < cover2, `host z-index:1 < cover z-index:5 must keep cover above shadow text (st=${st2}, cover=${cover2})`);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("#64 visual-complete cumulative raster budget bounds base64 and serialized JSON < 50 MiB and truncates consistently", async () => {
+  const { dom, document, view } = makeDom("<p>cumulative budget body text</p>", { width: 400, height: 4800, vpHeight: 300 });
+  document.body.getBoundingClientRect = () => rect(0, -view.scrollY, 400, 4800);
+  // 4.5 MiB decoded -> exactly 6 MiB base64 chars; each slice is <= 5 MiB so per-image budget passes.
+  const sliceB64 = "A".repeat(6 * 1024 * 1024);
+  assert.equal(base64DecodedByteLength(sliceB64), Math.floor(4.5 * 1024 * 1024));
+  const restoreCanvas = installCanvasMock(view, {
+    toDataURL: () => "data:image/png;base64," + sliceB64,
+  });
+  const provider = simpleRasterProvider({ width: 400, vpH: 300 });
+  try {
+    const res = await captureVisualCompleteDocument(document, {
+      trustedRasterProvider: provider, contentWidth: 400, contentHeightPt: 400,
+      sleepMs: async () => {}, decodeFrame: async () => ({ naturalWidth: 400, naturalHeight: 300 }),
+    });
+    const c = res.contract;
+    const resourceValues = Object.values(c.resources);
+    const totalBase64Chars = resourceValues.reduce((sum, r) => sum + r.data.length, 0);
+    const jsonBytes = new TextEncoder().encode(JSON.stringify(c)).length;
+    assert.ok(totalBase64Chars > 0, "at least one raster slice retained");
+    assert.ok(totalBase64Chars <= 44 * 1024 * 1024, `base64 chars ${totalBase64Chars} must stay within 44 MiB budget`);
+    assert.ok(totalBase64Chars < 50 * 1024 * 1024, "total base64 well below Bridge 50 MiB limit");
+    assert.ok(jsonBytes < 50 * 1024 * 1024, `serialized request ${jsonBytes} must be < Bridge Limits.REQUEST_BYTES (50 MiB) so no 413`);
+    assert.ok(jsonBytes <= 46 * 1024 * 1024, `serialized request ${jsonBytes} within safe 46 MiB budget ceiling`);
+
+    assert.equal(c.meta.envelope.stopReason, "budget", "budget truncation sets stopReason=budget");
+    assert.ok(c.meta.envelope.coverageRatio < 1, `coverageRatio must be < 1 on budget truncation, got ${c.meta.envelope.coverageRatio}`);
+    assert.ok(c.pages.length >= 1 && c.pages.length < 12, `expected partial pages out of 12 planned, got ${c.pages.length}`);
+    assert.equal(Object.keys(c.resources).length, c.pages.length, "only slices retained in pages have resources");
+    const pageHeightSum = c.pages.reduce((s, p) => s + p.blocks[0].sourceHeight, 0);
+    assert.ok(Math.abs(c.meta.envelope.finalHeightPx - pageHeightSum) < 1, `finalHeightPx ${c.meta.envelope.finalHeightPx} matches pages height sum ${pageHeightSum}`);
+    assert.ok(Math.abs(c.meta.envelope.coverageRatio - pageHeightSum / 4800) < 0.01, "coverageRatio reflects retained page coverage");
+
+    for (const p of c.pages) {
+      const imgs = p.blocks[0].elements.filter(e => e.type === "image" && e.role === "raster");
+      assert.equal(imgs.length, 1, "each retained slice has exactly one raster element");
+      assert.ok(c.resources[imgs[0].ref], "raster element ref resolves to an admitted resource");
+    }
+    assert.ok(c.losses.some(l => l.code === "CONTENT_TRUNCATED"), "CONTENT_TRUNCATED recorded");
+    assert.ok(c.losses.some(l => l.code === "BUDGET_IMAGE_BYTES"), "BUDGET_IMAGE_BYTES recorded for omitted rasters");
+    for (const l of c.losses) {
+      if (l.code === "FORCED_SPLIT") {
+        assert.ok(typeof l.sliceIndex === "number" && l.sliceIndex >= 0 && l.sliceIndex < c.pages.length, "no FORCED_SPLIT loss for unemitted slices");
+      }
+    }
+    assert.equal(c.attestation.status, "PARTIAL", "budget truncation cannot claim PASS attestation");
+    assert.ok(res.warnings.some(w => w.includes("budget") || w.includes("截断")), "budget truncation surfaced in warnings");
+  } finally {
+    restoreCanvas();
+    dom.window.close();
+  }
+});
+
 test("#20 base64DecodedByteLength matches exact Kotlin padding formula and MAX_RASTER_IMAGE_BYTES is 5 MiB", () => {
   assert.equal(MAX_RASTER_IMAGE_BYTES, 5 * 1024 * 1024);
   assert.equal(base64DecodedByteLength("AAAA"), 3);
@@ -1312,23 +1409,42 @@ test("#37 main.ts preserves producer envelope (never overwrites strategy/sticky/
     const d = document.getElementById("d");
     document.querySelector("h1").getBoundingClientRect = () => rect(10, 10, 300, 28);
     document.querySelector("article p:last-of-type").getBoundingClientRect = () => rect(10, 120, 300, 24);
-    const restoreStorage = installStorage({ envelopeStrategy: "viewport-sequence", interactionState: "expand-all", layoutMode: "article" });
+    const restoreStorage = installStorage({ envelopeStrategy: "viewport-sequence", interactionState: "expand-all", layoutMode: "structured" });
     const prevDoc = globalThis.document, prevWin = globalThis.window;
     globalThis.document = document; globalThis.window = view;
     const restoreCanvas = installCanvasMock(view);
     try {
+      let detailsOpenDuringStructuredExtract = false;
       const wfSem = new Workflow(document.createElement("button"), {
         preparePage: async () => ({ mutations: 0, scrollRounds: 0, truncated: false }),
         detectRisks: () => ({ features: [], risky: false, reasons: {}, promptText: "", semanticLimitations: [], wideGamutDetected: false }),
+        captureStructuredDocument: async (doc, opts) => {
+          const innerProgress = opts?.onProgress;
+          return structured.captureStructuredDocument(doc, {
+            ...(opts || {}),
+            onProgress: (done, total) => {
+              detailsOpenDuringStructuredExtract = detailsOpenDuringStructuredExtract || d.open;
+              innerProgress?.(done, total);
+            },
+            shouldCancel: () => {
+              detailsOpenDuringStructuredExtract = detailsOpenDuringStructuredExtract || d.open;
+              return opts?.shouldCancel?.() || false;
+            },
+          });
+        },
         transport: { jsonRequest: async () => ({ status: 200, body: {} }) },
       });
       const semOut = await wfSem.loadContract();
+      assert.equal(semOut.contract.meta.captureMode, "semantic", "layoutMode=structured runs semantic producer, not article");
+      assert.equal(semOut.contract.meta.layout, "structured");
+      assert.equal(detailsOpenDuringStructuredExtract, true, "structured expand-all opened details on DOM during capture");
       assert.equal(semOut.contract.meta.envelope.strategy, "document");
       assert.equal(semOut.contract.meta.envelope.stickyMode, "in-flow");
       assert.equal(semOut.contract.meta.envelope.fixedMode, "once-ledger");
       assert.equal(semOut.contract.meta.envelope.interactionState, "expand-all", "structured really expanded details, so expand-all is truthful");
       assert.equal(d.open, false, "details restored after semantic capture");
 
+      globalThis.GM_setValue("layoutMode", "article");
       let detailsOpenDuringArticleExtract = null;
       const wfArticle = new Workflow(document.createElement("button"), {
         preparePage: async () => ({ mutations: 0, scrollRounds: 0, truncated: false }),
@@ -1340,6 +1456,7 @@ test("#37 main.ts preserves producer envelope (never overwrites strategy/sticky/
         transport: { jsonRequest: async () => ({ status: 200, body: {} }) },
       });
       const artOut = await wfArticle.loadContract();
+      assert.equal(artOut.contract.meta.captureMode, "article", "layoutMode=article runs article producer");
       assert.equal(detailsOpenDuringArticleExtract, true, "main.ts opened <details> on DOM before invoking article producer");
       assert.equal(d.open, false, "main.ts restored <details> closed after article producer");
       const aenv = artOut.contract.meta.envelope;

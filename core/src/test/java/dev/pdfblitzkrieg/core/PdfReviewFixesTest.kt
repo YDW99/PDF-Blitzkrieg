@@ -9,6 +9,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import java.io.ByteArrayOutputStream
 import java.io.File
 import org.apache.pdfbox.pdmodel.PDDocument as DesktopPDDocument
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink as DesktopAnnotationLink
@@ -185,6 +186,125 @@ class PdfReviewFixesTest {
             cleanupPostProcessWorkDirectory(workDir)
             assertFalse(workDir.exists())
         }
+    }
+
+    /**
+     * Exercises the exact PdfForge needsPostProcess gate and PdfWriter post-process dispatch with default
+     * GenerationOptions() (linkContext = null, temporaryDirectory = null). The PdfDocument page loop itself
+     * stays on instrumentation per ADR-001 (Robolectric PdfDocument cannot startPage).
+     */
+    @Test fun pdfForgeGateAndWriterPipelineDefaultOptionsHeadingsOnlyWritesOutline() {
+        val options = GenerationOptions()
+        assertEquals(null, options.linkContext)
+        assertEquals(null, options.temporaryDirectory)
+        val geometry = PageGeometry.DEFAULT
+        val contract = PageContentContract(
+            Meta("Default headings"),
+            listOf(PageContent(listOf(
+                Block.Heading(1, "Alpha Chapter"),
+                Block.Paragraph(listOf(TextRun("Body paragraph for default options", size = 12f))),
+                Block.Heading(2, "Sub heading"),
+            ))),
+            emptyMap(),
+        )
+        assertTrue("PdfForge needsPostProcess gate must be true for headings-only contract", contractNeedsPostProcess(contract))
+        val plainContract = PageContentContract(Meta("Plain"), listOf(PageContent(listOf(
+            Block.Paragraph(listOf(TextRun("Only plain body", size = 12f))),
+        ))), emptyMap())
+        assertFalse("Plain body without links/headings/forms must not request post-processing", contractNeedsPostProcess(plainContract))
+
+        val chunk = PagePreparer(CancellationToken(), options.visualTextAssets, geometry).prepare(0, contract.pages.single(), contract.resources)
+        val workDir = createPostProcessWorkDirectory(options.temporaryDirectory)
+        val nativePdf = File(workDir, ".native-unit.pdf")
+        val out = ByteArrayOutputStream()
+        try {
+            writeNativePdf(nativePdf, chunk.pages.size, geometry)
+            val writtenPages = retainAvailableDestinations(chunk.pages.map {
+                WrittenPage(it.links, it.destinations, it.outlines, it.formFields)
+            })
+            val result = executePostProcessStage(
+                nativePdf, out, writtenPages, options.linkContext, workDir, CancellationToken(), geometry,
+            )
+            assertEquals(2, result.outlines)
+            assertEquals(0, result.linkAnnotations)
+            assertEquals(0, result.formFields)
+            assertEquals(out.size().toLong(), result.finalBytes)
+            assertTrue(result.finalBytes > 100L)
+
+            DesktopPDDocument.load(out.toByteArray()).use { doc ->
+                assertEquals(writtenPages.size, doc.numberOfPages)
+                val root = doc.documentCatalog.documentOutline
+                assertNotNull(root)
+                val top = root!!.children().toList()
+                assertEquals(listOf("Alpha Chapter"), top.map { it.title })
+                assertEquals(listOf("Sub heading"), top[0].children().toList().map { it.title })
+            }
+            assertFalse("linked/semantic intermediate files cleaned up", workDir.listFiles().orEmpty().any { it != nativePdf })
+        } finally {
+            chunk.close()
+            nativePdf.delete()
+            cleanupPostProcessWorkDirectory(workDir)
+            assertFalse(workDir.exists())
+        }
+        assertEquals(0, RenderTaskRegistry.size())
+    }
+
+    @Test fun pdfForgeGateAndWriterPipelineDefaultOptionsLinksFormsAndOutlineAllRun() {
+        val options = GenerationOptions()
+        assertEquals(null, options.linkContext)
+        assertEquals(null, options.temporaryDirectory)
+        val geometry = PageGeometry.DEFAULT
+        val layout = Block.Layout(
+            390f, 800f,
+            listOf(LayoutElement.Text("Clickable section", 10f, 20f, 160f, 24f, 14f)),
+            links = listOf(LayoutLink(
+                listOf(SourceRect(10f, 20f, 160f, 24f)),
+                LayoutAction.Uri("https://example.test/default"),
+                "default link",
+            )),
+            headings = listOf(LayoutHeading(1, "Layout Outline", 20f)),
+            formFields = listOf(
+                LayoutFormField("user.name", "text", "alice", emptyList(), SourceRect(10f, 80f, 150f, 24f)),
+            ),
+        )
+        val contract = PageContentContract(Meta("Default links forms"), listOf(PageContent(listOf(layout))), emptyMap())
+        assertTrue("PdfForge needsPostProcess gate must be true for layout links/forms/headings", contractNeedsPostProcess(contract))
+
+        val chunk = PagePreparer(CancellationToken(), options.visualTextAssets, geometry).prepare(0, contract.pages.single(), contract.resources)
+        val workDir = createPostProcessWorkDirectory(options.temporaryDirectory)
+        val nativePdf = File(workDir, ".native-unit.pdf")
+        val out = ByteArrayOutputStream()
+        try {
+            writeNativePdf(nativePdf, chunk.pages.size, geometry)
+            val writtenPages = retainAvailableDestinations(chunk.pages.map {
+                WrittenPage(it.links, it.destinations, it.outlines, it.formFields)
+            })
+            val result = executePostProcessStage(
+                nativePdf, out, writtenPages, options.linkContext, workDir, CancellationToken(), geometry,
+            )
+            assertEquals(1, result.linkAnnotations)
+            assertEquals(1, result.outlines)
+            assertEquals(1, result.formFields)
+            assertEquals(out.size().toLong(), result.finalBytes)
+
+            DesktopPDDocument.load(out.toByteArray()).use { doc ->
+                assertEquals(1, doc.numberOfPages)
+                val annotations = doc.getPage(0).annotations
+                assertEquals(1, annotations.filterIsInstance<DesktopAnnotationLink>().size)
+                val root = doc.documentCatalog.documentOutline
+                assertNotNull(root)
+                assertEquals("Layout Outline", root!!.children().toList().single().title)
+                val fields = doc.documentCatalog.acroForm!!.fields.associateBy { it.partialName }
+                assertEquals("alice", fields["user_name"]!!.getValueAsString())
+            }
+            assertFalse("linked/semantic intermediate files cleaned up", workDir.listFiles().orEmpty().any { it != nativePdf })
+        } finally {
+            chunk.close()
+            nativePdf.delete()
+            cleanupPostProcessWorkDirectory(workDir)
+            assertFalse(workDir.exists())
+        }
+        assertEquals(0, RenderTaskRegistry.size())
     }
 
     @Test fun fieldNamesAreMappedBeforeDedupAndTruncatedSafelyWithin120() {

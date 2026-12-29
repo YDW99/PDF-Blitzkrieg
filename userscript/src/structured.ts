@@ -213,7 +213,7 @@ export function planStructuredSlices(
     if (end < sourceHeight - 0.01 && cutsTextLine(end)) {
       const idx = upperBoundTop(end);
       const span = idx >= 0 ? merged[idx] : null;
-      const safeTop = span ? Math.floor(span.top) : NaN;
+      const safeTop = span ? Math.floor(span.top) : Number.NaN;
       if (Number.isFinite(safeTop) && safeTop > pageTop + 0.5 && safeTop <= pageTop + idealHeight) end = safeTop;
     }
     if (end - pageTop <= 1e-6) end = Math.min(sourceHeight, pageTop + idealHeight);
@@ -2402,11 +2402,21 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       Boolean(style.contain && /\b(paint|layout|strict|content)\b/.test(style.contain));
   };
   const anchorCache = new WeakMap<Node, PaintAnchor[]>();
-  const anchorsFor = (node: Node): PaintAnchor[] => {
+  const anchorParentOf = (node: Node): Node | null => {
+    if (node.parentElement) return node.parentElement;
+    let rootNode: Node | null = null;
+    try { rootNode = node.getRootNode(); } catch { rootNode = null; }
+    if (rootNode && rootNode.nodeType === 11) {
+      const host = (rootNode as ShadowRoot).host;
+      if (host && host !== node) return host;
+    }
+    return null;
+  };
+  const collectAnchors = (node: Node, depth: number): PaintAnchor[] => {
     const cached = anchorCache.get(node);
     if (cached) return cached;
-    const parent = node.parentElement;
-    const chain = parent ? anchorsFor(parent).slice() : [];
+    const parent = depth < 64 ? anchorParentOf(node) : null;
+    const chain = parent ? collectAnchors(parent, depth + 1).slice() : [];
     if (node.nodeType === 1) {
       const element = node as Element;
       const style = view.getComputedStyle(element);
@@ -2423,6 +2433,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     anchorCache.set(node, chain);
     return chain;
   };
+  const anchorsFor = (node: Node): PaintAnchor[] => collectAnchors(node, 0);
   function effectiveOpacity(element: Element): number {
     let product = 1;
     let node: Element | null = element;

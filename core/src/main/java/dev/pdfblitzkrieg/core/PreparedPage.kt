@@ -395,6 +395,7 @@ private fun drawTextDecoration(
     val thickness = maxOf(em * 0.055f, 0.45f)
     val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
+        alpha = (Color.alpha(color) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
         style = Paint.Style.FILL
     }
     if (decoration.split(" ").contains("line-through")) {

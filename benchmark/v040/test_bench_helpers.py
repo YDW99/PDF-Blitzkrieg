@@ -223,18 +223,17 @@ class CdpWebSocketCallTests(unittest.TestCase):
                     with self.assertRaises(TimeoutError):
                         ws.call("Runtime.evaluate", {"expression": "1"}, timeout_s=1.0)
                     elapsed = time.monotonic() - t0
+                    self.assertLess(elapsed, 3.0, f"call must honor ~1s overall deadline, took {elapsed:.3f}s")
+                    self.assertGreaterEqual(elapsed, 0.8, f"call returned suspiciously early ({elapsed:.3f}s)")
+                    self.assertTrue(ws.is_closed, "is_closed must be True after overall timeout")
+                    self.assertEqual(c_sock.fileno(), -1, "underlying socket must be closed")
+                    with self.assertRaises(RuntimeError):
+                        ws.call("Runtime.evaluate", {})
                 finally:
                     stop_stall.set()
                     s_sock.close()
                     t.join(timeout=2.0)
                     ws.close()
-
-                self.assertLess(elapsed, 3.0, f"call must honor ~1s overall deadline, took {elapsed:.3f}s")
-                self.assertGreaterEqual(elapsed, 0.8, f"call returned suspiciously early ({elapsed:.3f}s)")
-                self.assertTrue(ws.is_closed, "is_closed must be True after overall timeout")
-                self.assertEqual(c_sock.fileno(), -1, "underlying socket must be closed")
-                with self.assertRaises(RuntimeError):
-                    ws.call("Runtime.evaluate", {})
 
     def test_25_eof_mid_frame_closes_socket(self):
         c_sock, s_sock = socket.socketpair()

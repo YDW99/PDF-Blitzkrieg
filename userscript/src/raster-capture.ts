@@ -20,6 +20,12 @@ import { detectCaptureRisks } from "./mode-policy";
 
 /** Kotlin Limits.IMAGE_BYTES: single decoded image resource must not exceed 5 MiB. */
 export const MAX_RASTER_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Kotlin Limits.REQUEST_BYTES (50 MiB): larger HTTP JSON bodies get 413 REQUEST_TOO_LARGE before body parsing. */
+export const BRIDGE_REQUEST_BYTES_LIMIT = 50 * 1024 * 1024;
+/** Cumulative base64 budget for visual-complete raster resources (aligned with MAX_TOTAL_IMAGE_CHARS). */
+export const MAX_RASTER_TOTAL_RESOURCE_BASE64_CHARS = 44 * 1024 * 1024;
+/** Serialized contract JSON ceiling, keeping >4 MiB headroom below Bridge's 50 MiB Content-Length limit. */
+export const MAX_RASTER_REQUEST_JSON_BYTES = 46 * 1024 * 1024;
 const OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
 const MAX_DOCUMENT_FRAMES = 400;
 const MAX_DETAILS_EXPAND = 500;
@@ -631,6 +637,15 @@ export async function captureVisualCompleteDocument(document: Document, options:
     let blankUniformSlices = 0;
     let budgetOmittedSlices = 0;
     let cappedHeadingsForms = 0;
+    const jsonEncoder = new TextEncoder();
+    // Non-resource JSON (meta, losses, attestation) stays well under 2 MiB; page and resource entries are metered exactly.
+    const NON_RESOURCE_JSON_RESERVE_BYTES = 2 * 1024 * 1024;
+    let acceptedResourceBase64Chars = 0;
+    let acceptedResourceCount = 0;
+    let resourcesJsonBytes = 2;
+    let pagesJsonBytes = 2;
+    let lastEmittedEndCss = 0;
+    let aggregateBudgetStopped = false;
 
     const sliceCanvas = document.createElement("canvas");
     const encodeCanvas = document.createElement("canvas");
@@ -685,34 +700,12 @@ export async function captureVisualCompleteDocument(document: Document, options:
           }
           const mean = n ? sum / n : 0;
           sliceStd = n ? Math.sqrt(Math.max(0, sumSq / n - mean * mean)) : 0;
-          if (sliceStd < 1.0) blankUniformSlices++;
         } catch { /* unmeasured */ }
+        const isBlankUniform = sliceStd < 1.0;
 
         // #20: never place a >5 MiB decoded image into contract.resources.
         const encoded = encodeSliceImageWithinBudget(sliceCanvas, encodeCanvas, imageFormat, options.jpegQuality || 0.85);
         const ref = `img://raster-${i}`;
-        let rasterPlaced = false;
-        if (encoded.resource) {
-          resources[ref] = encoded.resource;
-          rasterPlaced = true;
-          if (encoded.reencodedForBudget) {
-            loss({
-              code: "LOSSY_ENCODING", count: 1,
-              bbox: { x: 0, y: Math.round(s.top * 1000) / 1000, width: cssWidth, height: sliceH },
-              mechanism: "M10", severity: "degraded", sliceIndex: i,
-              reason: `Slice ${i} exceeded 5 MiB at original encoding; re-encoded${encoded.quality !== null ? ` at JPEG quality ${encoded.quality}` : " as PNG"} with bitmap pixel scale ${encoded.pixelRatio} (spatial downsampling/lossy compression; sourceWidth/sourceHeight and CSS box unchanged via fit=fill)`,
-            });
-          }
-        } else {
-          budgetOmittedSlices++;
-          loss({
-            code: "BUDGET_IMAGE_BYTES", count: 1,
-            bbox: { x: 0, y: Math.round(s.top * 1000) / 1000, width: cssWidth, height: sliceH },
-            mechanism: "M5", severity: "degraded", sliceIndex: i,
-            reason: `Slice ${i} raster bitmap still exceeds 5 MiB (Limits.IMAGE_BYTES) after JPEG quality reduction and bitmap downsampling; raster image element and resource omitted to avoid App 413 IMAGE_LIMIT_EXCEEDED`,
-          });
-          warnings.push(`切片 ${i} 降质与降采样后仍超过单图 5 MiB 上限，已省略栅格图元素与资源并记 BUDGET_IMAGE_BYTES 账本（attestation 非 PASS）`);
-        }
 
         const underlay: StructuredText[] = [];
         for (const t of overlayTexts) {
@@ -731,9 +724,10 @@ export async function captureVisualCompleteDocument(document: Document, options:
         }
 
         const pageHeadings: LayoutHeading[] = [];
+        let pageCappedHere = 0;
         for (const h of headings) {
           if (h.docY < s.top - 0.5 || h.docY >= s.top + sliceH) continue;
-          if (pageHeadings.length >= 200) { cappedHeadingsForms++; continue; }
+          if (pageHeadings.length >= 200) { pageCappedHere++; continue; }
           pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1000) / 1000 });
         }
 
@@ -741,7 +735,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
         const usedFormNames = new Set<string>();
         for (const item of overlayForms.items) {
           if (item.docY < s.top - 0.5 || item.docY >= s.top + sliceH) continue;
-          if (formFields.length >= 200) { cappedHeadingsForms++; continue; }
+          if (formFields.length >= 200) { pageCappedHere++; continue; }
           let name = item.field.name;
           let suffix = 2;
           while (usedFormNames.has(name)) name = `${item.field.name.slice(0, 110)}__${suffix++}`;
@@ -761,6 +755,76 @@ export async function captureVisualCompleteDocument(document: Document, options:
           });
         }
 
+        const candidatePage: ExtractionResult["contract"]["pages"][number] = { blocks: [{
+          type: "layout", sourceWidth: cssWidth, sourceHeight: sliceH,
+          elements: [
+            ...underlay,
+            ...(encoded.resource ? [{ type: "image" as const, ref, x: 0, y: 0, width: cssWidth, height: sliceH, role: "raster" as const, fit: "fill" as const, radius: 0 }] : []),
+          ],
+          links: linkLayout.links[i] || [],
+          destinations: linkLayout.destinations[i] || [],
+          headings: pageHeadings,
+          formFields,
+        }] };
+
+        // #64: enforce cumulative base64 and serialized JSON budgets BEFORE admitting any resource/page/slice loss.
+        // Only pure ASCII base64 strings are concatenated into resources, so entry JSON byte lengths are exact.
+        const pageJsonBytes = jsonEncoder.encode(JSON.stringify(candidatePage)).length;
+        const resourceEntryJsonBytes = encoded.resource
+          ? jsonEncoder.encode(JSON.stringify(ref)).length + 1 + jsonEncoder.encode(JSON.stringify(encoded.resource)).length
+          : 0;
+        const nextResourcesJsonBytes = encoded.resource
+          ? resourcesJsonBytes + resourceEntryJsonBytes + (acceptedResourceCount > 0 ? 1 : 0)
+          : resourcesJsonBytes;
+        const nextPagesJsonBytes = pagesJsonBytes + pageJsonBytes + (pages.length > 0 ? 1 : 0);
+        const overBase64Budget = encoded.resource !== null &&
+          acceptedResourceBase64Chars + encoded.resource.data.length > MAX_RASTER_TOTAL_RESOURCE_BASE64_CHARS;
+        const overJsonBudget =
+          NON_RESOURCE_JSON_RESERVE_BYTES + nextResourcesJsonBytes + nextPagesJsonBytes > MAX_RASTER_REQUEST_JSON_BYTES;
+        if (overBase64Budget || overJsonBudget) {
+          aggregateBudgetStopped = true;
+          const omittedCount = Math.max(1, slicesPlan.slice(i).filter(item => item.top < effectiveHeightCss - 0.01).length);
+          budgetOmittedSlices += omittedCount;
+          const omittedCoveragePct = (Math.min(1, lastEmittedEndCss / totalObservedDocHeight) * 100).toFixed(2);
+          loss({
+            code: "BUDGET_IMAGE_BYTES", count: omittedCount, bbox: null,
+            mechanism: "M5", severity: "degraded",
+            reason: `Cumulative raster request budget reached (${(acceptedResourceBase64Chars / (1024 * 1024)).toFixed(2)} MiB base64 used); omitted ${omittedCount} further slice raster(s) to keep serialized request under Bridge 50 MiB limit`,
+          });
+          loss({
+            code: "CONTENT_TRUNCATED", count: 1, bbox: null, mechanism: "M5", severity: "warn",
+            reason: `Visual-complete capture stopped at ${Math.round(lastEmittedEndCss)}px of observed ${Math.round(totalObservedDocHeight)}px (coverage=${omittedCoveragePct}%, stopReason=budget, cumulative raster resource budget exhausted)`,
+          });
+          warnings.push(`页面已按包络截断：覆盖 ${omittedCoveragePct}%（CONTENT_TRUNCATED，原因 budget）：累计栅格资源超过请求体安全预算，已停止接收后续 ${omittedCount} 个切片并记 BUDGET_IMAGE_BYTES 账本（attestation=PARTIAL）`);
+          break;
+        }
+
+        if (isBlankUniform) blankUniformSlices++;
+        cappedHeadingsForms += pageCappedHere;
+        if (encoded.resource) {
+          resources[ref] = encoded.resource;
+          acceptedResourceBase64Chars += encoded.resource.data.length;
+          acceptedResourceCount++;
+          resourcesJsonBytes = nextResourcesJsonBytes;
+          if (encoded.reencodedForBudget) {
+            loss({
+              code: "LOSSY_ENCODING", count: 1,
+              bbox: { x: 0, y: Math.round(s.top * 1000) / 1000, width: cssWidth, height: sliceH },
+              mechanism: "M10", severity: "degraded", sliceIndex: i,
+              reason: `Slice ${i} exceeded 5 MiB at original encoding; re-encoded${encoded.quality !== null ? ` at JPEG quality ${encoded.quality}` : " as PNG"} with bitmap pixel scale ${encoded.pixelRatio} (spatial downsampling/lossy compression; sourceWidth/sourceHeight and CSS box unchanged via fit=fill)`,
+            });
+          }
+        } else {
+          budgetOmittedSlices++;
+          loss({
+            code: "BUDGET_IMAGE_BYTES", count: 1,
+            bbox: { x: 0, y: Math.round(s.top * 1000) / 1000, width: cssWidth, height: sliceH },
+            mechanism: "M5", severity: "degraded", sliceIndex: i,
+            reason: `Slice ${i} raster bitmap still exceeds 5 MiB (Limits.IMAGE_BYTES) after JPEG quality reduction and bitmap downsampling; raster image element and resource omitted to avoid App 413 IMAGE_LIMIT_EXCEEDED`,
+          });
+          warnings.push(`切片 ${i} 降质与降采样后仍超过单图 5 MiB 上限，已省略栅格图元素与资源并记 BUDGET_IMAGE_BYTES 账本（attestation 非 PASS）`);
+        }
+
         if (s.forced && strategy !== "viewport-sequence") {
           // #43: FORCED_SPLIT bbox marks the actual cut position (s.top + sliceH), not slice start.
           const cutY = Math.max(0, Math.round(Math.min(s.top + sliceH, Math.max(0, effectiveHeightCss - 1)) * 1000) / 1000);
@@ -772,17 +836,9 @@ export async function captureVisualCompleteDocument(document: Document, options:
           });
         }
 
-        pages.push({ blocks: [{
-          type: "layout", sourceWidth: cssWidth, sourceHeight: sliceH,
-          elements: [
-            ...underlay,
-            ...(rasterPlaced ? [{ type: "image" as const, ref, x: 0, y: 0, width: cssWidth, height: sliceH, role: "raster" as const, fit: "fill" as const, radius: 0 }] : []),
-          ],
-          links: linkLayout.links[i] || [],
-          destinations: linkLayout.destinations[i] || [],
-          headings: pageHeadings,
-          formFields,
-        }] });
+        pages.push(candidatePage);
+        pagesJsonBytes = nextPagesJsonBytes;
+        lastEmittedEndCss = Math.max(lastEmittedEndCss, s.top + sliceH);
         options.onProgress?.(i + 1, slicesPlan.length, "pages");
       }
     } finally {
@@ -796,17 +852,20 @@ export async function captureVisualCompleteDocument(document: Document, options:
       loss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingsForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingsForms} raster overlay headings/form fields exceeded 200-per-page limit and were omitted` });
     }
     if (!pages.length) throw new Error("EMPTY_PAGE");
-    const coverageRatio = totalObservedDocHeight > 0 ? Math.min(1, effectiveHeightCss / totalObservedDocHeight) : 1;
+    const outputHeightCss = aggregateBudgetStopped
+      ? Math.max(1, Math.min(effectiveHeightCss, lastEmittedEndCss))
+      : effectiveHeightCss;
+    const coverageRatio = totalObservedDocHeight > 0 ? Math.min(1, outputHeightCss / totalObservedDocHeight) : 1;
     const envelope = buildDefaultEnvelope({
       strategy,
       interactionState,
       hCap,
       pCap,
-      finalHeightPx: effectiveHeightCss,
+      finalHeightPx: outputHeightCss,
       coverageRatio,
-      stopReason,
+      stopReason: aggregateBudgetStopped ? "budget" : stopReason,
       frozen: true,
-      snapshotId: fingerprintText(`${strategy}|${interactionState}|${hCap}|${pCap}|${effectiveHeightCss}|${cssWidth}|${document.title}`),
+      snapshotId: fingerprintText(`${strategy}|${interactionState}|${hCap}|${pCap}|${outputHeightCss}|${cssWidth}|${document.title}`),
     });
 
     const finalLosses = finalizeLosses(losses);

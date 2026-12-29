@@ -3482,7 +3482,7 @@
       if (end < sourceHeight - 0.01 && cutsTextLine(end)) {
         const idx = upperBoundTop(end);
         const span = idx >= 0 ? merged[idx] : null;
-        const safeTop = span ? Math.floor(span.top) : NaN;
+        const safeTop = span ? Math.floor(span.top) : Number.NaN;
         if (Number.isFinite(safeTop) && safeTop > pageTop + 0.5 && safeTop <= pageTop + idealHeight) end = safeTop;
       }
       if (end - pageTop <= 1e-6) end = Math.min(sourceHeight, pageTop + idealHeight);
@@ -5442,11 +5442,25 @@ ${JSON.stringify(items)}`;
       return Number.isFinite(opacity) && opacity < 1 || Boolean(style.transform && style.transform !== "none" || style.filter && style.filter !== "none" || style.perspective && style.perspective !== "none") || style.isolation === "isolate" || Boolean(style.mixBlendMode && style.mixBlendMode !== "normal") || Boolean(style.contain && /\b(paint|layout|strict|content)\b/.test(style.contain));
     };
     const anchorCache = /* @__PURE__ */ new WeakMap();
-    const anchorsFor = (node) => {
+    const anchorParentOf = (node) => {
+      if (node.parentElement) return node.parentElement;
+      let rootNode = null;
+      try {
+        rootNode = node.getRootNode();
+      } catch (e) {
+        rootNode = null;
+      }
+      if (rootNode && rootNode.nodeType === 11) {
+        const host = rootNode.host;
+        if (host && host !== node) return host;
+      }
+      return null;
+    };
+    const collectAnchors = (node, depth) => {
       const cached = anchorCache.get(node);
       if (cached) return cached;
-      const parent = node.parentElement;
-      const chain = parent ? anchorsFor(parent).slice() : [];
+      const parent = depth < 64 ? anchorParentOf(node) : null;
+      const chain = parent ? collectAnchors(parent, depth + 1).slice() : [];
       if (node.nodeType === 1) {
         const element = node;
         const style = view.getComputedStyle(element);
@@ -5463,6 +5477,7 @@ ${JSON.stringify(items)}`;
       anchorCache.set(node, chain);
       return chain;
     };
+    const anchorsFor = (node) => collectAnchors(node, 0);
     function effectiveOpacity(element) {
       let product = 1;
       let node = element;
@@ -7223,6 +7238,9 @@ ${JSON.stringify(items)}`;
 
   // src/raster-capture.ts
   var MAX_RASTER_IMAGE_BYTES = 5 * 1024 * 1024;
+  var BRIDGE_REQUEST_BYTES_LIMIT = 50 * 1024 * 1024;
+  var MAX_RASTER_TOTAL_RESOURCE_BASE64_CHARS = 44 * 1024 * 1024;
+  var MAX_RASTER_REQUEST_JSON_BYTES = 46 * 1024 * 1024;
   var OWN_UI_SELECTOR2 = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
   var MAX_DOCUMENT_FRAMES = 400;
   var MAX_DETAILS_EXPAND = 500;
@@ -7758,6 +7776,14 @@ ${JSON.stringify(items)}`;
       let blankUniformSlices = 0;
       let budgetOmittedSlices = 0;
       let cappedHeadingsForms = 0;
+      const jsonEncoder = new TextEncoder();
+      const NON_RESOURCE_JSON_RESERVE_BYTES = 2 * 1024 * 1024;
+      let acceptedResourceBase64Chars = 0;
+      let acceptedResourceCount = 0;
+      let resourcesJsonBytes = 2;
+      let pagesJsonBytes = 2;
+      let lastEmittedEndCss = 0;
+      let aggregateBudgetStopped = false;
       const sliceCanvas = document2.createElement("canvas");
       const encodeCanvas = document2.createElement("canvas");
       try {
@@ -7809,15 +7835,111 @@ ${JSON.stringify(items)}`;
             }
             const mean = n ? sum / n : 0;
             sliceStd = n ? Math.sqrt(Math.max(0, sumSq / n - mean * mean)) : 0;
-            if (sliceStd < 1) blankUniformSlices++;
           } catch (e) {
           }
+          const isBlankUniform = sliceStd < 1;
           const encoded = encodeSliceImageWithinBudget(sliceCanvas, encodeCanvas, imageFormat, options.jpegQuality || 0.85);
           const ref = `img://raster-${i}`;
-          let rasterPlaced = false;
+          const underlay = [];
+          for (const t of overlayTexts) {
+            const docY = t.__docTop;
+            if (docY < s.top - 0.5 || docY >= s.top + sliceH - 0.5) continue;
+            if (t.x >= cssWidth - 0.5) continue;
+            const copy = __spreadValues({}, t);
+            delete copy.__docTop;
+            const localY = Math.max(0, docY - s.top);
+            const localH = Math.min(t.height, sliceH - localY);
+            if (localH < 1) continue;
+            copy.y = Math.round(localY * 1e3) / 1e3;
+            copy.height = Math.round(localH * 1e3) / 1e3;
+            copy.width = Math.max(1, Math.round(Math.min(t.width, cssWidth - t.x) * 1e3) / 1e3);
+            underlay.push(copy);
+          }
+          const pageHeadings = [];
+          let pageCappedHere = 0;
+          for (const h of headings) {
+            if (h.docY < s.top - 0.5 || h.docY >= s.top + sliceH) continue;
+            if (pageHeadings.length >= 200) {
+              pageCappedHere++;
+              continue;
+            }
+            pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1e3) / 1e3 });
+          }
+          const formFields = [];
+          const usedFormNames = /* @__PURE__ */ new Set();
+          for (const item of overlayForms.items) {
+            if (item.docY < s.top - 0.5 || item.docY >= s.top + sliceH) continue;
+            if (formFields.length >= 200) {
+              pageCappedHere++;
+              continue;
+            }
+            let name = item.field.name;
+            let suffix = 2;
+            while (usedFormNames.has(name)) name = `${item.field.name.slice(0, 110)}__${suffix++}`;
+            usedFormNames.add(name);
+            const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - s.top));
+            const fx = Math.max(0, Math.min(Math.max(0, cssWidth - 1), item.field.rect.x));
+            const fw = Math.max(0.5, Math.min(item.field.rect.width, cssWidth - fx));
+            formFields.push(__spreadProps(__spreadValues({}, item.field), {
+              name,
+              rect: {
+                x: Math.round(fx * 1e3) / 1e3,
+                y: Math.round(localY * 1e3) / 1e3,
+                width: Math.round(fw * 1e3) / 1e3,
+                height: Math.round(Math.max(0.5, Math.min(item.heightCss, sliceH - localY)) * 1e3) / 1e3
+              }
+            }));
+          }
+          const candidatePage = { blocks: [{
+            type: "layout",
+            sourceWidth: cssWidth,
+            sourceHeight: sliceH,
+            elements: [
+              ...underlay,
+              ...encoded.resource ? [{ type: "image", ref, x: 0, y: 0, width: cssWidth, height: sliceH, role: "raster", fit: "fill", radius: 0 }] : []
+            ],
+            links: linkLayout.links[i] || [],
+            destinations: linkLayout.destinations[i] || [],
+            headings: pageHeadings,
+            formFields
+          }] };
+          const pageJsonBytes = jsonEncoder.encode(JSON.stringify(candidatePage)).length;
+          const resourceEntryJsonBytes = encoded.resource ? jsonEncoder.encode(JSON.stringify(ref)).length + 1 + jsonEncoder.encode(JSON.stringify(encoded.resource)).length : 0;
+          const nextResourcesJsonBytes = encoded.resource ? resourcesJsonBytes + resourceEntryJsonBytes + (acceptedResourceCount > 0 ? 1 : 0) : resourcesJsonBytes;
+          const nextPagesJsonBytes = pagesJsonBytes + pageJsonBytes + (pages.length > 0 ? 1 : 0);
+          const overBase64Budget = encoded.resource !== null && acceptedResourceBase64Chars + encoded.resource.data.length > MAX_RASTER_TOTAL_RESOURCE_BASE64_CHARS;
+          const overJsonBudget = NON_RESOURCE_JSON_RESERVE_BYTES + nextResourcesJsonBytes + nextPagesJsonBytes > MAX_RASTER_REQUEST_JSON_BYTES;
+          if (overBase64Budget || overJsonBudget) {
+            aggregateBudgetStopped = true;
+            const omittedCount = Math.max(1, slicesPlan.slice(i).filter((item) => item.top < effectiveHeightCss - 0.01).length);
+            budgetOmittedSlices += omittedCount;
+            const omittedCoveragePct = (Math.min(1, lastEmittedEndCss / totalObservedDocHeight) * 100).toFixed(2);
+            loss({
+              code: "BUDGET_IMAGE_BYTES",
+              count: omittedCount,
+              bbox: null,
+              mechanism: "M5",
+              severity: "degraded",
+              reason: `Cumulative raster request budget reached (${(acceptedResourceBase64Chars / (1024 * 1024)).toFixed(2)} MiB base64 used); omitted ${omittedCount} further slice raster(s) to keep serialized request under Bridge 50 MiB limit`
+            });
+            loss({
+              code: "CONTENT_TRUNCATED",
+              count: 1,
+              bbox: null,
+              mechanism: "M5",
+              severity: "warn",
+              reason: `Visual-complete capture stopped at ${Math.round(lastEmittedEndCss)}px of observed ${Math.round(totalObservedDocHeight)}px (coverage=${omittedCoveragePct}%, stopReason=budget, cumulative raster resource budget exhausted)`
+            });
+            warnings.push(`\u9875\u9762\u5DF2\u6309\u5305\u7EDC\u622A\u65AD\uFF1A\u8986\u76D6 ${omittedCoveragePct}%\uFF08CONTENT_TRUNCATED\uFF0C\u539F\u56E0 budget\uFF09\uFF1A\u7D2F\u8BA1\u6805\u683C\u8D44\u6E90\u8D85\u8FC7\u8BF7\u6C42\u4F53\u5B89\u5168\u9884\u7B97\uFF0C\u5DF2\u505C\u6B62\u63A5\u6536\u540E\u7EED ${omittedCount} \u4E2A\u5207\u7247\u5E76\u8BB0 BUDGET_IMAGE_BYTES \u8D26\u672C\uFF08attestation=PARTIAL\uFF09`);
+            break;
+          }
+          if (isBlankUniform) blankUniformSlices++;
+          cappedHeadingsForms += pageCappedHere;
           if (encoded.resource) {
             resources[ref] = encoded.resource;
-            rasterPlaced = true;
+            acceptedResourceBase64Chars += encoded.resource.data.length;
+            acceptedResourceCount++;
+            resourcesJsonBytes = nextResourcesJsonBytes;
             if (encoded.reencodedForBudget) {
               loss({
                 code: "LOSSY_ENCODING",
@@ -7842,55 +7964,6 @@ ${JSON.stringify(items)}`;
             });
             warnings.push(`\u5207\u7247 ${i} \u964D\u8D28\u4E0E\u964D\u91C7\u6837\u540E\u4ECD\u8D85\u8FC7\u5355\u56FE 5 MiB \u4E0A\u9650\uFF0C\u5DF2\u7701\u7565\u6805\u683C\u56FE\u5143\u7D20\u4E0E\u8D44\u6E90\u5E76\u8BB0 BUDGET_IMAGE_BYTES \u8D26\u672C\uFF08attestation \u975E PASS\uFF09`);
           }
-          const underlay = [];
-          for (const t of overlayTexts) {
-            const docY = t.__docTop;
-            if (docY < s.top - 0.5 || docY >= s.top + sliceH - 0.5) continue;
-            if (t.x >= cssWidth - 0.5) continue;
-            const copy = __spreadValues({}, t);
-            delete copy.__docTop;
-            const localY = Math.max(0, docY - s.top);
-            const localH = Math.min(t.height, sliceH - localY);
-            if (localH < 1) continue;
-            copy.y = Math.round(localY * 1e3) / 1e3;
-            copy.height = Math.round(localH * 1e3) / 1e3;
-            copy.width = Math.max(1, Math.round(Math.min(t.width, cssWidth - t.x) * 1e3) / 1e3);
-            underlay.push(copy);
-          }
-          const pageHeadings = [];
-          for (const h of headings) {
-            if (h.docY < s.top - 0.5 || h.docY >= s.top + sliceH) continue;
-            if (pageHeadings.length >= 200) {
-              cappedHeadingsForms++;
-              continue;
-            }
-            pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1e3) / 1e3 });
-          }
-          const formFields = [];
-          const usedFormNames = /* @__PURE__ */ new Set();
-          for (const item of overlayForms.items) {
-            if (item.docY < s.top - 0.5 || item.docY >= s.top + sliceH) continue;
-            if (formFields.length >= 200) {
-              cappedHeadingsForms++;
-              continue;
-            }
-            let name = item.field.name;
-            let suffix = 2;
-            while (usedFormNames.has(name)) name = `${item.field.name.slice(0, 110)}__${suffix++}`;
-            usedFormNames.add(name);
-            const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - s.top));
-            const fx = Math.max(0, Math.min(Math.max(0, cssWidth - 1), item.field.rect.x));
-            const fw = Math.max(0.5, Math.min(item.field.rect.width, cssWidth - fx));
-            formFields.push(__spreadProps(__spreadValues({}, item.field), {
-              name,
-              rect: {
-                x: Math.round(fx * 1e3) / 1e3,
-                y: Math.round(localY * 1e3) / 1e3,
-                width: Math.round(fw * 1e3) / 1e3,
-                height: Math.round(Math.max(0.5, Math.min(item.heightCss, sliceH - localY)) * 1e3) / 1e3
-              }
-            }));
-          }
           if (s.forced && strategy !== "viewport-sequence") {
             const cutY = Math.max(0, Math.round(Math.min(s.top + sliceH, Math.max(0, effectiveHeightCss - 1)) * 1e3) / 1e3);
             loss({
@@ -7903,19 +7976,9 @@ ${JSON.stringify(items)}`;
               reason: `Forced raster slice cut at document y=${cutY}px (after ${Math.round(sliceH)}px slice) because no blank row existed before page-height limit`
             });
           }
-          pages.push({ blocks: [{
-            type: "layout",
-            sourceWidth: cssWidth,
-            sourceHeight: sliceH,
-            elements: [
-              ...underlay,
-              ...rasterPlaced ? [{ type: "image", ref, x: 0, y: 0, width: cssWidth, height: sliceH, role: "raster", fit: "fill", radius: 0 }] : []
-            ],
-            links: linkLayout.links[i] || [],
-            destinations: linkLayout.destinations[i] || [],
-            headings: pageHeadings,
-            formFields
-          }] });
+          pages.push(candidatePage);
+          pagesJsonBytes = nextPagesJsonBytes;
+          lastEmittedEndCss = Math.max(lastEmittedEndCss, s.top + sliceH);
           (_f = options.onProgress) == null ? void 0 : _f.call(options, i + 1, slicesPlan.length, "pages");
         }
       } finally {
@@ -7928,17 +7991,18 @@ ${JSON.stringify(items)}`;
         loss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingsForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingsForms} raster overlay headings/form fields exceeded 200-per-page limit and were omitted` });
       }
       if (!pages.length) throw new Error("EMPTY_PAGE");
-      const coverageRatio = totalObservedDocHeight > 0 ? Math.min(1, effectiveHeightCss / totalObservedDocHeight) : 1;
+      const outputHeightCss = aggregateBudgetStopped ? Math.max(1, Math.min(effectiveHeightCss, lastEmittedEndCss)) : effectiveHeightCss;
+      const coverageRatio = totalObservedDocHeight > 0 ? Math.min(1, outputHeightCss / totalObservedDocHeight) : 1;
       const envelope = buildDefaultEnvelope({
         strategy,
         interactionState,
         hCap,
         pCap,
-        finalHeightPx: effectiveHeightCss,
+        finalHeightPx: outputHeightCss,
         coverageRatio,
-        stopReason,
+        stopReason: aggregateBudgetStopped ? "budget" : stopReason,
         frozen: true,
-        snapshotId: fingerprintText(`${strategy}|${interactionState}|${hCap}|${pCap}|${effectiveHeightCss}|${cssWidth}|${document2.title}`)
+        snapshotId: fingerprintText(`${strategy}|${interactionState}|${hCap}|${pCap}|${outputHeightCss}|${cssWidth}|${document2.title}`)
       });
       const finalLosses = finalizeLosses(losses);
       const attestation = {

@@ -60,4 +60,65 @@ class TextDecorationDrawTest {
     @Test fun underlineDrawsOneRuleBelowTheBaseline() = render("underline")
 
     @Test fun combinedDecorationDrawsStrikeAndUnderline() = render("line-through underline")
+
+    @Test fun halfOpacityDecorationAlphaMatchesGlyphAlphaAndKeepsIndependentColor() {
+        fun draw(text: LayoutElement.Text): Pair<Int, List<android.graphics.Paint>> {
+            val op = StructuredTextOp(text, 390f, 600f, null, PageGeometry.DEFAULT)
+            val bitmap = Bitmap.createBitmap(595, 842, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = android.graphics.Canvas(bitmap)
+                op.draw(canvas)
+                val field = op.javaClass.getDeclaredField("paint").apply { isAccessible = true }
+                val glyphAlpha = (field.get(op) as android.graphics.Paint).alpha
+                val shadow = shadowOf(canvas)
+                val rects = (0 until shadow.rectPaintHistoryCount).map { shadow.getDrawnRect(it).paint }
+                return Pair(glyphAlpha, rects)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+
+        for (decoration in listOf("underline", "line-through")) {
+            val (glyphAlpha, rects) = draw(
+                LayoutElement.Text(
+                    "Half opacity", 10f, 10f, 120f, 20f, 14f,
+                    color = "#336699", textDecoration = decoration,
+                    opacity = 0.5f,
+                ),
+            )
+            assertEquals("half opacity glyph alpha", 128, glyphAlpha)
+            assertEquals(1, rects.size)
+            assertEquals("decoration alpha must match glyph alpha at opacity=0.5", glyphAlpha, rects[0].alpha)
+            assertEquals(0x33, Color.red(rects[0].color))
+            assertEquals(0x66, Color.green(rects[0].color))
+            assertEquals(0x99, Color.blue(rects[0].color))
+
+            val (opaqueGlyphAlpha, opaqueRects) = draw(
+                LayoutElement.Text(
+                    "Opaque", 10f, 10f, 120f, 20f, 14f,
+                    color = "#336699", textDecoration = decoration, opacity = 1f,
+                ),
+            )
+            assertEquals(255, opaqueGlyphAlpha)
+            assertEquals(255, opaqueRects.single().alpha)
+        }
+
+        val (mixedGlyphAlpha, mixedRects) = draw(
+            LayoutElement.Text(
+                "Independent color", 10f, 10f, 120f, 20f, 14f,
+                color = "#336699", textDecoration = "line-through underline",
+                textDecorationColor = "#80FF0000", opacity = 0.5f,
+            ),
+        )
+        assertEquals(128, mixedGlyphAlpha)
+        assertEquals(2, mixedRects.size)
+        // #80 alpha=128 -> 128 * 0.5 + 0.5 = 64, half of glyph alpha 128.
+        for (paint in mixedRects) {
+            assertEquals(64, paint.alpha)
+            assertEquals(255, Color.red(paint.color))
+            assertEquals(0, Color.green(paint.color))
+            assertEquals(0, Color.blue(paint.color))
+            assertTrue(kotlin.math.abs(paint.alpha - mixedGlyphAlpha / 2f) <= 1f)
+        }
+    }
 }

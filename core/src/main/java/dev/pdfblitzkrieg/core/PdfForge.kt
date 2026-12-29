@@ -16,6 +16,19 @@ import java.util.concurrent.atomic.AtomicLong
 internal fun hasSlidingWindowCapacity(pendingCount: Int, queueSize: Int, maxInFlight: Int): Boolean =
     pendingCount + queueSize < maxInFlight
 
+/** Single source of truth for PdfForge's needsPostProcess gate (links, headings, layout headings or forms). */
+internal fun contractNeedsPostProcess(contract: PageContentContract): Boolean {
+    val hasLinks = contract.pages.any { page ->
+        page.blocks.filterIsInstance<Block.Layout>().any { it.links.isNotEmpty() }
+    }
+    val hasOutlinesOrForms = contract.pages.any { page ->
+        page.blocks.any { block ->
+            block is Block.Heading || (block is Block.Layout && (block.headings.isNotEmpty() || block.formFields.isNotEmpty()))
+        }
+    }
+    return hasLinks || hasOutlinesOrForms
+}
+
 object PdfForge {
     /**
      * Deterministic page-content -> PDF bytes. The bounded sliding window includes work in the
@@ -46,15 +59,7 @@ object PdfForge {
     ): GenerationStats {
         val geometry = PageGeometry.from(contract.meta.print)
         val selection = PageSelection.parse(contract.meta.print.pageRange)
-        val hasLinks = contract.pages.any { page ->
-            page.blocks.filterIsInstance<Block.Layout>().any { it.links.isNotEmpty() }
-        }
-        val hasOutlinesOrForms = contract.pages.any { page ->
-            page.blocks.any { block ->
-                block is Block.Heading || (block is Block.Layout && (block.headings.isNotEmpty() || block.formFields.isNotEmpty()))
-            }
-        }
-        val needsPostProcess = hasLinks || hasOutlinesOrForms
+        val needsPostProcess = contractNeedsPostProcess(contract)
         val queue = BoundedPageQueue<PreparedChunk>(options.queueCapacity)
         val queueResidentBytes = AtomicLong(0L)
         val effectiveByteBudget = options.memoryBudgetBytes.coerceAtLeast(16L * 1024 * 1024)

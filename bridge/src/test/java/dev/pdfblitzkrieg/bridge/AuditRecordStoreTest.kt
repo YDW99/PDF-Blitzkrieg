@@ -7,6 +7,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
 import java.security.MessageDigest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -61,7 +63,8 @@ class AuditRecordStoreTest {
                 emptyMap(),
             )
             val id = store.submit(contract)
-            store.await(id, 2_000)
+            val settledJob = store.await(id, 2_000)!!
+            assertTrue(settledJob.settled.await(2, TimeUnit.SECONDS))
             val events = audit.readAll()
             val submitted = events.filter { it.getString("event") == "job_submitted" }
             val settled = events.filter { it.getString("event") == "job_settled" }
@@ -125,7 +128,9 @@ class AuditRecordStoreTest {
                 ))),
                 emptyMap(),
             ))
-            assertEquals(JobStore.State.COMPLETE, jobs.await(id, 2_000)!!.state)
+            val job = jobs.await(id, 2_000)!!
+            assertTrue(job.settled.await(2, TimeUnit.SECONDS))
+            assertEquals(JobStore.State.COMPLETE, job.state)
             val all = audit.readAll()
             val submitted = all.filter { it.getString("event") == "job_submitted" && it.getString("jobId") == id }
             val settled = all.filter { it.getString("event") == "job_settled" && it.getString("jobId") == id }
@@ -202,6 +207,41 @@ class AuditRecordStoreTest {
             store.close()
         }
         assertFalse(File(outsideDir, AuditRecordStore.FILE_NAME).exists())
+    }
+
+    @Test fun currentFileSymlinkToSameDirectoryTargetIsRefusedAfterConstruction() {
+        val dir = folder.newFolder("audit-same-dir-symlink-current")
+        val keep = File(dir, "keep.dat").apply { writeText("KEEP-ORIGINAL-BYTES") }
+        val keepBefore = keep.readBytes()
+        val store = AuditRecordStore(dir, maxBytes = 256)
+        val uuid = "123e4567-e89b-12d3-a456-426614174000"
+        store.record("job_submitted", mapOf("jobId" to uuid))
+        val currentPath = File(dir, AuditRecordStore.FILE_NAME).toPath()
+        assertTrue(Files.exists(currentPath))
+        Files.delete(currentPath)
+        Files.createSymbolicLink(currentPath, keep.toPath())
+
+        // Must not throw, must not append through the link into keep.dat, must not rotate over it.
+        store.record("job_submitted", mapOf("jobId" to uuid, "note" to "must not follow link"))
+        assertTrue("keep.dat must stay byte-identical", keepBefore.contentEquals(keep.readBytes()))
+        assertTrue("audit-log.jsonl symlink stays in place", Files.isSymbolicLink(currentPath))
+        assertTrue("readAll must not read through the symlink into keep.dat", store.readAll().isEmpty())
+    }
+
+    @Test fun rotatedFileSymlinkToSameDirectoryTargetIsRefusedDuringRotation() {
+        val dir = folder.newFolder("audit-same-dir-symlink-rotated")
+        val current = File(dir, AuditRecordStore.FILE_NAME).apply { writeText("z".repeat(1024)) }
+        val keep = File(dir, "keep.dat").apply { writeText("KEEP-ROTATED-TARGET") }
+        val keepBefore = keep.readBytes()
+        val currentBefore = current.readBytes()
+        val store = AuditRecordStore(dir, maxBytes = 256)
+        val rotatedPath = File(dir, AuditRecordStore.ROTATED_NAME).toPath()
+        Files.createSymbolicLink(rotatedPath, keep.toPath())
+
+        store.record("job_settled", mapOf("state" to "COMPLETE"))
+        assertTrue("rotation must not overwrite rotated symlink target", keepBefore.contentEquals(keep.readBytes()))
+        assertTrue("current segment must not be moved onto symlink target", currentBefore.contentEquals(current.readBytes()))
+        assertTrue("rotated symlink must not be followed or deleted", Files.isSymbolicLink(rotatedPath))
     }
 
     private fun memoryOutput() = object : OutputProvider {
