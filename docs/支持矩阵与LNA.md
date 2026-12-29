@@ -1,6 +1,6 @@
 License: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)
 
-> **版本说明（v0.4.0-rc.1，2026-12-29）**：当前候选版本为 App `0.4.0-rc.1`（versionCode 44）与油猴脚本 `0.4.0-rc.1`（Contract 仅 v4，桥 `contractVersions=[4]`，本地桥默认关闭，Origin 分级 CORS）。下方 v0.3.34 说明与 v0.3.4/v0.3.5 表格为**历史基线原文保留**（表中 `Contract v1/v2/v3`、健康能力 `[1,2,3]`、预检允许等已不适用于 v4）。本候选 debug 签名证书 SHA-256 为 `b75d14c0…00921d7`（本机构建容器密钥库，与旧机 `f4454d9c…92ba`/`e1758d37…` 不同，换证书安装需先卸载旧 debug 包）。固定准出结论：**证据不足，暂不能准出/关单**。
+> **版本说明（v0.4.0-rc.1，2026-12-29）**：当前候选版本为 App `0.4.0-rc.1`（versionCode 44）与油猴脚本 `0.4.0-rc.1`（Contract 仅 v4，桥 `contractVersions=[4]`，本地桥默认关闭，Origin 分级 CORS）。下方 v0.3.34 说明与 v0.3.4/v0.3.5 表格为**历史基线原文保留**（表中 `Contract v1/v2/v3`、健康能力 `[1,2,3]`、预检允许等已不适用于 v4）。首轮已发布 `v0.4.0-rc.1` prerelease debug 包签名证书 SHA-256 为 `b75d14c0…00921d7`（首轮容器密钥库）；PR #7 审查修复容器本地重构建的 debug 包证书为 `a10ddef0…ae0387`（该容器新密钥库），两者均与旧机 `f4454d9c…92ba`/`e1758d37…` 不同，换证书安装需先卸载旧 debug 包。审查修复提交未移动 tag/prerelease/分发仓 `S1`。固定准出结论：**证据不足，暂不能准出/关单**。
 
 # 支持矩阵与本地网络访问（LNA）
 
@@ -58,7 +58,7 @@ App 的 Android 网络安全配置默认禁止所有明文流量，仅为不带�
 
 支持 `pdfblitzkrieg://connect` 与旧 `blitzkrieg://generate` 两个深链 scheme：
 
-- 不带 token 或 token 与当前一致：直接启动本地桥，供已配对一键拉起使用。
+- 携带与当前一致的合法 token：直接启动本地桥（`START_ONLY`），供已配对一键拉起使用；不带 token 或 token 格式无效：不自动启动本地桥（`MANUAL_START_REQUIRED`），仅 Toast 提示用户手动点击「启动本地桥」或确认配对。
 - 携带不同合法 token：App 弹出确认框说明来源与令牌尾号，只有用户点“替换并启动”后才 `adopt` 新 token；“保留原令牌启动”或“取消”都不会修改令牌。无确认的 Intent（包括第三方 App 显式拉起）无法改变 `TokenStore`。
 - 深链 iframe 隐藏加载可能被页面 CSP `frame-src` 或无用户手势策略拦截：脚本提供回退点击/菜单指引与打开 App 提示。深链被拦截、令牌重新生成或跨端手动设置时，可在脚本菜单“设置本地桥令牌”输入，或在 App“手动配对令牌”中粘贴。错误 token 收到 401，不能通过关闭鉴权绕过。
 

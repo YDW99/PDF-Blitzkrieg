@@ -6,15 +6,45 @@
 Never fabricates responses: any network/HTTP failure raises and exits non-zero without writing PASS.
 Uses proxy (default http://127.0.0.1:18080) via stdlib urllib ProxyHandler with hard timeouts.
 
+Exit codes:
+- 0: scan completed (and `--fail-on-executable-vuln` gate passed if requested).
+- 2: input/precondition error before any OSV network request (writes a non-clean `status="FAILED"`
+    report JSON to `--out` with `cleanAllScopes=false`, `cleanRuntime=false`,
+    `cleanExecutableScopes=false`), regardless of `--fail-on-executable-vuln`:
+    - `NO_INPUT`: `--repo` does not exist / is not a directory, or no queryable dependencies were
+      found in Gradle lockfiles and npm lock `node_modules/` entries.
+    - `RUNTIME_GAVS_INVALID`: explicit `--runtime-gavs` path is missing, unreadable, not a JSON list,
+      or list items are not GAV strings / {group,name,version} objects with string fields.
+    - `RUNTIME_SCOPE_UNKNOWN`: Gradle lockfile Maven dependencies exist but `--runtime-gavs` was not
+      provided (runtime scope cannot be proven; `runtimeScopeUnknown` is reported).
+    - `LOCKFILE_INVALID`: lockfile could not be read/parsed.
+    - `NPM_INTEGRITY_MISSING`: npm lock `node_modules/` entries missing sha512-/sha1- integrity.
+- 1: OSV network/protocol failure during scanning (writes `status="FAILED"`, non-clean report; never PASS).
+- 4: `--fail-on-executable-vuln` is set and vulnerabilities were found in `runtime` or `build-or-test` scope.
+
 Scope labels (exact, auditable per entry via `configurations`):
 - runtime: GAV confirmed in resolved Android debugRuntimeClasspath/releaseRuntimeClasspath via
-  Gradle resolutionResult (--runtime-gavs JSON), or npm package with dev=false.
+  Gradle resolutionResult (--runtime-gavs JSON), or npm package with dev=false in all lockfiles.
 - build-or-test: Maven GAV appearing in an executable/resolved configuration outside `_internal*`
-  and `*DependenciesMetadata` (e.g. unit-test classpath) that is not a runtime GAV.
+  and `*DependenciesMetadata` (e.g. unit-test classpath) that is not a runtime GAV; ALSO npm packages
+  with dev=true (`devDependencies`, recorded with `npmDev: true`) because build/test tools such as
+  esbuild, typescript and puppeteer-core execute code on CI/developer machines. They are covered by
+  `--fail-on-executable-vuln` and `cleanExecutableScopes`.
 - metadata-or-internal-tooling: Maven GAV appearing ONLY in Gradle `_internal-*` test-platform
   configurations and/or POM-only `*DependenciesMetadata` configurations (never packaged in APK and
   never loaded as classes by JVM unit tests or the app).
-- dev: npm devDependencies (never bundled into the userscript or APK).
+
+`--runtime-gavs` JSON format: a JSON array of either `"group:name:version"` (or `"group:name@version"`)
+strings, or objects `{"group": "...", "name": "...", "version": "..."}`. When omitted, it is only
+accepted for repositories with no Gradle lockfile Maven dependencies (pure npm repositories, where
+npm non-dev packages form `runtime`); otherwise the scan fails closed with `RUNTIME_SCOPE_UNKNOWN`.
+
+SBOM `dependency-inventory.json` written via `--inventory-out` contains:
+`generatedAt`, `npmLockIntegrityChecked`, `gradleLockFiles`, `dependencies` (list of
+`{ecosystem, name, version, scope, sourceLocks}` sorted by `(ecosystem, name, version)`), and
+`inventorySha256` = lowercase hex SHA-256 of `json.dumps(dependencies, sort_keys=True).encode("utf-8")`
+(Python `json.dumps` defaults: `sort_keys=True`, `ensure_ascii=True`, separators `(", ", ": ")`).
+Lockfile SHA-256 map (`lockFileSha256`) and OSV response hashes are stored in the `--out` scan report.
 """
 import concurrent.futures
 import datetime
@@ -30,9 +60,113 @@ OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 OSV_VULN_URL = "https://api.osv.dev/v1/vulns/"
 DEFAULT_PROXY = "http://127.0.0.1:18080"
 
+EXECUTABLE_SCOPES = ("runtime", "build-or-test")
+
 
 def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def inventory_sha256_hex(dependencies: list) -> str:
+    return sha256_hex(json.dumps(dependencies, sort_keys=True).encode("utf-8"))
+
+
+def _is_valid_gav_token(value) -> bool:
+    if not isinstance(value, str) or not value or any(ch.isspace() for ch in value):
+        return False
+    return ":" not in value and "@" not in value
+
+
+def parse_runtime_gavs_text(text: str) -> set[str]:
+    """Parse and validate --runtime-gavs JSON content into internal 'group:name@version' keys.
+
+    Raises ValueError on any malformed input (pure function, no file or network I/O).
+    """
+    data = json.loads(text)
+    if not isinstance(data, list):
+        raise ValueError("runtime GAVs JSON must be a list")
+    out = set()
+    for item in data:
+        if isinstance(item, str):
+            s = item.strip()
+            if "@" in s:
+                left, _, ver = s.partition("@")
+                parts = left.split(":")
+            else:
+                parts = s.split(":")
+                ver = parts[2] if len(parts) == 3 else ""
+                parts = parts[:2]
+            if len(parts) != 2 or not _is_valid_gav_token(parts[0]) or not _is_valid_gav_token(parts[1]) or not _is_valid_gav_token(ver):
+                raise ValueError(f"invalid GAV string in runtime GAVs list: {item!r}")
+            group, name = parts
+            out.add(f"{group}:{name}@{ver}")
+        elif isinstance(item, dict):
+            group = item.get("group")
+            name = item.get("name")
+            ver = item.get("version")
+            if not (_is_valid_gav_token(group) and _is_valid_gav_token(name) and _is_valid_gav_token(ver)):
+                raise ValueError(f"invalid GAV object in runtime GAVs list: {item!r}")
+            out.add(f"{group}:{name}@{ver}")
+        else:
+            raise ValueError(f"runtime GAVs list item must be a GAV string or object, got {type(item).__name__}")
+    return out
+
+
+def classify_dependency_scope(dep: dict, runtime_gavs: set[str] | None = None) -> str:
+    """Pure function: classify one (raw or merged) dependency record into its scope label.
+
+    No filesystem or network access. Accepts raw records (`cfgs`, `dev`) or merged records
+    (`configurations`, `devFlags`).
+    """
+    runtime_gavs = runtime_gavs or set()
+    eco = dep.get("ecosystem")
+    if eco == "Maven":
+        gav = f"{dep.get('name')}@{dep.get('version')}"
+        cfgs = dep.get("cfgs") if "cfgs" in dep else dep.get("configurations", [])
+        cfgs = list(cfgs or [])
+        if gav in runtime_gavs:
+            return "runtime"
+        if cfgs and all(c.startswith("_internal") or c.endswith("DependenciesMetadata") for c in cfgs):
+            return "metadata-or-internal-tooling"
+        return "build-or-test"
+    if eco == "npm":
+        if "devFlags" in dep:
+            flags = list(dep.get("devFlags") or [])
+            is_dev = bool(flags) and all(flags)
+        else:
+            is_dev = bool(dep.get("dev", False))
+        # npm devDependencies (esbuild, typescript, puppeteer-core, ...) execute during build/test.
+        return "build-or-test" if is_dev else "runtime"
+    raise ValueError(f"unsupported ecosystem: {eco!r}")
+
+
+def merge_and_classify_dependencies(pkgs: list, runtime_gavs: set[str] | None = None) -> list:
+    """Pure function: merge duplicate package entries across lockfiles and assign scopes."""
+    merged = {}
+    for p in pkgs:
+        k = (p["ecosystem"], p["name"], p["version"])
+        m = merged.setdefault(k, {
+            "ecosystem": p["ecosystem"], "name": p["name"], "version": p["version"],
+            "sourceLocks": set(), "configurations": set(), "devFlags": set(), "integrity": p.get("integrity"),
+        })
+        m["sourceLocks"].add(p["sourceLock"])
+        if p["ecosystem"] == "Maven":
+            m["configurations"].update(p["cfgs"])
+        else:
+            m["devFlags"].add(p["dev"])
+
+    unique_pkgs = []
+    for m in merged.values():
+        m["scope"] = classify_dependency_scope(m, runtime_gavs)
+        m["scopes"] = [m["scope"]]
+        if m["ecosystem"] == "npm":
+            m["npmDev"] = bool(m["devFlags"]) and all(m["devFlags"])
+        m["sourceLocks"] = sorted(m["sourceLocks"])
+        m["configurations"] = sorted(m["configurations"])
+        m.pop("devFlags", None)
+        unique_pkgs.append(m)
+    unique_pkgs.sort(key=lambda x: (x["ecosystem"], x["name"], x["version"]))
+    return unique_pkgs
 
 
 def collect_dependencies(repo: Path):
@@ -126,94 +260,156 @@ def get_json_with_retry(url: str, proxy: str, timeout: float, retries: int = 4):
     raise RuntimeError(f"OSV GET failed ({url}): {last_err}")
 
 
+def _write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _base_report(args, gradle_locks=None) -> dict:
+    return {
+        "scannedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "proxyUsed": args.proxy,
+        "osvEndpoints": {"querybatch": OSV_BATCH_URL, "vulns": OSV_VULN_URL},
+        "status": "COMPLETED",
+        "cleanAllScopes": False,
+        "cleanRuntime": False,
+        "cleanExecutableScopes": False,
+        "packageCounts": {"npmTotalEntries": 0, "uniqueQueriedPackages": 0, "mavenUnique": 0, "npmUnique": 0},
+        "npmLockIntegrity": {"npmLockEntriesChecked": 0, "missingIntegrity": []},
+        "gradleLockFiles": list(gradle_locks or []),
+        "lockFileSha256": {},
+        "runtimeGavsSource": args.runtime_gavs or "unprovided",
+        "batchResponseSha256": [],
+        "vulnerabilityDetailSha256": [],
+        "uniqueVulnerabilityCount": 0,
+        "findingCount": 0,
+        "findingsByScope": {},
+        "runtimeFindingCount": 0,
+        "executableFindingCount": 0,
+        "findings": [],
+    }
+
+
+def _fail_early(args, error_code: str, message: str, exit_code: int = 2, gradle_locks=None, extra: dict | None = None) -> None:
+    report = _base_report(args, gradle_locks=gradle_locks)
+    report["status"] = "FAILED"
+    report["errorCode"] = error_code
+    report["error"] = message
+    report["message"] = message
+    if extra:
+        report.update(extra)
+    try:
+        _write_json(Path(args.out), report)
+    except Exception as write_exc:
+        print(f"Failed to write error report to {args.out}: {write_exc}", file=sys.stderr)
+    print(json.dumps({"status": "FAILED", "errorCode": error_code, "error": message, "cleanRuntime": False, "cleanExecutableScopes": False}, ensure_ascii=False), file=sys.stderr)
+    sys.exit(exit_code)
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default="/workspace")
     parser.add_argument("--out", required=True)
     parser.add_argument("--inventory-out", default="")
-    parser.add_argument("--runtime-gavs", default="")
+    parser.add_argument("--runtime-gavs", default="",
+                        help="JSON list of runtime Gradle GAV strings or {group,name,version} objects. Required whenever Gradle lockfile dependencies exist; missing file/invalid JSON fails closed.")
     parser.add_argument("--proxy", default=os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or DEFAULT_PROXY)
     parser.add_argument("--timeout", type=float, default=25.0)
     parser.add_argument("--fail-on-executable-vuln", action="store_true",
-                        help="Exit non-zero if any vulnerability is found in runtime or build-or-test scope (excludes metadata-only and Gradle _internal tooling)")
+                        help="Exit non-zero (4) if any vulnerability is found in runtime or build-or-test scope (includes npm devDependencies such as esbuild/typescript/puppeteer-core; excludes metadata-only and Gradle _internal tooling). Input/scope errors always exit non-zero regardless of this flag.")
     args = parser.parse_args()
 
     repo = Path(args.repo)
-    pkgs, gradle_locks, npm_integrity = collect_dependencies(repo)
+    if not repo.is_dir():
+        _fail_early(args, "NO_INPUT", f"Repository path does not exist or is not a directory: {args.repo}")
+
     runtime_gav_set = set()
-    if args.runtime_gavs and Path(args.runtime_gavs).is_file():
-        rg = json.loads(Path(args.runtime_gavs).read_text(encoding="utf-8"))
-        for item in rg:
-            runtime_gav_set.add(f"{item['group']}:{item['name']}@{item['version']}")
+    if args.runtime_gavs:
+        rg_path = Path(args.runtime_gavs)
+        try:
+            if not rg_path.is_file():
+                raise ValueError(f"--runtime-gavs file does not exist: {args.runtime_gavs}")
+            rg_text = rg_path.read_text(encoding="utf-8")
+        except Exception as exc:
+            _fail_early(args, "RUNTIME_GAVS_INVALID", f"Cannot read --runtime-gavs file: {exc}")
+        try:
+            runtime_gav_set = parse_runtime_gavs_text(rg_text)
+        except Exception as exc:
+            _fail_early(args, "RUNTIME_GAVS_INVALID", f"Invalid --runtime-gavs JSON content: {exc}")
 
-    merged = {}
-    for p in pkgs:
-        k = (p["ecosystem"], p["name"], p["version"])
-        m = merged.setdefault(k, {
-            "ecosystem": p["ecosystem"], "name": p["name"], "version": p["version"],
-            "sourceLocks": set(), "configurations": set(), "devFlags": set(), "integrity": p.get("integrity"),
-        })
-        m["sourceLocks"].add(p["sourceLock"])
-        if p["ecosystem"] == "Maven":
-            m["configurations"].update(p["cfgs"])
-        else:
-            m["devFlags"].add(p["dev"])
+    try:
+        pkgs, gradle_locks, npm_integrity = collect_dependencies(repo)
+    except Exception as exc:
+        _fail_early(args, "LOCKFILE_INVALID", f"Failed to parse dependency lockfiles: {exc}")
 
-    unique_pkgs = []
-    for m in merged.values():
-        if m["ecosystem"] == "Maven":
-            gav = f"{m['name']}@{m['version']}"
-            if gav in runtime_gav_set:
-                scope = "runtime"
-            elif m["configurations"] and all(c.startswith("_internal") or c.endswith("DependenciesMetadata") for c in m["configurations"]):
-                scope = "metadata-or-internal-tooling"
-            else:
-                scope = "build-or-test"
-            m["scope"] = scope
-        else:
-            m["scope"] = "dev" if all(m["devFlags"]) and m["devFlags"] else "runtime"
-        m["sourceLocks"] = sorted(m["sourceLocks"])
-        m["configurations"] = sorted(m["configurations"])
-        m["scopes"] = [m["scope"]]
-        m.pop("devFlags", None)
-        unique_pkgs.append(m)
-    unique_pkgs.sort(key=lambda x: (x["ecosystem"], x["name"], x["version"]))
+    if not pkgs:
+        _fail_early(
+            args, "NO_INPUT",
+            "No queryable dependencies found in Gradle lockfiles or npm lock node_modules entries",
+            gradle_locks=gradle_locks,
+            extra={"npmLockIntegrity": npm_integrity},
+        )
+
+    has_gradle_deps = any(p["ecosystem"] == "Maven" for p in pkgs)
+    if has_gradle_deps and not args.runtime_gavs:
+        _fail_early(
+            args, "RUNTIME_SCOPE_UNKNOWN",
+            "runtimeScopeUnknown: Gradle lockfile dependencies exist but --runtime-gavs was not provided; runtime scope cannot be proven clean",
+            gradle_locks=gradle_locks,
+            extra={"npmLockIntegrity": npm_integrity, "runtimeScopeUnknown": True},
+        )
+
+    unique_pkgs = merge_and_classify_dependencies(pkgs, runtime_gav_set)
 
     if npm_integrity["missingIntegrity"]:
-        raise SystemExit(f"npm lockfile entries missing integrity hash: {npm_integrity['missingIntegrity'][:20]}")
+        _fail_early(
+            args, "NPM_INTEGRITY_MISSING",
+            f"npm lockfile entries missing integrity hash: {npm_integrity['missingIntegrity'][:20]}",
+            gradle_locks=gradle_locks,
+            extra={"npmLockIntegrity": npm_integrity},
+        )
 
-    opener = make_opener(args.proxy)
-    batch_hashes = []
-    queries = [{"version": p["version"], "package": {"name": p["name"], "ecosystem": p["ecosystem"]}} for p in unique_pkgs]
-    vuln_ids_by_index = [[] for _ in unique_pkgs]
+    try:
+        opener = make_opener(args.proxy)
+        batch_hashes = []
+        queries = [{"version": p["version"], "package": {"name": p["name"], "ecosystem": p["ecosystem"]}} for p in unique_pkgs]
+        vuln_ids_by_index = [[] for _ in unique_pkgs]
 
-    batch_size = 400
-    for start in range(0, len(queries), batch_size):
-        chunk = queries[start:start + batch_size]
-        raw = post_json_with_retry(opener, OSV_BATCH_URL, {"queries": chunk}, args.timeout)
-        batch_hashes.append(sha256_hex(raw))
-        data = json.loads(raw.decode("utf-8"))
-        results = data.get("results", [])
-        if len(results) != len(chunk):
-            raise RuntimeError(f"OSV querybatch result length mismatch: {len(results)} != {len(chunk)}")
-        for offset, item in enumerate(results):
-            vulns = item.get("vulns") or []
-            vuln_ids_by_index[start + offset] = [v.get("id") for v in vulns if v.get("id")]
+        batch_size = 400
+        for start in range(0, len(queries), batch_size):
+            chunk = queries[start:start + batch_size]
+            raw = post_json_with_retry(opener, OSV_BATCH_URL, {"queries": chunk}, args.timeout)
+            batch_hashes.append(sha256_hex(raw))
+            data = json.loads(raw.decode("utf-8"))
+            results = data.get("results", [])
+            if len(results) != len(chunk):
+                raise RuntimeError(f"OSV querybatch result length mismatch: {len(results)} != {len(chunk)}")
+            for offset, item in enumerate(results):
+                vulns = item.get("vulns") or []
+                vuln_ids_by_index[start + offset] = [v.get("id") for v in vulns if v.get("id")]
 
-    all_ids = sorted({vid for ids in vuln_ids_by_index for vid in ids})
-    details = {}
+        all_ids = sorted({vid for ids in vuln_ids_by_index for vid in ids})
+        details = {}
 
-    def fetch_one(vid: str):
-        raw = get_json_with_retry(OSV_VULN_URL + vid, args.proxy, min(args.timeout, 20.0))
-        return vid, sha256_hex(raw), json.loads(raw.decode("utf-8"))
+        def fetch_one(vid: str):
+            raw = get_json_with_retry(OSV_VULN_URL + vid, args.proxy, min(args.timeout, 20.0))
+            return vid, sha256_hex(raw), json.loads(raw.decode("utf-8"))
 
-    detail_hashes = []
-    if all_ids:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-            for vid, h, obj in pool.map(fetch_one, all_ids):
-                details[vid] = obj
-                detail_hashes.append(h)
+        detail_hashes = []
+        if all_ids:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                for vid, h, obj in pool.map(fetch_one, all_ids):
+                    details[vid] = obj
+                    detail_hashes.append(h)
+    except Exception as exc:
+        _fail_early(
+            args, "OSV_REQUEST_FAILED",
+            f"OSV network/protocol error (scan incomplete, never reported clean): {exc}",
+            exit_code=1,
+            gradle_locks=gradle_locks,
+            extra={"npmLockIntegrity": npm_integrity},
+        )
 
     findings = []
     for p, ids in zip(unique_pkgs, vuln_ids_by_index):
@@ -242,13 +438,11 @@ def main():
     scope_counts = {}
     for f in findings:
         scope_counts[f["scope"]] = scope_counts.get(f["scope"], 0) + 1
-    executable_findings = [f for f in findings if f["scope"] in ("runtime", "build-or-test")]
+    executable_findings = [f for f in findings if f["scope"] in EXECUTABLE_SCOPES]
     runtime_findings = [f for f in findings if f["scope"] == "runtime"]
 
-    report = {
-        "scannedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "proxyUsed": args.proxy,
-        "osvEndpoints": {"querybatch": OSV_BATCH_URL, "vulns": OSV_VULN_URL},
+    report = _base_report(args, gradle_locks=gradle_locks)
+    report.update({
         "status": "COMPLETED",
         "cleanAllScopes": len(findings) == 0,
         "cleanRuntime": len(runtime_findings) == 0,
@@ -260,9 +454,7 @@ def main():
             "npmUnique": sum(1 for p in unique_pkgs if p["ecosystem"] == "npm"),
         },
         "npmLockIntegrity": npm_integrity,
-        "gradleLockFiles": gradle_locks,
         "lockFileSha256": {rel: sha256_hex((repo / rel).read_bytes()) for rel in gradle_locks},
-        "runtimeGavsSource": args.runtime_gavs or "unprovided",
         "batchResponseSha256": batch_hashes,
         "vulnerabilityDetailSha256": sorted(detail_hashes),
         "uniqueVulnerabilityCount": len(all_ids),
@@ -271,10 +463,8 @@ def main():
         "runtimeFindingCount": len(runtime_findings),
         "executableFindingCount": len(executable_findings),
         "findings": findings,
-    }
-    out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    })
+    _write_json(Path(args.out), report)
 
     if args.inventory_out:
         inv_pkgs = [{k: p[k] for k in ("ecosystem", "name", "version", "scope", "sourceLocks")} for p in unique_pkgs]
@@ -283,11 +473,9 @@ def main():
             "npmLockIntegrityChecked": True,
             "gradleLockFiles": gradle_locks,
             "dependencies": inv_pkgs,
-            "inventorySha256": sha256_hex(json.dumps(inv_pkgs, sort_keys=True).encode("utf-8")),
+            "inventorySha256": inventory_sha256_hex(inv_pkgs),
         }
-        inv_path = Path(args.inventory_out)
-        inv_path.parent.mkdir(parents=True, exist_ok=True)
-        inv_path.write_text(json.dumps(inv, ensure_ascii=False, indent=2), encoding="utf-8")
+        _write_json(Path(args.inventory_out), inv)
 
     print(json.dumps({
         "status": "COMPLETED", "cleanRuntime": report["cleanRuntime"],

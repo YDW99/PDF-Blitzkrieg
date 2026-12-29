@@ -38,12 +38,35 @@ class PairingAndShareTest {
         assertEquals(null, same.candidateToken)
 
         val none = decideBridgePairing(current, null)
-        assertEquals(PairingMode.START_ONLY, none.mode)
+        assertEquals(PairingMode.MANUAL_START_REQUIRED, none.mode)
+        assertFalse(none.invalidTokenProvided)
 
         val unicodeInvalid = decideBridgePairing(current, "中".repeat(40))
-        assertEquals(PairingMode.START_ONLY, unicodeInvalid.mode)
+        assertEquals(PairingMode.MANUAL_START_REQUIRED, unicodeInvalid.mode)
         assertEquals(true, unicodeInvalid.invalidTokenProvided)
         assertEquals(null, unicodeInvalid.candidateToken)
+    }
+
+    @Test fun onlyMatchingExplicitTokenStartsFromDeepLink() {
+        val current = "T".repeat(43)
+        for (raw in listOf(null, "", "short-token", "中".repeat(40), "A".repeat(31) + "\n")) {
+            val decision = decideBridgePairing(current, raw)
+            assertEquals("Tokenless or invalid token must never auto-start: $raw", PairingMode.MANUAL_START_REQUIRED, decision.mode)
+            assertEquals(null, decision.candidateToken)
+            assertEquals(raw != null, decision.invalidTokenProvided)
+        }
+        // Blank current token can never match a blank or missing token into START_ONLY either.
+        assertEquals(PairingMode.MANUAL_START_REQUIRED, decideBridgePairing("", null).mode)
+        assertEquals(PairingMode.MANUAL_START_REQUIRED, decideBridgePairing("", "").mode)
+
+        val matching = decideBridgePairing(current, current)
+        assertEquals(PairingMode.START_ONLY, matching.mode)
+        assertEquals(null, matching.candidateToken)
+        assertFalse(matching.invalidTokenProvided)
+
+        val different = decideBridgePairing(current, "U".repeat(43))
+        assertEquals(PairingMode.CONFIRM_REQUIRED, different.mode)
+        assertEquals("U".repeat(43), different.candidateToken)
     }
 
     @Test fun largeSharedPayloadIsChunkedIntoBoundedPagesAndBlocks() {

@@ -20,6 +20,7 @@ import shutil
 import socketserver
 import subprocess
 import threading
+import time
 
 import numpy as np
 from PIL import Image
@@ -122,6 +123,8 @@ def start_site_servers():
                     self._send_bytes(503, "application/json", b'{"error":"no cdp shot attached"}')
                     return
                 try:
+                    if getattr(shot_cdp, "is_closed", False):
+                        raise RuntimeError("CDP screenshot WebSocket is closed")
                     info = shot_cdp.call("Runtime.evaluate", {
                         "expression": "(() => { const vw = document.documentElement.clientWidth || window.innerWidth, vh = document.documentElement.clientHeight || window.innerHeight; return {sx:window.scrollX, sy:window.scrollY, vw, vh, dpr:window.devicePixelRatio}; })()",
                         "returnByValue": True,
@@ -225,6 +228,11 @@ def pdfbox_classpath() -> str:
     ]:
         hits = sorted(GRADLE_MODULES.glob(f"{group}/{art}/{ver}/*/{art}-{ver}.jar"))
         if not hits:
+            local_m2 = Path.home() / ".m2" / "repository" / group.replace(".", "/") / art / ver
+            direct = local_m2 / f"{art}-{ver}.jar"
+            if direct.is_file():
+                hits = [direct]
+        if not hits:
             raise RuntimeError(f"Missing cached jar for {group}:{art}:{ver}")
         jars.append(str(hits[0]))
     return ":".join(jars)
@@ -275,7 +283,7 @@ def mad_and_delta(a: np.ndarray, b: np.ndarray) -> dict:
     mad255 = float(diff.mean()) if diff.size else 0.0
     pix_max = diff.max(axis=2) if diff.ndim == 3 else diff
     delta_ratio = float((pix_max > 8).sum() / pix_max.size) if pix_max.size else 0.0
-    luma_a = 0.2126 * aa[:, :, 0] + 0.7152 * aa[:, :, 1] + 0.0722 * aa[:, :, 2]
+    luma_b = 0.2126 * bb[:, :, 0] + 0.7152 * bb[:, :, 1] + 0.0722 * bb[:, :, 2]
     return {
         "comparedWidthPx": w,
         "comparedHeightPx": h,
@@ -285,7 +293,7 @@ def mad_and_delta(a: np.ndarray, b: np.ndarray) -> dict:
         "mad255": mad255,
         "madNormalized": mad255 / 255.0,
         "deltaGt8Ratio": delta_ratio,
-        "refLumaStd": float(luma_a.std()),
+        "refLumaStd": float(luma_b.std()),
         "pdfRenderOrangePixels": int(((aa[:, :, 0] > 200) & (aa[:, :, 1] > 50) & (aa[:, :, 1] < 180) & (aa[:, :, 2] < 90)).sum()),
         "refOrangePixels": int(((bb[:, :, 0] > 200) & (bb[:, :, 1] > 50) & (bb[:, :, 1] < 180) & (bb[:, :, 2] < 90)).sum()),
     }
@@ -555,6 +563,9 @@ class CdpChrome:
 
     def __init__(self, bundle_path: Path, viewport=(390, 844)):
         self.chrome_bin = find_chrome()
+        self.proc = None
+        self.cdp = None
+        self.cdp_shot = None
         self.profile_dir = Path(f"/tmp/pdfb-v040-profile-{os.getpid()}")
         if self.profile_dir.exists():
             shutil.rmtree(self.profile_dir, ignore_errors=True)
@@ -573,35 +584,39 @@ class CdpChrome:
             "--remote-debugging-port=0",
             "about:blank",
         ]
-        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        self.port = None
-        self.browser_ws_url = None
-        deadline = __import__("time").time() + 20
-        while __import__("time").time() < deadline:
-            r, _, _ = select.select([self.proc.stderr], [], [], 0.5)
-            if r:
-                line = self.proc.stderr.readline()
-                if "DevTools listening on ws://" in line:
-                    self.browser_ws_url = line.strip().split("DevTools listening on ")[1]
-                    self.port = int(self.browser_ws_url.split("//")[1].split("/")[0].split(":")[1])
-                    break
-        if not self.port:
-            raise RuntimeError("Chrome did not expose DevTools ws URL")
-        self.version_info = self._http_json(f"http://127.0.0.1:{self.port}/json/version")
-        targets = self._http_json(f"http://127.0.0.1:{self.port}/json/list")
-        page_target = next(t for t in targets if t.get("type") == "page")
-        self.target_id = page_target["id"]
-        ws_url = page_target["webSocketDebuggerUrl"]
-        self.cdp = CdpWebSocket(ws_url, timeout=60)
-        self.cdp_shot = CdpWebSocket(ws_url, timeout=60)
-        self.cdp.call("Page.enable")
-        self.cdp.call("Runtime.enable")
-        self.cdp_shot.call("Page.enable")
-        self.cdp.call("Emulation.setDeviceMetricsOverride", {
-            "width": int(viewport[0]), "height": int(viewport[1]), "deviceScaleFactor": 1, "mobile": False,
-        })
-        bundle_text = Path(bundle_path).read_text(encoding="utf-8")
-        self.cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": bundle_text})
+        try:
+            self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            self.port = None
+            self.browser_ws_url = None
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                r, _, _ = select.select([self.proc.stderr], [], [], 0.5)
+                if r:
+                    line = self.proc.stderr.readline()
+                    if "DevTools listening on ws://" in line:
+                        self.browser_ws_url = line.strip().split("DevTools listening on ")[1]
+                        self.port = int(self.browser_ws_url.split("//")[1].split("/")[0].split(":")[1])
+                        break
+            if not self.port:
+                raise RuntimeError("Chrome did not expose DevTools ws URL")
+            self.version_info = self._http_json(f"http://127.0.0.1:{self.port}/json/version")
+            targets = self._http_json(f"http://127.0.0.1:{self.port}/json/list")
+            page_target = next(t for t in targets if t.get("type") == "page")
+            self.target_id = page_target["id"]
+            ws_url = page_target["webSocketDebuggerUrl"]
+            self.cdp = CdpWebSocket(ws_url, timeout=60)
+            self.cdp_shot = CdpWebSocket(ws_url, timeout=60)
+            self.cdp.call("Page.enable")
+            self.cdp.call("Runtime.enable")
+            self.cdp_shot.call("Page.enable")
+            self.cdp.call("Emulation.setDeviceMetricsOverride", {
+                "width": int(viewport[0]), "height": int(viewport[1]), "deviceScaleFactor": 1, "mobile": False,
+            })
+            bundle_text = Path(bundle_path).read_text(encoding="utf-8")
+            self.cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": bundle_text})
+        except BaseException:
+            self.close()
+            raise
 
     @staticmethod
     def _http_json(url: str):
@@ -615,26 +630,50 @@ class CdpChrome:
         servers[0].shot_cdp = self.cdp_shot
 
     def navigate(self, url: str, timeout_s: float = 20.0):
-        self.cdp.call("Page.navigate", {"url": url})
-        deadline = __import__("time").time() + timeout_s
-        while __import__("time").time() < deadline:
-            res = self.evaluate("document.readyState === 'complete'")
-            if res is True:
+        from urllib.parse import urlsplit
+        if getattr(self.cdp, "is_closed", False):
+            raise RuntimeError("CDP WebSocket is closed")
+        nav_res = self.cdp.call("Page.navigate", {"url": url})
+        if isinstance(nav_res, dict) and nav_res.get("errorText"):
+            err_code = re.sub(r"[^A-Za-z0-9_.:-]", "", str(nav_res["errorText"]))[:80] or "UNKNOWN"
+            raise RuntimeError(f"Page.navigate failed with errorText={err_code}")
+
+        deadline = time.monotonic() + timeout_s
+        complete = False
+        while time.monotonic() < deadline:
+            if self.evaluate("document.readyState === 'complete'") is True:
+                complete = True
                 break
-            __import__("time").sleep(0.1)
-        __import__("time").sleep(0.15)
+            time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+        if not complete:
+            raise TimeoutError(f"Navigation did not reach readyState complete within {timeout_s}s")
+
+        time.sleep(0.15)
+        final_url = self.evaluate("location.href")
+        if not isinstance(final_url, str) or not final_url:
+            raise RuntimeError("Navigation completed but location.href is unavailable")
+
+        exp = urlsplit(url)
+        got = urlsplit(final_url)
+        exp_origin = (exp.scheme.lower(), exp.netloc.lower())
+        got_origin = (got.scheme.lower(), got.netloc.lower())
+        exp_path = exp.path or "/"
+        got_path = got.path or "/"
+        if exp_origin != got_origin or exp_path != got_path:
+            raise RuntimeError(
+                "Navigation landed on unexpected URL origin/path: "
+                f"expected {exp.scheme}://{exp.netloc}{exp_path}, got {got.scheme}://{got.netloc}{got_path}"
+            )
+        return final_url
 
     def evaluate(self, expression: str, await_promise: bool = False, timeout_s: float = 60.0):
-        old_timeout = self.cdp.sock.gettimeout()
-        self.cdp.sock.settimeout(timeout_s)
-        try:
-            res = self.cdp.call("Runtime.evaluate", {
-                "expression": expression,
-                "awaitPromise": await_promise,
-                "returnByValue": True,
-            })
-        finally:
-            self.cdp.sock.settimeout(old_timeout)
+        if getattr(self.cdp, "is_closed", False):
+            raise RuntimeError("CDP WebSocket is closed")
+        res = self.cdp.call("Runtime.evaluate", {
+            "expression": expression,
+            "awaitPromise": await_promise,
+            "returnByValue": True,
+        }, timeout_s=timeout_s)
         if "exceptionDetails" in res:
             exc = res["exceptionDetails"]
             desc = (exc.get("exception") or {}).get("description") or exc.get("text") or str(exc)[:300]
@@ -664,17 +703,30 @@ class CdpChrome:
                     sock.close()
                 except Exception:
                     pass
-        if self.proc.poll() is None:
-            self.proc.terminate()
+        proc = getattr(self, "proc", None)
+        if proc is not None:
             try:
-                self.proc.wait(timeout=5)
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except Exception:
+                        proc.kill()
+                        try:
+                            proc.wait(timeout=5)
+                        except Exception:
+                            pass
             except Exception:
-                self.proc.kill()
+                pass
+            err = getattr(proc, "stderr", None)
+            if err is not None and hasattr(err, "close"):
                 try:
-                    self.proc.wait(timeout=5)
+                    err.close()
                 except Exception:
                     pass
-        shutil.rmtree(self.profile_dir, ignore_errors=True)
+        profile_dir = getattr(self, "profile_dir", None)
+        if profile_dir is not None:
+            shutil.rmtree(profile_dir, ignore_errors=True)
 
 
 DOC_SCOPE_LOSS_CODES = {
@@ -702,6 +754,20 @@ def is_safe_http_url(u: str, allow_empty=True) -> bool:
         return p.scheme.lower() in ("http", "https") and bool(p.hostname) and not p.username and not p.password and (p.port is None or p.port <= 65535)
     except Exception:
         return False
+
+
+MAX_IMAGE_RESOURCE_BYTES = 5 * 1024 * 1024
+
+
+def _estimate_decoded_base64_bytes(data: str) -> int:
+    s = "".join(data.split())
+    if s.startswith("data:") and "," in s:
+        s = "".join(s.split(",", 1)[1].split())
+    n = len(s)
+    if n == 0:
+        return 0
+    pad = min(2, n - len(s.rstrip("=")))
+    return (n // 4) * 3 - pad if n % 4 == 0 else (n * 3) // 4
 
 
 def validate_contract_v4_rules(c: dict) -> list[str]:
@@ -822,8 +888,23 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
             errors.append("reference-raster PASS missing measured fields")
         elif mad > (1.0 / 255.0) + 1e-9 or d8 > 0.001 or att.get("blankFallbacksAccepted", 0) != 0:
             errors.append("reference-raster PASS exceeds pixel thresholds")
+    if att.get("scope") == "contract-geometry" and att.get("status") == "PASS":
+        tbc = att.get("textBboxCrossings")
+        if isinstance(tbc, (int, float)) and not isinstance(tbc, bool) and tbc > 0:
+            errors.append(f"contract-geometry PASS contradicts textBboxCrossings={tbc} > 0")
 
     resources = c.get("resources") or {}
+    if not isinstance(resources, dict):
+        errors.append("resources must be an object")
+        resources = {}
+    else:
+        for ref, rdata in resources.items():
+            if isinstance(rdata, dict):
+                b64 = rdata.get("data")
+                if isinstance(b64, str) and b64:
+                    decoded_bytes = _estimate_decoded_base64_bytes(b64)
+                    if decoded_bytes > MAX_IMAGE_RESOURCE_BYTES:
+                        errors.append(f"resource {ref} decoded size {decoded_bytes} exceeds 5 MiB ({MAX_IMAGE_RESOURCE_BYTES})")
     pages = c.get("pages") or []
     if not isinstance(pages, list) or not (1 <= len(pages) <= 500):
         errors.append("pages count out of range")
@@ -831,6 +912,16 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
     dest_ids = set()
     goto_ids = []
     for pi, pg in enumerate(pages):
+        page_heading_count = 0
+        page_form_count = 0
+        for b in pg.get("blocks") or []:
+            if b.get("type") == "layout":
+                page_heading_count += len(b.get("headings") or [])
+                page_form_count += len(b.get("formFields") or [])
+        if page_heading_count > 200:
+            errors.append(f"page {pi} cumulative layout headings {page_heading_count} exceeds 200")
+        if page_form_count > 200:
+            errors.append(f"page {pi} cumulative layout formFields {page_form_count} exceeds 200")
         for b in pg.get("blocks") or []:
             if b.get("type") != "layout":
                 continue
@@ -895,10 +986,14 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
                 rect_ok(f.get("rect") or {}, sw, sh, f"form {f.get('name')}")
                 ft = f.get("fieldType")
                 opts = f.get("options") or []
+                if any(not isinstance(o, str) or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in o) for o in opts):
+                    errors.append(f"form {f.get('name')} options contain control or DEL characters")
                 if ft == "checkbox" and val not in ("true", "false"):
                     errors.append("checkbox value not true/false")
                 if ft == "dropdown" and opts and val not in opts:
                     errors.append("dropdown value not in options")
+                if ft == "dropdown" and not opts and f.get("value"):
+                    errors.append(f"dropdown {f.get('name')} has non-empty value with empty options")
     for g in goto_ids:
         if g not in dest_ids:
             errors.append(f"goto target missing {g}")

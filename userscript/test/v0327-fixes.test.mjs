@@ -74,17 +74,23 @@ test("v0.3.27 P3: large square board card is marked atomic", () => {
   dom.window.close();
 });
 
-test("v0.3.27 P4: planner uses a bounded elastic page instead of cutting an atomic board", () => {
+test("v0.3.27 P4 (#36): planner retreats before an atomic board rather than exceeding idealHeight", () => {
   const result = planStructuredSlices(1100, 600, [100, 210, 700, 1000], 20, [], {
     softSpans: [{ top: 220, bottom: 640, atomic: true }],
   });
-  assert.equal(result.slices.length, 2, JSON.stringify(result.slices));
-  assert.equal(result.slices[0].top, 0);
-  assert.ok(result.slices[0].height >= 640 && result.slices[0].height <= 600 * 1.14 + 1, `elastic page fits whole atomic card: ${JSON.stringify(result.slices)}`);
+  assert.deepEqual(result.slices, [
+    { top: 0, height: 220 },
+    { top: 220, height: 480 },
+    { top: 700, height: 400 },
+  ]);
+  assert.ok(result.slices.every(s => s.height <= 600), `no slice exceeds idealHeight: ${JSON.stringify(result.slices)}`);
   const cutsAtomic = result.slices.slice(0, -1).some(s => {
     const cut = s.top + s.height;
     return cut > 220.5 && cut < 639.5;
   });
-  assert.equal(cutsAtomic, false, `no cut inside atomic span: ${JSON.stringify(result.slices)}`);
-  assert.equal(result.slices[1].top, result.slices[0].height);
+  assert.equal(cutsAtomic, false, `atomic card still stays whole (no cut inside atomic span): ${JSON.stringify(result.slices)}`);
+  for (let i = 1; i < result.slices.length; i++) {
+    assert.equal(result.slices[i].top, result.slices[i - 1].top + result.slices[i - 1].height);
+  }
+  assert.equal(result.slices.reduce((sum, s) => sum + s.height, 0), 1100);
 });

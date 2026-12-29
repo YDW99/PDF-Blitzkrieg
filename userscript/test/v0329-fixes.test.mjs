@@ -6,7 +6,7 @@ import structured from "./.build/structured.cjs";
 
 const { planStructuredSlices } = structured;
 
-test("v0.3.29 P1: look-ahead extends an under-filled page by <14% to avoid cutting the next atomic board and saves a page", () => {
+test("v0.3.29 P1 (#36): non-overflow planner keeps atomic boards uncut while capping every slice at idealHeight", () => {
   const ideal = 616;
   const source = 3092;
   // Mirrors the v0.3.28 lichess sample: page 3 ends at the 44h feed card (1601) because the next
@@ -24,11 +24,14 @@ test("v0.3.29 P1: look-ahead extends an under-filled page by <14% to avoid cutti
     { top: 2871, bottom: 2985 }, { top: 2985, bottom: 3092 },
   ];
   const plan = planStructuredSlices(source, ideal, [547, 1128, 1601, 2040, 2900, 2985, 3092], 100, [], { softSpans });
-  assert.equal(plan.slices.length, 5, JSON.stringify(plan.slices));
+  assert.equal(plan.slices.length, 7, JSON.stringify(plan.slices));
+  assert.deepEqual(plan.slices.map(s => s.height), [547, 581, 473, 403, 426, 441, 221]);
   assert.equal(plan.slices.reduce((sum, s) => sum + s.height, 0), source);
   assert.equal(plan.linesCut, 0);
-  for (const slice of plan.slices) {
-    assert.ok(slice.height <= ideal * 1.14 + 1, `bounded elastic page: ${JSON.stringify(slice)}`);
+  for (let i = 0; i < plan.slices.length; i++) {
+    const slice = plan.slices[i];
+    assert.ok(slice.height <= ideal, `slice height must never exceed idealHeight (#36): ${JSON.stringify(slice)}`);
+    if (i > 0) assert.equal(slice.top, plan.slices[i - 1].top + plan.slices[i - 1].height, "contiguous slices");
     const cut = slice.top + slice.height;
     for (const span of softSpans.filter(s => s.atomic)) {
       assert.ok(!(cut > span.top + 0.5 && cut < span.bottom - 0.5), `slice cut ${cut} splits atomic span ${JSON.stringify(span)}`);

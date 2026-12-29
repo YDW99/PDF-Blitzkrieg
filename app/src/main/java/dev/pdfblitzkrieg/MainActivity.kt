@@ -177,7 +177,7 @@ class MainActivity : Activity() {
 
         val security = card()
         security += text("访问令牌", 17, INK, true)
-        security += text("本地桥默认关闭，需手动点击「启动本地桥」或确认令牌配对后才会开启。仅监听 127.0.0.1 回环，校验令牌与 Origin 来源，不向普通网页开放跨域读取。", 13, MUTED)
+        security += text("本地桥默认关闭，需手动点击「启动本地桥」或确认令牌配对后才会开启。仅监听 127.0.0.1 回环，校验令牌与 Origin 来源，不向普通网页开放跨域读取。深链只有携带与当前一致的令牌时才直接启动；无令牌或无效令牌深链只提示手动启动，不会自动开桥。", 13, MUTED)
         tokenValue = text(tokens.token(), 13, INK).apply {
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
@@ -359,6 +359,11 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    /**
+     * Deep-link start policy (W17 default-off bridge): START_ONLY runs only when the deep link
+     * explicitly carries a valid token equal to the current token. Tokenless or invalid-token deep
+     * links never auto-start the bridge and instead prompt the user to start or pair manually.
+     */
     private fun handleIntent(intent: Intent) {
         ShareInlet.extract(intent)?.let { payload -> showSharedPayload(payload, notify = true, persist = true) }
         if (DeepLinkInlet.isGenerate(intent)) {
@@ -366,12 +371,17 @@ class MainActivity : Activity() {
             val decision = decideBridgePairing(currentToken, DeepLinkInlet.rawToken(intent))
             when (decision.mode) {
                 PairingMode.START_ONLY -> {
-                    if (decision.invalidTokenProvided) {
-                        toast("深链令牌格式无效（仅支持 32–128 位 ASCII 字符），已忽略且未替换当前令牌")
-                    } else {
-                        toast("本地桥已启动，正在等待浏览器自动重连")
-                    }
+                    toast("深链令牌与当前令牌一致，本地桥已启动，正在等待浏览器自动重连")
                     BridgeForegroundService.start(this, manual = true)
+                }
+                PairingMode.MANUAL_START_REQUIRED -> {
+                    toast(
+                        if (decision.invalidTokenProvided) {
+                            "深链令牌格式无效（需 32–128 位 ASCII 字符），未自动启动本地桥；如需开启请手动点击「启动本地桥」"
+                        } else {
+                            "深链未携带令牌，未自动启动本地桥；如需开启请手动点击「启动本地桥」或确认令牌配对"
+                        },
+                    )
                 }
                 PairingMode.CONFIRM_REQUIRED -> {
                     val candidate = decision.candidateToken ?: return

@@ -59,6 +59,7 @@ class JobStore(
         internal var timeout: ScheduledFuture<*>? = null
         internal val terminal: Boolean get() = state == State.COMPLETE || state == State.FAILED || state == State.CANCELLED
         internal val auditSettled = java.util.concurrent.atomic.AtomicBoolean(false)
+        internal val settledSignalled = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -100,7 +101,7 @@ class JobStore(
             job.scriptVersion = contract.meta.scriptVersion
             jobs[job.id] = job
             active.set(job.id)
-            auditStore?.record("job_submitted", mapOf(
+            recordAuditSafely("job_submitted", mapOf(
                 "jobId" to job.id, "createdAt" to job.createdAt, "sourceUrlSha256" to job.sourceUrlSha256,
                 "scriptVersion" to job.scriptVersion, "coverageClass" to job.coverageClass,
                 "lossEntries" to job.lossEntries, "totalPages" to job.totalPages,
@@ -108,15 +109,15 @@ class JobStore(
             try {
                 job.timeout = scheduler.schedule({ cancel(job.id, "Generation exceeded ${jobTimeoutMs} ms") }, jobTimeoutMs, TimeUnit.MILLISECONDS)
                 executor.execute { run(job) }
-            } catch (error: Throwable) {
+            } catch (_: Throwable) {
                 active.compareAndSet(job.id, null)
                 job.timeout?.cancel(false)
                 job.contract.set(null)
                 job.renderTask.cancel()
-                job.state = if (closed || error is java.util.concurrent.RejectedExecutionException) State.CANCELLED else State.FAILED
                 job.reason = "Job scheduling failed"
-                job.settled.countDown()
-                throw error
+                job.state = State.FAILED
+                auditJobSettled(job)
+                signalSettled(job)
             }
             return job.id
         }
@@ -158,18 +159,35 @@ class JobStore(
             }
             job.state = if (job.renderTask.isCancellationRequested) State.CANCELLED else State.FAILED
         } finally {
-            auditJobSettled(job)
-            if (!committed) try { transaction?.abort() } catch (_: Throwable) { }
-            job.contract.set(null)
-            job.timeout?.cancel(false)
-            active.compareAndSet(job.id, null)
+            try {
+                auditJobSettled(job)
+            } finally {
+                if (!committed) try { transaction?.abort() } catch (_: Throwable) { }
+                job.contract.set(null)
+                job.timeout?.cancel(false)
+                active.compareAndSet(job.id, null)
+                signalSettled(job)
+            }
+        }
+    }
+
+    private fun recordAuditSafely(event: String, fields: Map<String, Any?>) {
+        try {
+            auditStore?.record(event, fields)
+        } catch (_: Throwable) {
+            // Even a throwing audit store must never block job state cleanup or latch release.
+        }
+    }
+
+    private fun signalSettled(job: Job) {
+        if (job.settledSignalled.compareAndSet(false, true)) {
             job.settled.countDown()
         }
     }
 
     private fun auditJobSettled(job: Job) {
         if (job.auditSettled.compareAndSet(false, true)) {
-            auditStore?.record("job_settled", mapOf(
+            recordAuditSafely("job_settled", mapOf(
                 "jobId" to job.id, "state" to job.state.name, "lossCount" to job.lossCount,
                 "preparedPages" to job.preparedPages, "totalPages" to job.totalPages,
                 "attestationStatus" to job.attestationStatus, "coverageClass" to job.coverageClass,
@@ -183,7 +201,8 @@ class JobStore(
         job.contract.set(null)
         job.timeout?.cancel(false)
         active.compareAndSet(job.id, null)
-        job.settled.countDown()
+        auditJobSettled(job)
+        signalSettled(job)
     }
 
     fun cancel(id: String, reason: String = "PDF generation cancelled"): Job? {
@@ -199,7 +218,7 @@ class JobStore(
                 job.timeout?.cancel(false)
                 active.compareAndSet(job.id, null)
                 auditJobSettled(job)
-                job.settled.countDown()
+                signalSettled(job)
             }
         }
         return job

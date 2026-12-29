@@ -541,6 +541,8 @@ internal fun validateContract(contract: PageContentContract) {
         if (page.blocks.size > Limits.MAX_BLOCKS_PER_PAGE) throw ContractException("Too many blocks on page")
         budget.totalBlocks += page.blocks.size
         if (budget.totalBlocks > Limits.MAX_TOTAL_BLOCKS) throw ContractException("Too many total blocks")
+        var pageHeadings = 0L
+        var pageFormFields = 0L
         for (block in page.blocks) {
             validateBlock(block, contract.resources, contract.version)
             when (block) {
@@ -549,6 +551,13 @@ internal fun validateContract(contract: PageContentContract) {
                         block.elements.size,
                         block.elements.sumOf { (it as? LayoutElement.Text)?.text?.length?.toLong() ?: 0L },
                     )
+                    pageHeadings += block.headings.size
+                    pageFormFields += block.formFields.size
+                    if (pageHeadings > Limits.MAX_LAYOUT_HEADINGS_PER_PAGE ||
+                        pageFormFields > Limits.MAX_LAYOUT_FORM_FIELDS_PER_PAGE
+                    ) {
+                        throw ContractException("Too many headings or form fields on page")
+                    }
                     budget.headings += block.headings.size
                     budget.formFields += block.formFields.size
                     if (budget.headings > Limits.MAX_LAYOUT_HEADINGS || budget.formFields > Limits.MAX_LAYOUT_FORM_FIELDS) {

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T08:34:03.848996+00:00",
+  "generatedAt": "2026-12-29T10:25:12.817962+00:00",
   "npmLockIntegrityChecked": true,
   "gradleLockFiles": [
     "app/gradle.lockfile",
@@ -881,7 +881,7 @@
       "ecosystem": "Maven",
       "name": "commons-logging:commons-logging",
       "version": "1.2",
-      "scope": "runtime",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/inspector/gradle.lockfile",
         "core/gradle.lockfile"
@@ -1143,7 +1143,7 @@
       "ecosystem": "Maven",
       "name": "org.apache.pdfbox:fontbox",
       "version": "2.0.31",
-      "scope": "runtime",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/inspector/gradle.lockfile",
         "core/gradle.lockfile"
@@ -1153,7 +1153,7 @@
       "ecosystem": "Maven",
       "name": "org.apache.pdfbox:pdfbox",
       "version": "2.0.31",
-      "scope": "runtime",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/inspector/gradle.lockfile",
         "core/gradle.lockfile"
@@ -1862,7 +1862,7 @@
       "ecosystem": "npm",
       "name": "@asamuzakjp/css-color",
       "version": "3.2.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1871,7 +1871,7 @@
       "ecosystem": "npm",
       "name": "@csstools/color-helpers",
       "version": "5.1.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1880,7 +1880,7 @@
       "ecosystem": "npm",
       "name": "@csstools/css-calc",
       "version": "2.1.4",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1889,7 +1889,7 @@
       "ecosystem": "npm",
       "name": "@csstools/css-color-parser",
       "version": "3.1.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1898,7 +1898,7 @@
       "ecosystem": "npm",
       "name": "@csstools/css-parser-algorithms",
       "version": "3.0.5",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1907,7 +1907,7 @@
       "ecosystem": "npm",
       "name": "@csstools/css-tokenizer",
       "version": "3.0.4",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1916,7 +1916,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/aix-ppc64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1925,7 +1925,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/android-arm",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1934,7 +1934,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/android-arm64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1943,7 +1943,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/android-x64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1952,7 +1952,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/darwin-arm64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1961,7 +1961,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/darwin-x64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1970,7 +1970,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/freebsd-arm64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1979,7 +1979,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/freebsd-x64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1988,7 +1988,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/linux-arm",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -1997,7 +1997,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/linux-arm64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2006,7 +2006,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/linux-ia32",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2015,7 +2015,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/linux-loong64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2024,7 +2024,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/linux-mips64el",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2033,7 +2033,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/linux-ppc64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2042,7 +2042,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/linux-riscv64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2051,7 +2051,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/linux-s390x",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2060,7 +2060,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/linux-x64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2069,7 +2069,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/netbsd-arm64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2078,7 +2078,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/netbsd-x64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2087,7 +2087,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/openbsd-arm64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2096,7 +2096,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/openbsd-x64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2105,7 +2105,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/openharmony-arm64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2114,7 +2114,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/sunos-x64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2123,7 +2123,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/win32-arm64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2132,7 +2132,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/win32-ia32",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2141,7 +2141,7 @@
       "ecosystem": "npm",
       "name": "@esbuild/win32-x64",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2150,7 +2150,7 @@
       "ecosystem": "npm",
       "name": "@puppeteer/browsers",
       "version": "3.3.3",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2159,7 +2159,7 @@
       "ecosystem": "npm",
       "name": "@types/jsdom",
       "version": "21.1.7",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2168,7 +2168,7 @@
       "ecosystem": "npm",
       "name": "@types/node",
       "version": "26.6.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2177,7 +2177,7 @@
       "ecosystem": "npm",
       "name": "@types/tough-cookie",
       "version": "4.0.5",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2186,7 +2186,7 @@
       "ecosystem": "npm",
       "name": "agent-base",
       "version": "7.1.4",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2195,7 +2195,7 @@
       "ecosystem": "npm",
       "name": "ansi-regex",
       "version": "6.6.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2204,7 +2204,7 @@
       "ecosystem": "npm",
       "name": "ansi-styles",
       "version": "6.2.3",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2213,7 +2213,7 @@
       "ecosystem": "npm",
       "name": "async-function",
       "version": "1.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2222,7 +2222,7 @@
       "ecosystem": "npm",
       "name": "async-generator-function",
       "version": "1.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2231,7 +2231,7 @@
       "ecosystem": "npm",
       "name": "asynckit",
       "version": "0.4.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2240,7 +2240,7 @@
       "ecosystem": "npm",
       "name": "call-bind-apply-helpers",
       "version": "1.0.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2249,7 +2249,7 @@
       "ecosystem": "npm",
       "name": "chromium-bidi",
       "version": "157.0.8090-0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2258,7 +2258,7 @@
       "ecosystem": "npm",
       "name": "cliui",
       "version": "9.0.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2267,7 +2267,7 @@
       "ecosystem": "npm",
       "name": "combined-stream",
       "version": "1.0.8",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2276,7 +2276,7 @@
       "ecosystem": "npm",
       "name": "cssstyle",
       "version": "4.6.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2285,7 +2285,7 @@
       "ecosystem": "npm",
       "name": "data-urls",
       "version": "5.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2294,7 +2294,7 @@
       "ecosystem": "npm",
       "name": "debug",
       "version": "4.4.3",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2303,7 +2303,7 @@
       "ecosystem": "npm",
       "name": "decimal.js",
       "version": "10.6.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2312,7 +2312,7 @@
       "ecosystem": "npm",
       "name": "delayed-stream",
       "version": "1.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2321,7 +2321,7 @@
       "ecosystem": "npm",
       "name": "devtools-protocol",
       "version": "0.0.1756183",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2330,7 +2330,7 @@
       "ecosystem": "npm",
       "name": "dunder-proto",
       "version": "1.0.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2339,7 +2339,7 @@
       "ecosystem": "npm",
       "name": "emoji-regex",
       "version": "10.6.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2348,7 +2348,7 @@
       "ecosystem": "npm",
       "name": "entities",
       "version": "9.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2357,7 +2357,7 @@
       "ecosystem": "npm",
       "name": "es-define-property",
       "version": "1.0.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2366,7 +2366,7 @@
       "ecosystem": "npm",
       "name": "es-errors",
       "version": "1.3.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2375,7 +2375,7 @@
       "ecosystem": "npm",
       "name": "es-object-atoms",
       "version": "1.1.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2384,7 +2384,7 @@
       "ecosystem": "npm",
       "name": "es-set-tostringtag",
       "version": "2.1.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2393,7 +2393,7 @@
       "ecosystem": "npm",
       "name": "esbuild",
       "version": "0.25.12",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2402,7 +2402,7 @@
       "ecosystem": "npm",
       "name": "escalade",
       "version": "3.2.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2411,7 +2411,7 @@
       "ecosystem": "npm",
       "name": "form-data",
       "version": "4.0.7",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2420,7 +2420,7 @@
       "ecosystem": "npm",
       "name": "function-bind",
       "version": "1.1.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2429,7 +2429,7 @@
       "ecosystem": "npm",
       "name": "generator-function",
       "version": "2.0.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2438,7 +2438,7 @@
       "ecosystem": "npm",
       "name": "get-caller-file",
       "version": "2.0.5",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2447,7 +2447,7 @@
       "ecosystem": "npm",
       "name": "get-east-asian-width",
       "version": "1.7.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2456,7 +2456,7 @@
       "ecosystem": "npm",
       "name": "get-intrinsic",
       "version": "1.3.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2465,7 +2465,7 @@
       "ecosystem": "npm",
       "name": "get-proto",
       "version": "1.0.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2474,7 +2474,7 @@
       "ecosystem": "npm",
       "name": "gopd",
       "version": "1.2.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2483,7 +2483,7 @@
       "ecosystem": "npm",
       "name": "has-symbols",
       "version": "1.1.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2492,7 +2492,7 @@
       "ecosystem": "npm",
       "name": "has-tostringtag",
       "version": "1.0.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2501,7 +2501,7 @@
       "ecosystem": "npm",
       "name": "hasown",
       "version": "2.0.4",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2510,7 +2510,7 @@
       "ecosystem": "npm",
       "name": "html-encoding-sniffer",
       "version": "4.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2519,7 +2519,7 @@
       "ecosystem": "npm",
       "name": "http-proxy-agent",
       "version": "7.0.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2528,7 +2528,7 @@
       "ecosystem": "npm",
       "name": "https-proxy-agent",
       "version": "7.0.6",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2537,7 +2537,7 @@
       "ecosystem": "npm",
       "name": "iconv-lite",
       "version": "0.6.3",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2546,7 +2546,7 @@
       "ecosystem": "npm",
       "name": "is-potential-custom-element-name",
       "version": "1.0.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2555,7 +2555,7 @@
       "ecosystem": "npm",
       "name": "jsdom",
       "version": "25.0.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2564,7 +2564,7 @@
       "ecosystem": "npm",
       "name": "lru-cache",
       "version": "10.4.3",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2573,7 +2573,7 @@
       "ecosystem": "npm",
       "name": "math-intrinsics",
       "version": "1.1.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2582,7 +2582,7 @@
       "ecosystem": "npm",
       "name": "mime-db",
       "version": "1.52.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2591,7 +2591,7 @@
       "ecosystem": "npm",
       "name": "mime-types",
       "version": "2.1.35",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2600,7 +2600,7 @@
       "ecosystem": "npm",
       "name": "mitt",
       "version": "3.0.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2609,7 +2609,7 @@
       "ecosystem": "npm",
       "name": "modern-tar",
       "version": "0.8.7",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2618,7 +2618,7 @@
       "ecosystem": "npm",
       "name": "ms",
       "version": "2.1.3",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2627,7 +2627,7 @@
       "ecosystem": "npm",
       "name": "nwsapi",
       "version": "2.2.28",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2636,7 +2636,7 @@
       "ecosystem": "npm",
       "name": "parse5",
       "version": "8.1.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2645,7 +2645,7 @@
       "ecosystem": "npm",
       "name": "punycode",
       "version": "2.3.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2654,7 +2654,7 @@
       "ecosystem": "npm",
       "name": "puppeteer-core",
       "version": "26.3.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2663,7 +2663,7 @@
       "ecosystem": "npm",
       "name": "rrweb-cssom",
       "version": "0.7.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2672,7 +2672,7 @@
       "ecosystem": "npm",
       "name": "rrweb-cssom",
       "version": "0.8.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2681,7 +2681,7 @@
       "ecosystem": "npm",
       "name": "safer-buffer",
       "version": "2.1.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2690,7 +2690,7 @@
       "ecosystem": "npm",
       "name": "saxes",
       "version": "6.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2699,7 +2699,7 @@
       "ecosystem": "npm",
       "name": "string-width",
       "version": "7.2.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2708,7 +2708,7 @@
       "ecosystem": "npm",
       "name": "string-width",
       "version": "8.3.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2717,7 +2717,7 @@
       "ecosystem": "npm",
       "name": "strip-ansi",
       "version": "7.2.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2726,7 +2726,7 @@
       "ecosystem": "npm",
       "name": "symbol-tree",
       "version": "3.2.4",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2735,7 +2735,7 @@
       "ecosystem": "npm",
       "name": "tldts",
       "version": "6.1.86",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2744,7 +2744,7 @@
       "ecosystem": "npm",
       "name": "tldts-core",
       "version": "6.1.86",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2753,7 +2753,7 @@
       "ecosystem": "npm",
       "name": "tough-cookie",
       "version": "5.1.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2762,7 +2762,7 @@
       "ecosystem": "npm",
       "name": "tr46",
       "version": "5.1.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2771,7 +2771,7 @@
       "ecosystem": "npm",
       "name": "typed-query-selector",
       "version": "2.12.4",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2780,7 +2780,7 @@
       "ecosystem": "npm",
       "name": "typescript",
       "version": "5.9.3",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2789,7 +2789,7 @@
       "ecosystem": "npm",
       "name": "undici-types",
       "version": "8.9.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2798,7 +2798,7 @@
       "ecosystem": "npm",
       "name": "w3c-xmlserializer",
       "version": "5.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2807,7 +2807,7 @@
       "ecosystem": "npm",
       "name": "webdriver-bidi-protocol",
       "version": "1.0.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2816,7 +2816,7 @@
       "ecosystem": "npm",
       "name": "webidl-conversions",
       "version": "7.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2825,7 +2825,7 @@
       "ecosystem": "npm",
       "name": "whatwg-encoding",
       "version": "3.1.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2834,7 +2834,7 @@
       "ecosystem": "npm",
       "name": "whatwg-mimetype",
       "version": "4.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2843,7 +2843,7 @@
       "ecosystem": "npm",
       "name": "whatwg-url",
       "version": "14.2.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2852,7 +2852,7 @@
       "ecosystem": "npm",
       "name": "wrap-ansi",
       "version": "9.0.2",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2861,7 +2861,7 @@
       "ecosystem": "npm",
       "name": "ws",
       "version": "8.23.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2870,7 +2870,7 @@
       "ecosystem": "npm",
       "name": "ws",
       "version": "8.23.4",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2879,7 +2879,7 @@
       "ecosystem": "npm",
       "name": "xml-name-validator",
       "version": "5.0.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2888,7 +2888,7 @@
       "ecosystem": "npm",
       "name": "xmlchars",
       "version": "2.2.0",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "userscript/package-lock.json"
       ]
@@ -2897,7 +2897,7 @@
       "ecosystem": "npm",
       "name": "y18n",
       "version": "5.0.8",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2906,7 +2906,7 @@
       "ecosystem": "npm",
       "name": "yargs",
       "version": "18.2.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2915,7 +2915,7 @@
       "ecosystem": "npm",
       "name": "yargs-parser",
       "version": "22.0.1",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
@@ -2924,11 +2924,11 @@
       "ecosystem": "npm",
       "name": "zod",
       "version": "4.6.7",
-      "scope": "dev",
+      "scope": "build-or-test",
       "sourceLocks": [
         "benchmark/package-lock.json"
       ]
     }
   ],
-  "inventorySha256": "a9d6a9efff3db0e32880657b511abfabb879ccc85f89324d7ccdaa57ec3229d8"
+  "inventorySha256": "60ec9f64d35dfe129d255de58460c2518abdbc43e472d88ac36c472749ae489d"
 }

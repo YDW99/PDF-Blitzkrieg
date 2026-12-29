@@ -283,6 +283,129 @@ class ContractV4Test {
             .put("options", JSONArray(listOf("A", "B"))).put("rect", rectObj())))
     }
 
+    @Test fun contractGeometryPassRejectsPositiveTextBboxCrossings() {
+        for (crossings in listOf(1, 5, 100)) {
+            expectInvalid(withTop {
+                put("attestation", JSONObject().put("status", "PASS").put("scope", "contract-geometry")
+                    .put("textBboxCrossings", crossings))
+            })
+        }
+        try {
+            ContractV4Schema.validateAttestation(
+                ContractAttestation(status = "PASS", scope = "contract-geometry", textBboxCrossings = 2),
+            )
+            fail("contract-geometry PASS with textBboxCrossings > 0 must be rejected")
+        } catch (_: ContractException) { }
+
+        for (crossings in listOf<Int?>(null, 0)) {
+            val json = JSONObject().put("status", "PASS").put("scope", "contract-geometry")
+            if (crossings != null) json.put("textBboxCrossings", crossings)
+            val parsed = ContractParser.parse(withTop { put("attestation", json) })
+            assertEquals("PASS", parsed.attestation.status)
+            assertEquals(crossings, parsed.attestation.textBboxCrossings)
+        }
+        val partial = ContractParser.parse(withTop {
+            put("attestation", JSONObject().put("status", "PARTIAL").put("scope", "contract-geometry")
+                .put("textBboxCrossings", 3))
+        })
+        assertEquals(3, partial.attestation.textBboxCrossings)
+    }
+
+    @Test fun formOptionsRejectDelControlCharacter() {
+        fun dropdownWithOption(badOption: String) = JSONObject()
+            .put("name", "opt").put("fieldType", "dropdown").put("value", "clean")
+            .put("options", JSONArray(listOf("clean", badOption))).put("rect", rectObj())
+        fun withField(field: JSONObject) = rootJson().apply {
+            getJSONArray("pages").getJSONObject(0).getJSONArray("blocks").getJSONObject(0)
+                .put("formFields", JSONArray().put(field))
+        }.toString()
+
+        expectInvalid(withField(dropdownWithOption("bad\u007foption")))
+        expectInvalid(withField(dropdownWithOption("bad\u0001option")))
+        expectInvalid(withField(JSONObject()
+            .put("name", "r1").put("fieldType", "radio").put("value", "A")
+            .put("options", JSONArray(listOf("A", "B\u007f"))).put("rect", rectObj())))
+        val ok = ContractParser.parse(withField(JSONObject()
+            .put("name", "opt").put("fieldType", "dropdown").put("value", "clean option")
+            .put("options", JSONArray(listOf("clean option", "other"))).put("rect", rectObj())))
+        val layout = ok.pages.single().blocks.single() as Block.Layout
+        assertEquals(listOf("clean option", "other"), layout.formFields.single().options)
+    }
+
+    @Test fun dropdownEmptyOptionsRequiresEmptyValue() {
+        fun dropdown(value: String, options: JSONArray) = JSONObject()
+            .put("name", "dd").put("fieldType", "dropdown").put("value", value)
+            .put("options", options).put("rect", rectObj())
+        fun withField(field: JSONObject) = rootJson().apply {
+            getJSONArray("pages").getJSONObject(0).getJSONArray("blocks").getJSONObject(0)
+                .put("formFields", JSONArray().put(field))
+        }.toString()
+
+        expectInvalid(withField(dropdown("non-empty", JSONArray())))
+        expectInvalid(withField(dropdown("Z", JSONArray(listOf("A", "B")))))
+        ContractParser.parse(withField(dropdown("", JSONArray())))
+        ContractParser.parse(withField(dropdown("B", JSONArray(listOf("A", "B")))))
+        ContractV4Schema.validateFormFields(
+            listOf(LayoutFormField("dd", "dropdown", "", emptyList(), SourceRect(1f, 2f, 30f, 20f))),
+            Block.Layout(400f, 800f, emptyList()),
+        )
+    }
+
+    @Test fun pageLevelHeadingsAndFormFieldBudgetsAccumulateAcrossLayoutBlocks() {
+        fun headings(count: Int, offset: Int = 0) = JSONArray().apply {
+            repeat(count) { i ->
+                put(JSONObject().put("level", 1).put("text", "Heading ${offset + i}").put("y", 10))
+            }
+        }
+        fun fields(count: Int, prefix: String) = JSONArray().apply {
+            repeat(count) { i ->
+                put(JSONObject().put("name", "${prefix}_$i").put("fieldType", "text")
+                    .put("value", "").put("rect", rectObj()))
+            }
+        }
+        fun layoutBlock(h: JSONArray = JSONArray(), f: JSONArray = JSONArray()) = JSONObject()
+            .put("type", "layout").put("sourceWidth", 400).put("sourceHeight", 800)
+            .put("elements", JSONArray()).put("headings", h).put("formFields", f)
+        fun pageOf(vararg blocks: JSONObject) = JSONObject().put("blocks", JSONArray(blocks.toList()))
+
+        expectInvalid(rootJson().apply {
+            put("pages", JSONArray().put(pageOf(layoutBlock(h = headings(110, 0)), layoutBlock(h = headings(110, 110)))))
+        }.toString())
+        expectInvalid(rootJson().apply {
+            put("pages", JSONArray().put(pageOf(layoutBlock(f = fields(110, "a")), layoutBlock(f = fields(110, "b")))))
+        }.toString())
+
+        val okPage = pageOf(layoutBlock(h = headings(100, 0), f = fields(100, "a")),
+            layoutBlock(h = headings(100, 100), f = fields(100, "b")))
+        // Per-page budget resets on the next page while global budgets (2000) still hold.
+        val ok = ContractParser.parse(rootJson().apply {
+            put("pages", JSONArray().put(okPage).put(pageOf(
+                layoutBlock(h = headings(100, 0), f = fields(100, "c")),
+                layoutBlock(h = headings(100, 100), f = fields(100, "d")),
+            )))
+        }.toString())
+        assertEquals(2, ok.pages.size)
+        assertEquals(200, (ok.pages[0].blocks[0] as Block.Layout).let {
+            it.headings.size + (ok.pages[0].blocks[1] as Block.Layout).headings.size
+        })
+
+        fun directLayout(h: Int, f: Int, prefix: String) = Block.Layout(
+            400f, 800f, emptyList(),
+            headings = List(h) { LayoutHeading(1, "$prefix-h$it", 10f) },
+            formFields = List(f) { LayoutFormField("${prefix}_f$it", "text", "", emptyList(), SourceRect(1f, 2f, 30f, 20f)) },
+        )
+        fun directContract(blocks: List<Block>) = PageContentContract(Meta("direct"), listOf(PageContent(blocks)), emptyMap())
+        try {
+            validateContract(directContract(listOf(directLayout(110, 0, "a"), directLayout(110, 0, "b"))))
+            fail("Direct contract with 220 headings on one page must be rejected")
+        } catch (_: ContractException) { }
+        try {
+            validateContract(directContract(listOf(directLayout(0, 110, "a"), directLayout(0, 110, "b"))))
+            fail("Direct contract with 220 form fields on one page must be rejected")
+        } catch (_: ContractException) { }
+        validateContract(directContract(listOf(directLayout(100, 100, "a"), directLayout(100, 100, "b"))))
+    }
+
     @Test fun pathSafetyRejectsTraversalSymlinksAndEscapes() {
         val base = folder.newFolder("base")
         assertEquals("normal.pdf", PathSafety.resolveChild(base, "normal.pdf").name)

@@ -56,6 +56,50 @@ private class CountingOutputStream(out: OutputStream) : FilterOutputStream(out) 
     }
 }
 
+/** Resolves a best-effort application context for PDFBox post-processing when caller omits linkContext. */
+internal fun resolvePostProcessContext(linkContext: Context?): Context? {
+    if (linkContext != null) return linkContext.applicationContext ?: linkContext
+    for (entry in listOf(
+        "android.app.ActivityThread" to "currentApplication",
+        "android.app.AppGlobals" to "getInitialApplication",
+    )) {
+        val resolved = try {
+            val method = Class.forName(entry.first).getMethod(entry.second)
+            method.invoke(null) as? Context
+        } catch (_: Throwable) { null }
+        if (resolved != null) return resolved.applicationContext ?: resolved
+    }
+    return null
+}
+
+/** Creates a fresh private per-job work directory inside caller/app base, or a private temp base if none. */
+internal fun createPostProcessWorkDirectory(baseDirectory: File?): File {
+    if (baseDirectory == null) {
+        return PathSafety.normalizePrivateDirectory(
+            java.nio.file.Files.createTempDirectory("pdf-blitzkrieg-work-").toFile(),
+        )
+    }
+    val base = PathSafety.normalizePrivateDirectory(baseDirectory)
+    val created = java.nio.file.Files.createTempDirectory(base.toPath(), "pdf-blitzkrieg-work-").toFile()
+    return PathSafety.normalizePrivateDirectory(created).also {
+        if (it.parentFile?.canonicalFile != base) throw IOException("PDF work directory escaped private base")
+    }
+}
+
+internal fun cleanupPostProcessWorkDirectory(workDirectory: File?) {
+    if (workDirectory == null) return
+    try {
+        val canonical = workDirectory.canonicalFile
+        if (!canonical.isDirectory || !canonical.name.startsWith("pdf-blitzkrieg-work-")) return
+        canonical.listFiles()?.forEach { child ->
+            try {
+                if (!java.nio.file.Files.isSymbolicLink(child.toPath())) child.delete()
+            } catch (_: Throwable) { }
+        }
+        canonical.delete()
+    } catch (_: Throwable) { }
+}
+
 /** The only class and thread in the library allowed to touch PdfDocument. */
 internal class PdfWriter(
     private val outputStream: OutputStream,
@@ -97,26 +141,12 @@ internal class PdfWriter(
         var workDirectory: File? = null
         var counting: CountingOutputStream? = null
         val writtenPages = mutableListOf<WrittenPage>()
+        val postProcessContext = resolvePostProcessContext(linkContext)
         try {
             if (needsPostProcess) {
-                val baseDirectory = temporaryDirectory ?: linkContext?.cacheDir
-                if (baseDirectory != null) {
-                    val base = PathSafety.normalizePrivateDirectory(baseDirectory)
-                    val created = java.nio.file.Files.createTempDirectory(base.toPath(), "pdf-blitzkrieg-work-").toFile()
-                    workDirectory = PathSafety.normalizePrivateDirectory(created).also {
-                        if (it.parentFile?.canonicalFile != base) {
-                            throw IOException("PDF work directory escaped private base")
-                        }
-                    }
-                }
-                // Native intermediate is buffered to disk so selected pages with no links can be
-                // emitted directly without PDFBox or linkContext/temporaryDirectory.
-                val tempFile = if (workDirectory != null) {
-                    File.createTempFile(".native-", ".pdf", workDirectory)
-                } else {
-                    File.createTempFile("pdf-blitzkrieg-native-", ".pdf")
-                }
-                nativePdf = tempFile.also { PdfWorkRegistry.register(it) }
+                val dir = createPostProcessWorkDirectory(temporaryDirectory ?: postProcessContext?.cacheDir)
+                workDirectory = dir
+                nativePdf = File.createTempFile(".native-", ".pdf", dir).also { PdfWorkRegistry.register(it) }
             }
             val fileOutput = nativePdf?.outputStream()?.buffered()
             counting = CountingOutputStream(fileOutput ?: outputStream)
@@ -182,11 +212,8 @@ internal class PdfWriter(
             var outlineCount = 0
             var formFieldCount = 0
             if (needsPostProcess) {
-                val workDir = workDirectory
-                val appContext = linkContext
-                if (appContext == null || workDir == null) {
-                    throw ContractException("PDF post-processing requires application context and a private temporary directory")
-                }
+                val workDir = workDirectory ?: throw IOException("PDF post-processing work directory is unavailable")
+                val appContext = postProcessContext
                 var currentInput: File = nativePdf!!
                 if (hasSelectedLinks) {
                     linkedPdf = File.createTempFile(".linked-", ".pdf", workDir)
@@ -240,8 +267,8 @@ internal class PdfWriter(
                 listOfNotNull(nativePdf, linkedPdf, semanticPdf).forEach { file ->
                     try { file.delete() } finally { PdfWorkRegistry.unregister(file) }
                 }
-                // Native and linked files are closed by now; remove the empty per-job directory too.
-                workDirectory?.delete()
+                // Native and linked files are closed by now; remove the per-job directory too.
+                cleanupPostProcessWorkDirectory(workDirectory)
             }
         }
     }

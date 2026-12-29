@@ -62,6 +62,8 @@ export interface CaptureOptions {
   interactionState?: "visible" | "expand-all";
   hCap?: number;
   colorSpace?: "srgb";
+  /** Per-item LINK_SKIPPED detail ledger cap (default 2000); overflow is recorded as one summary entry. */
+  maxSkippedLinkDetails?: number;
 }
 
 export interface VisualTextRun {
@@ -1063,21 +1065,22 @@ export function layoutVisualTextRuns(runs: VisualTextRun[], slices: VisualSlice[
   return { slices: output, truncated };
 }
 
-/** Plan continuous A4-content-shaped slices, preferring real element boundaries. */
-export function planVisualSlices(width: number, height: number, boundaries: number[], maxPages = MAX_VISUAL_PAGES, ratio = PDF_CONTENT_RATIO): VisualPlan {
+/** Plan continuous A4-content-shaped slices, preferring real element boundaries and never exceeding hCap. */
+export function planVisualSlices(width: number, height: number, boundaries: number[], maxPages = MAX_VISUAL_PAGES, ratio = PDF_CONTENT_RATIO, hCap?: number): VisualPlan {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (!Number.isFinite(ratio) || ratio <= 0) throw new Error("EMPTY_PAGE");
   const numericLimit = Number.isFinite(maxPages) ? Math.floor(maxPages) : MAX_VISUAL_PAGES;
   const limit = Math.max(1, Math.min(MAX_VISUAL_PAGES, numericLimit));
+  const effectiveHeight = Number.isFinite(hCap) && (hCap as number) >= 64 ? Math.min(height, Math.floor(hCap as number)) : height;
   const idealHeight = width * ratio;
-  const sorted = Array.from(new Set(boundaries.filter((value) => Number.isFinite(value) && value > 0 && value < height)
+  const sorted = Array.from(new Set(boundaries.filter((value) => Number.isFinite(value) && value > 0 && value < effectiveHeight)
     .map((value) => Math.round(value)))).sort((a, b) => a - b);
   const slices: VisualSlice[] = [];
   let top = 0;
   let cursor = 0;
-  while (top < height - 1 && slices.length < limit) {
-    const remaining = height - top;
-    let end = height;
+  while (top < effectiveHeight - 1 && slices.length < limit) {
+    const remaining = effectiveHeight - top;
+    let end = effectiveHeight;
     if (remaining > idealHeight * 1.08) {
       const ideal = top + idealHeight;
       const minimum = top + idealHeight * 0.55;
@@ -1086,17 +1089,17 @@ export function planVisualSlices(width: number, height: number, boundaries: numb
       let bestDistance = Number.POSITIVE_INFINITY;
       for (let index = cursor; index < sorted.length && sorted[index] <= ideal; index++) {
         const candidate = sorted[index];
-        if (candidate < minimum || height - candidate < 8) continue;
+        if (candidate < minimum || effectiveHeight - candidate < 8) continue;
         const distance = ideal - candidate;
         if (distance < bestDistance) { best = candidate; bestDistance = distance; }
       }
       end = best ?? ideal;
-      if (height - end < 8) end = height;
+      if (effectiveHeight - end < 8) end = effectiveHeight;
     }
     if (end > top) slices.push({ top, height: end - top });
     top = end;
   }
-  return { slices, truncated: top < height - 1 };
+  return { slices, truncated: effectiveHeight < height - 1 || top < effectiveHeight - 1 };
 }
 
 export function boundariesOf(document: Document, width: number, ratio = PDF_CONTENT_RATIO, options?: CaptureOptions): number[] {
@@ -1853,10 +1856,10 @@ async function captureVisualDocumentExpanded(document: Document, options: Captur
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");
   checkpoint(options);
-  const plan = planVisualSlices(width, height, boundariesOf(document, width, options.contentRatio, options), options.maxPages, options.contentRatio);
+  const hCap = Number.isFinite(options.hCap) && (options.hCap as number) >= 64 ? Math.floor(options.hCap as number) : 20_000;
+  const plan = planVisualSlices(width, height, boundariesOf(document, width, options.contentRatio, options), options.maxPages, options.contentRatio, hCap);
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
   const warnings: string[] = [];
-  if (plan.truncated) warnings.push("页面过长，视觉快照已达到页数上限");
   const collectedText = collectVisualText(document, options);
   const visualText = layoutVisualTextRuns(collectedText.runs, plan.slices, width);
   if (collectedText.truncated || visualText.truncated) {
@@ -1907,9 +1910,19 @@ async function captureVisualDocumentExpanded(document: Document, options: Captur
   if (!nonBlank && (document.body.textContent || "").trim()) throw new Error("VISUAL_RENDER_FAILED");
   const lastSlice = plan.slices[plan.slices.length - 1];
   const capturedHeight = lastSlice ? Math.min(height, lastSlice.top + lastSlice.height) : 0;
+  const hCapTruncated = height > hCap && capturedHeight >= Math.min(height, hCap) - 1;
+  if (plan.truncated) {
+    if (hCapTruncated) warnings.push(`页面已按 H_cap 截断（CONTENT_TRUNCATED）：仅捕获前 ${Math.round(capturedHeight)}px / ${Math.round(height)}px（H_cap=${hCap}px）`);
+    else warnings.push("页面过长，视觉快照已达到页数上限");
+  }
   const losses: import("./contract-v4").LossItem[] = [];
   if (plan.truncated) {
-    losses.push({ code: "CONTENT_TRUNCATED", count: 1, bbox: null, mechanism: "M5", reason: "Legacy visual-clone slice plan reached page limit" });
+    losses.push({
+      code: "CONTENT_TRUNCATED", count: 1, bbox: null, mechanism: "M5", severity: "warn",
+      reason: hCapTruncated
+        ? `Legacy visual-clone slice plan stopped at H_cap=${hCap}px (captured ${Math.round(capturedHeight)}px of ${Math.round(height)}px)`
+        : "Legacy visual-clone slice plan reached page limit",
+    });
   }
   return {
     contract: {
@@ -1927,11 +1940,11 @@ async function captureVisualDocumentExpanded(document: Document, options: Captur
           scrollLazyLoad: true, lazyReturnToTop: true, animationFreeze: true,
           stickyMode: options.envelopeStrategy === "viewport-sequence" ? "viewport" : "in-flow",
           fixedMode: options.envelopeStrategy === "viewport-sequence" ? "per-viewport" : "once-ledger",
-          hCap: options.hCap && options.hCap >= 64 ? options.hCap : 20_000,
+          hCap,
           pCap: options.maxPages && options.maxPages > 0 ? Math.min(200, Math.floor(options.maxPages)) : 200,
           finalHeightPx: capturedHeight,
           coverageRatio: height > 0 ? Math.min(1, capturedHeight / height) : 1,
-          stopReason: plan.truncated ? "p-cap" : "complete",
+          stopReason: plan.truncated ? (hCapTruncated ? "h-cap" : "p-cap") : "complete",
           frozen: true,
           snapshotId: `clone-${Math.round(width)}-${Math.round(capturedHeight)}-${plan.slices.length}`,
         },

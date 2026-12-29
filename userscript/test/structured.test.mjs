@@ -572,9 +572,8 @@ test("planStructuredSlices never cuts through protected text lines even when car
   const plan = planStructuredSlices(900, 300, [290, 600], 10, protectedSpans);
   assert.ok(plan.slices.length >= 3, JSON.stringify(plan.slices));
   for (const slice of plan.slices) {
-    // v0.3.29: the look-ahead planner may use a bounded elastic page (up to +14%, uniformly
-    // scaled by the native renderer) when that avoids a later atomic cut or an extra page.
-    assert.ok(slice.height <= 300 * 1.14 + 1, `slice exceeds bounded elastic height: ${JSON.stringify(slice)}`);
+    // #36: native scale is constant (contentWidth/sourceWidth); slices never exceed idealHeight.
+    assert.ok(slice.height <= 300, `slice exceeds idealHeight: ${JSON.stringify(slice)}`);
     for (const span of protectedSpans) {
       const cut = span.top < slice.top + slice.height - 0.01 && span.bottom > slice.top + slice.height + 0.01;
       assert.equal(cut, false, `slice boundary ${slice.top + slice.height} cuts text line ${JSON.stringify(span)}`);

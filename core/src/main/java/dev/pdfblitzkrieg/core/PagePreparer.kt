@@ -76,7 +76,7 @@ internal class PagePreparer(
                             } else headingSize
                             if (y + firstLineHeight > geometry.contentBottom && y > geometry.contentTop) newPage()
                             pageOutlines = pageOutlines + PreparedOutline(
-                                block.level, block.text.take(Limits.MAX_OUTLINE_TITLE_CHARS), y,
+                                block.level, truncateUtf16Safe(block.text, Limits.MAX_OUTLINE_TITLE_CHARS), y,
                             )
                             addText(Block.Paragraph(runs), spaceAfter = if (block.level <= 2) 16 else 11)
                         }

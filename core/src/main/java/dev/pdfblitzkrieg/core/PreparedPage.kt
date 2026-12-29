@@ -67,10 +67,10 @@ internal fun structuredTransform(
     sourceHeight: Float,
     geometry: PageGeometry,
 ): StructuredTransform {
-    // INV-4: one constant affine scale for every slice of a capture (contentWidth / sourceWidth).
-    // Never shrink taller slices independently: that shifts text baselines and link rects between
-    // pages. Capture-side pagination slices within contentHeight/scale or records FORCED_SPLIT.
-    val scale = geometry.contentWidth / sourceWidth
+    // INV-4: ordinary slices keep contentWidth / sourceWidth regardless of slice height. A legacy
+    // or external over-tall slice (sourceHeight * scale > contentHeight) scales down uniformly so
+    // its bottom is never silently clipped and text/link/form/outline geometry share one transform.
+    val scale = minOf(geometry.contentWidth / sourceWidth, geometry.contentHeight / sourceHeight)
     val width = sourceWidth * scale
     val height = sourceHeight * scale
     val left = geometry.contentLeft + (geometry.contentWidth - width) / 2f
@@ -114,7 +114,7 @@ internal fun prepareLayoutOutlineMetadata(
     val transform = structuredTransform(layout.sourceWidth, layout.sourceHeight, geometry)
     return layout.headings.map { heading ->
         val top = (transform.top + heading.y * transform.scale).coerceIn(transform.clip.top, transform.clip.bottom)
-        PreparedOutline(heading.level, heading.text.take(Limits.MAX_OUTLINE_TITLE_CHARS), top)
+        PreparedOutline(heading.level, truncateUtf16Safe(heading.text, Limits.MAX_OUTLINE_TITLE_CHARS), top)
     }
 }
 

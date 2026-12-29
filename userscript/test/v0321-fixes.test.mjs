@@ -123,12 +123,14 @@ test("v0.3.21 R1: a 23px gap between protected spans is folded into the previous
   assert.ok(Math.abs(covered - 3000) < 0.01, "slices still cover the whole document exactly once");
 });
 
-test("v0.3.21 R1: normal pagination stays two pages when the tail fits the v0.3.28 final-page tolerance", () => {
+test("v0.3.21 R1 (#36): tail exceeding idealHeight is rebalanced into bounded slices without silent bottom clipping", () => {
   const ideal = 616;
   const plan = planStructuredSlices(616 * 2 + 60, ideal, [], 200, []);
-  // v0.3.28: the 60px tail folds into page 2 (676px = 1.097 ideal; native scales the slice
-  // uniformly) instead of rendering an almost-empty third page.
-  assert.deepEqual(plan.slices.map(s => Math.round(s.height)), [616, 676]);
+  // #36: native uses constant scale contentWidth/sourceWidth and never scales tall slices down;
+  // [616, 676] would silently clip 60px off page 2. Rebalance tail into [338, 338] <= idealHeight.
+  assert.deepEqual(plan.slices.map(s => s.height), [616, 338, 338]);
+  assert.ok(plan.slices.every(s => s.height <= ideal));
+  assert.equal(plan.slices.reduce((sum, s) => sum + s.height, 0), 616 * 2 + 60);
 });
 
 // ---------------------------------------------------------------------------------------------

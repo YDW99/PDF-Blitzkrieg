@@ -29,15 +29,16 @@ class PagePreparerEdgeTest {
     }
 
     @Test fun linkFragmentsAndDestinationsAreClippedToVisibleContentTransform() {
+        // Non-over-tall slice: INV-4 scale = contentWidth / sourceWidth keeps transform.clip within contentBottom.
         val layout = Block.Layout(
-            sourceWidth = 390f, sourceHeight = 800f, elements = emptyList(),
+            sourceWidth = 390f, sourceHeight = 500f, elements = emptyList(),
             links = listOf(
-                // Entirely below contentBottom after scale: must be dropped.
-                LayoutLink(listOf(SourceRect(10f, 720f, 40f, 40f)), LayoutAction.Uri("https://example.test/off"), "off"),
-                // Partly visible: clipped to transform.clip, not emitted outside visible bounds.
-                LayoutLink(listOf(SourceRect(10f, 520f, 40f, 40f)), LayoutAction.Uri("https://example.test/part"), "part"),
+                // Sub-0.5pt sliver after clipping to sourceHeight/transform.clip: must be dropped.
+                LayoutLink(listOf(SourceRect(10f, 499.8f, 40f, 20f)), LayoutAction.Uri("https://example.test/off"), "off"),
+                // Fully visible: kept inside transform.clip.
+                LayoutLink(listOf(SourceRect(10f, 200f, 40f, 40f)), LayoutAction.Uri("https://example.test/part"), "part"),
             ),
-            destinations = listOf(LayoutDestination("low", 720f)),
+            destinations = listOf(LayoutDestination("low", 500f)),
         )
         val geometry = PageGeometry.DEFAULT
         val chunk = PagePreparer(CancellationToken(), null, geometry).prepare(

@@ -27,7 +27,7 @@ data class GenerationOptions(
     val preparerThreads: Int = defaultPreparerThreads(),
     /** App assets containing the OFL visual-text font; required for CJK visual and CJK v3 structured text. */
     val visualTextAssets: AssetManager? = null,
-    /** Application context and private work directory required only when selected output contains links. */
+    /** Optional application context and private work directory for PDFBox post-processing; internal defaults are used when omitted. */
     val linkContext: Context? = null,
     val temporaryDirectory: File? = null,
 ) {

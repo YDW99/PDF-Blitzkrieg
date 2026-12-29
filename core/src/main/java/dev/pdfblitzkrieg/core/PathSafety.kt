@@ -6,6 +6,15 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 
+/** Truncates to at most [maxUtf16Units] UTF-16 code units without cutting a surrogate pair. */
+internal fun truncateUtf16Safe(value: String, maxUtf16Units: Int): String {
+    if (maxUtf16Units <= 0) return ""
+    if (value.length <= maxUtf16Units) return value
+    var end = minOf(value.length, maxUtf16Units)
+    while (end > 0 && value[end - 1].isHighSurrogate()) end--
+    return value.substring(0, end)
+}
+
 /** W17 path canonicalization helpers: all private work files stay inside their canonical app base directory. */
 object PathSafety {
     private val safeFileNameChars = Regex("[^\\p{L}\\p{N}._-]+")

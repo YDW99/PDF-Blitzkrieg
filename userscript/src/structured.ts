@@ -72,13 +72,6 @@ export interface SlicePlanOptions {
 /** Tall cards may be split when no safe boundary exists; shorter cards remain atomic. */
 const SPLITTABLE_SOFT_SPAN_RATIO = 0.42;
 
-/** Last-resort elastic page: prefer a clean boundary slightly past the page bottom (native renderer
- *  scales the whole slice down uniformly) over slicing through an atomic board/media card. */
-const ELASTIC_FALLBACK_OVERFLOW_RATIO = 0.14;
-
-/** Final slice may overflow one page by up to this fraction; native renderer shrinks it to fit. */
-const FINAL_SLICE_OVERFLOW_RATIO = 0.14;
-
 /**
  * Protected spans are merged into disjoint intervals first so overlapping em-boxes cannot
  * mutually block every cut point. Interval membership queries use binary search O(log n).
@@ -90,8 +83,8 @@ export function planStructuredSlices(
   maxPages = MAX_STRUCTURED_PAGES,
   protectedSpans: Array<{ top: number; bottom: number }> = [],
   options: SlicePlanOptions = {},
-): { slices: VisualSlice[]; truncated: boolean; linesCut: number } {
-  if (!Number.isFinite(sourceHeight) || sourceHeight < 1) return { slices: [], truncated: false, linesCut: 0 };
+): { slices: VisualSlice[]; truncated: boolean; linesCut: number; forcedCuts: Array<{ sliceIndex: number; y: number }> } {
+  if (!Number.isFinite(sourceHeight) || sourceHeight < 1) return { slices: [], truncated: false, linesCut: 0, forcedCuts: [] };
   if (!Number.isFinite(idealHeight) || idealHeight <= 0) throw new Error("EMPTY_PAGE");
   const limit = Number.isFinite(maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(maxPages))) : MAX_STRUCTURED_PAGES;
   const check = () => { if (options.shouldCancel?.()) throw new Error("CANCELLED"); };
@@ -156,11 +149,10 @@ export function planStructuredSlices(
   // v0.3.21: below this height a slice is a phantom page (almost always just the page backdrop).
   const tinySlice = Math.min(44, idealHeight * 0.08);
 
-  // v0.3.29: split the single-page boundary computation out of the stateful loop so the planner
-  // can simulate greedy pagination from candidate boundaries (look-ahead) without duplicating the
-  // rules. Returns the end of the next non-final page and whether that cut would split a
-  // short/atomic soft span (which the native renderer cannot repair by scaling one page).
-  const computeCoreEnd = (pageTop: number): { end: number; cutShort: boolean } => {
+  // INV-4 (#36): native structuredTransform maps every slice with one constant scale
+  // (contentWidth / sourceWidth), so a slice taller than idealHeight (contentHeight / scale)
+  // would be silently bottom-clipped. Every slice below is strictly bounded by idealHeight.
+  const computeCoreEnd = (pageTop: number): { end: number; forced: boolean } => {
     const remaining = sourceHeight - pageTop;
     const height = Math.min(idealHeight, remaining);
     const minimum = Math.min(idealHeight * 0.72, remaining);
@@ -177,42 +169,20 @@ export function planStructuredSlices(
       if (!soft.cuts) {
         if (best === null || candidate > best) best = candidate;
       } else if (!soft.hasShort) {
-        // v0.3.24: splitting a tall media card (TV board / puzzle board) fills the page instead
-        // of retreating before the card and leaving 1/3-1/2 of the page blank.
         if (bestTallCard === null || candidate > bestTallCard) bestTallCard = candidate;
       }
     }
     let end = best ?? bestTallCard ?? (pageTop + height);
-    let endCap = pageTop + idealHeight;
     if (best === null && bestTallCard === null && (merged.length || softRaw.length)) {
       const ideal = pageTop + height;
-      // v0.3.27: before slicing through an atomic board/media card, take the earliest clean
-      // boundary just past the page bottom (bounded elastic page). The native renderer scales
-      // this slice uniformly to fit, so the board stays whole instead of being cut in half.
-      const elasticLimit = Math.min(sourceHeight - 8, pageTop + height * (1 + ELASTIC_FALLBACK_OVERFLOW_RATIO));
-      let elastic: number | null = null;
-      for (const candidate of sorted) {
-        if (candidate <= ideal + 0.5) continue;
-        if (candidate > elasticLimit) break;
-        if (cutsTextLine(candidate)) continue;
-        const soft = softCut(candidate);
-        if (soft.cuts && soft.hasShort) continue;
-        elastic = candidate;
-        break;
-      }
-      if (elastic !== null) {
-        end = elastic;
-        endCap = elasticLimit;
-      }
       const straddleIdx = upperBoundTop(ideal);
       const straddle = straddleIdx >= 0 && merged[straddleIdx].bottom > ideal ? merged[straddleIdx] : null;
-      let fallback: number | null = elastic;
-      if (fallback === null && straddle) {
+      let fallback: number | null = null;
+      if (straddle) {
         const safe = Math.floor(straddle.top);
         if (safe > pageTop + 1 && !cutsTextLine(safe) && !softCut(safe).hasShort) fallback = safe;
       }
       if (fallback === null) {
-        // Search neighbouring merged intervals for a gap boundary inside the current page.
         const startSpan = Math.max(0, straddleIdx >= 0 ? straddleIdx : merged.length - 1);
         for (let offset = 0; offset < 128; offset++) {
           const candidates: number[] = [];
@@ -228,9 +198,6 @@ export function planStructuredSlices(
           }
           let chosen: number | null = null;
           for (const candidate of candidates) {
-            // v0.3.24: never retreat below the 0.72 page fill minimum for a card; only text
-            // lines keep the stricter gap search. Cutting at ideal through a tall media card
-            // is preferable to emitting a page that is mostly blank.
             if (candidate <= pageTop + Math.max(1, minimum) || candidate > ideal) continue;
             if (cutsTextLine(candidate)) continue;
             if (softCut(candidate).hasShort) continue;
@@ -241,19 +208,22 @@ export function planStructuredSlices(
       }
       if (fallback !== null) end = fallback;
     }
-    // Never merge a tiny tail beyond idealHeight; a small tail may be its own final slice.
-    end = Math.min(sourceHeight, end, endCap);
-    if (end - pageTop <= 1e-6) {
-      end = Math.min(sourceHeight, pageTop + idealHeight);
+    end = Math.min(sourceHeight, end, pageTop + idealHeight);
+    // Never cut a protected text line if a non-empty retreat point before it exists on this page.
+    if (end < sourceHeight - 0.01 && cutsTextLine(end)) {
+      const idx = upperBoundTop(end);
+      const span = idx >= 0 ? merged[idx] : null;
+      const safeTop = span ? Math.floor(span.top) : NaN;
+      if (Number.isFinite(safeTop) && safeTop > pageTop + 0.5 && safeTop <= pageTop + idealHeight) end = safeTop;
     }
-    // Avoid a tiny trailing slice after this cut: if the leftover would be under 22% of a
-    // page, split the remaining two pages evenly at a safe boundary near the midpoint.
+    if (end - pageTop <= 1e-6) end = Math.min(sourceHeight, pageTop + idealHeight);
+
     const leftover = sourceHeight - end;
     if (end - pageTop > 1e-6 && leftover > 0 && leftover < idealHeight * 0.22 && remaining >= idealHeight * 1.08) {
       const midpoint = pageTop + remaining / 2;
       let balanced: number | null = null;
       for (const candidate of sorted) {
-        if (candidate <= pageTop + idealHeight * 0.5 || candidate >= sourceHeight - 8) continue;
+        if (candidate <= pageTop + idealHeight * 0.5 || candidate > pageTop + idealHeight || candidate >= sourceHeight - 8) continue;
         if (cutsTextLine(candidate)) continue;
         if (softCut(candidate).hasShort) continue;
         if (Math.abs(candidate - midpoint) > idealHeight * 0.12) continue;
@@ -261,90 +231,79 @@ export function planStructuredSlices(
       }
       if (balanced !== null) end = balanced;
     }
-    const endSoft = softCut(end);
-    return { end, cutShort: endSoft.cuts && endSoft.hasShort };
-  };
-
-  // v0.3.29: greedy look-ahead. A greedy cut that ends a page early (e.g. before a card that
-  // misses the page by a few pixels) can strand the next page and force a later atomic card to be
-  // cut or a mostly-empty final page. Simulate greedy pagination from the candidate boundary and
-  // from a clean elastic boundary just past this page; only extend when it reduces the remaining
-  // page count or avoids splitting a short/atomic span. Extension is capped at the same 14%
-  // overflow the native renderer already handles by scaling the slice uniformly.
-  const simulateCache = new Map<number, { pages: number; shortCuts: number }>();
-  const simulateGreedy = (startTop: number): { pages: number; shortCuts: number } => {
-    const cached = simulateCache.get(startTop);
-    if (cached) return cached;
-    let at = startTop;
-    let pages = 0;
-    let shortCuts = 0;
-    const guard = Math.min(400, Math.max(limit + 2, 64));
-    while (at < sourceHeight - 0.001 && pages <= guard) {
-      const remaining = sourceHeight - at;
-      if (remaining <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
-        pages++;
-        at = sourceHeight;
-        break;
-      }
-      const step = computeCoreEnd(at);
-      pages++;
-      if (step.cutShort) shortCuts++;
-      if (step.end <= at + 0.5) { pages = 99999; break; }
-      at = step.end;
-    }
-    if (at < sourceHeight - 0.5) pages = 99999;
-    const result = { pages, shortCuts };
-    simulateCache.set(startTop, result);
-    return result;
+    end = Math.min(sourceHeight, end, pageTop + idealHeight);
+    const forced = end > pageTop && end < sourceHeight - 0.5
+      && ((best === null && bestTallCard === null && end >= pageTop + height - 0.5) || softCut(end).cuts);
+    return { end, forced };
   };
 
   const slices: VisualSlice[] = [];
+  const sliceForcedFlags: boolean[] = [];
   let top = 0;
-  let linesCut = 0;
   const countCutSpans = (cut: number) => rawSpans.reduce((count, span) =>
     count + (span.top < cut - 0.01 && span.bottom > cut + 0.01 ? 1 : 0), 0);
+
+  // Split [previous.top, tailEnd] into two bounded slices when folding would exceed idealHeight.
+  const rebalanceWithPrevious = (tailEnd: number): number | null => {
+    const previous = slices[slices.length - 1];
+    if (!previous) return null;
+    const spanTotal = tailEnd - previous.top;
+    if (spanTotal > idealHeight * 2 || spanTotal <= idealHeight) return null;
+    const midpoint = previous.top + spanTotal / 2;
+    let bestCut: number | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const candidate of sorted) {
+      if (candidate <= previous.top + 1 || candidate >= tailEnd - 1) continue;
+      if (candidate > previous.top + idealHeight || tailEnd - candidate > idealHeight) continue;
+      if (cutsTextLine(candidate) || softCut(candidate).hasShort) continue;
+      const dist = Math.abs(candidate - midpoint);
+      if (dist < bestDist) { bestDist = dist; bestCut = candidate; }
+    }
+    if (bestCut === null) {
+      const center = Math.round(midpoint);
+      for (let delta = 0; delta <= 64 && bestCut === null; delta++) {
+        for (const c of [center - delta, center + delta]) {
+          if (c <= previous.top + 1 || c >= tailEnd - 1) continue;
+          if (c > previous.top + idealHeight || tailEnd - c > idealHeight) continue;
+          if (!cutsTextLine(c) && !softCut(c).hasShort) { bestCut = c; break; }
+        }
+      }
+    }
+    if (bestCut === null) return null;
+    previous.height = bestCut - previous.top;
+    sliceForcedFlags[slices.length - 1] = false;
+    return bestCut;
+  };
+
   while (top < sourceHeight - 0.001 && slices.length < limit) {
     check();
     const remaining = sourceHeight - top;
-    const height = Math.min(idealHeight, remaining);
-    // A tail that exceeds one page by only a few percent (e.g. a 1040px footer on a 998px
-    // page) should not be cut into "998px + a 42px phantom page". The native renderer scales
-    // an overflowing final slice down uniformly so the last section stays on one page.
-    if (remaining <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
+    if (remaining <= idealHeight) {
       const previous = slices[slices.length - 1];
       const mergedHeight = previous ? sourceHeight - previous.top : Infinity;
-      if (previous && remaining < tinySlice && mergedHeight <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
-        // v0.3.21: a sliver-sized remainder is folded into the previous slice instead of becoming
-        // its own (nearly blank) page.
-        previous.height = mergedHeight;
-      } else {
-        slices.push({ top, height: remaining });
+      if (previous && remaining < idealHeight * 0.22 && mergedHeight > idealHeight) {
+        const reb = rebalanceWithPrevious(sourceHeight);
+        if (reb !== null) {
+          sliceForcedFlags.push(false);
+          slices.push({ top: reb, height: sourceHeight - reb });
+          top = sourceHeight;
+          break;
+        }
       }
+      if (previous && remaining < tinySlice && mergedHeight <= idealHeight) {
+        previous.height = mergedHeight;
+        sliceForcedFlags[slices.length - 1] = false;
+        top = sourceHeight;
+        break;
+      }
+      slices.push({ top, height: remaining });
+      sliceForcedFlags.push(false);
       top = sourceHeight;
       break;
     }
     const step = computeCoreEnd(top);
     let end = step.end;
-    // Look-ahead only when the greedy page ends early inside the ideal page (an under-filled page).
-    if (end < top + height - 0.5 && end < sourceHeight - 0.5) {
-      const elasticLimit = Math.min(sourceHeight - 8, top + height * (1 + ELASTIC_FALLBACK_OVERFLOW_RATIO));
-      const baseSim = simulateGreedy(end);
-      for (const candidate of sorted) {
-        if (candidate <= top + height + 0.5) continue;
-        if (candidate > elasticLimit) break;
-        if (sourceHeight - candidate < 8) continue;
-        if (cutsTextLine(candidate)) continue;
-        const soft = softCut(candidate);
-        if (soft.cuts) continue; // only a whole-card/clean boundary may extend a page
-        const altSim = simulateGreedy(candidate);
-        const improves = altSim.pages < baseSim.pages
-          || (altSim.pages === baseSim.pages && altSim.shortCuts < baseSim.shortCuts);
-        if (improves) { end = candidate; break; }
-      }
-    }
-    // Last-resort safety (v0.3.29): never slice through an atomic/short card. If no clean
-    // boundary or elastic page was available, retreat to the top of the card being cut even if
-    // that leaves more blank space than the 0.72 fill minimum.
+    let forced = step.forced;
     const finalSoft = softCut(end);
     if (finalSoft.cuts && finalSoft.hasShort) {
       let retreat: number | null = null;
@@ -354,33 +313,34 @@ export function planStructuredSlices(
           if (retreat === null || span.top > retreat) retreat = span.top;
         }
       }
-      if (retreat !== null && retreat > top + 1 && !cutsTextLine(retreat)) end = retreat;
+      if (retreat !== null && retreat > top + 1 && !cutsTextLine(retreat)) { end = retreat; forced = false; }
     }
-    // Phantom-slice guard (v0.3.21): when protected spans leave a tiny gap right after this cut
-    // (e.g. the overview tabs end at 1046 and the next card starts at 1069), folding the 23px
-    // sliver into the previous slice is far better than emitting an almost-empty page that only
-    // carries the page background. Only fold when the merged slice stays within the existing
-    // final-slice overflow tolerance the native renderer already scales uniformly.
-    const trailing = sourceHeight - end;
-    if (trailing > 0 && trailing < tinySlice && (sourceHeight - top) <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
-      end = sourceHeight;
-    }
-    if (slices.length && end - top < tinySlice) {
+    end = Math.min(end, top + idealHeight, sourceHeight);
+    if (end - top <= 1e-6) end = Math.min(sourceHeight, top + idealHeight);
+    if (slices.length && end < sourceHeight - 0.5 && end - top < tinySlice) {
       const previous = slices[slices.length - 1];
       const mergedHeight = end - previous.top;
-      if (mergedHeight <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
+      if (mergedHeight <= idealHeight && !cutsTextLine(end)) {
         previous.height = mergedHeight;
+        sliceForcedFlags[slices.length - 1] = softCut(end).cuts;
         top = end;
         continue;
       }
     }
-    const cutSpans = countCutSpans(end);
-    if (cutSpans > 0) linesCut += cutSpans;
+    if (countCutSpans(end) > 0) forced = false;
     slices.push({ top, height: end - top });
+    sliceForcedFlags.push(forced);
     top = end;
   }
+  let linesCut = 0;
+  const forcedCuts: Array<{ sliceIndex: number; y: number }> = [];
+  for (let i = 0; i < slices.length - 1; i++) {
+    const cutY = slices[i].top + slices[i].height;
+    linesCut += countCutSpans(cutY);
+    if (sliceForcedFlags[i] && cutY < sourceHeight - 0.5) forcedCuts.push({ sliceIndex: i, y: cutY });
+  }
   if (sourceHeight - top <= 0.01) top = sourceHeight;
-  return { slices, truncated: top < sourceHeight - 0.5, linesCut };
+  return { slices, truncated: top < sourceHeight - 0.5, linesCut, forcedCuts };
 }
 
 export interface StructuredText {
@@ -772,7 +732,10 @@ export function layoutStructuredLinks(
 interface CollectedLinks {
   links: CapturedDocumentLink[];
   destinations: CapturedDestination[];
+  /** Total skipped link count (including overflow beyond skippedItems detail cap; counted once). */
   skipped: number;
+  /** skipped beyond the detail cap, already included in `skipped` (do not add twice to linkCoverage). */
+  overflowSkippedCount: number;
   truncated: boolean;
   skippedItems: Array<{ bbox: SourceRect; reason: string }>;
 }
@@ -837,9 +800,12 @@ export function collectStructuredLinks(
   let skipped = 0;
   let truncated = false;
   const skippedItems: Array<{ bbox: SourceRect; reason: string }> = [];
+  const detailCap = Number.isFinite(options.maxSkippedLinkDetails) && (options.maxSkippedLinkDetails as number) >= 0
+    ? Math.floor(options.maxSkippedLinkDetails as number)
+    : 2_000;
   const noteSkip = (reason: string, anchorEl: Element): void => {
     skipped++;
-    if (skippedItems.length >= 2_000) return;
+    if (skippedItems.length >= detailCap) return;
     try {
       const b = anchorEl.getBoundingClientRect();
       const rawLeft = b.left + view.scrollX, rawTop = b.top + view.scrollY;
@@ -980,7 +946,7 @@ export function collectStructuredLinks(
       });
     } catch { noteSkip("link skipped by validation or parse guard", anchor); }
   }
-  return { links, destinations, skipped, truncated, skippedItems };
+  return { links, destinations, skipped, overflowSkippedCount: Math.max(0, skipped - skippedItems.length), truncated, skippedItems };
 }
 
 export function collectLayoutFormFields(
@@ -2334,25 +2300,30 @@ export function restoreParkedStickyHeaders(document: Document, view: Window | nu
 }
 
 export async function captureStructuredDocument(document: Document, options: CaptureOptions = {}): Promise<ExtractionResult> {
-  const width = capturePageWidth(document);
   const fetchFont = (options as CaptureOptions & { fetchFont?: (url: string) => Promise<ArrayBuffer> }).fetchFont;
   const fontPreload = await preloadIconFonts(document, {
     ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
     ...(fetchFont ? { fetchFont } : {}),
   }).catch(() => null);
   const restoreHeaders = restoreParkedStickyHeaders(document, document.defaultView);
-  const openedDetails: HTMLDetailsElement[] = [];
+  const openedDetails: Array<{ el: HTMLDetailsElement; open: boolean }> = [];
   if (options.interactionState === "expand-all") {
     for (const item of Array.from(document.querySelectorAll("details:not([open])")).slice(0, 500)) {
       const d = item as HTMLDetailsElement;
+      const prevOpen = d.open;
       d.open = true;
-      openedDetails.push(d);
+      openedDetails.push({ el: d, open: prevOpen });
     }
   }
   try {
-    return await withExpandedPage(document, (expanded) => captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload));
+    // Measure width AFTER <details> expand-all and scroll-container expansion settle so wide
+    // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
+    return await withExpandedPage(document, async (expanded) => {
+      const width = capturePageWidth(document);
+      return captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload);
+    });
   } finally {
-    for (const d of openedDetails) { try { d.open = false; } catch { /* ignore */ } }
+    for (const item of openedDetails) { try { item.el.open = item.open; } catch { /* ignore */ } }
     restoreHeaders();
   }
 }
@@ -2455,15 +2426,20 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   function effectiveOpacity(element: Element): number {
     let product = 1;
     let node: Element | null = element;
-    for (let depth = 0; node && depth < 64; depth++, node = node.parentElement) {
+    for (let depth = 0; node && depth < 64; depth++) {
       let raw = Number.NaN;
       try { raw = Number.parseFloat(view!.getComputedStyle(node).opacity); } catch { raw = Number.NaN; }
       if (Number.isFinite(raw)) product *= Math.max(0, Math.min(1, raw));
       if (product <= 0.0005) return 0;
+      if (node.parentElement) { node = node.parentElement; continue; }
+      let rootNode: Node | null = null;
+      try { rootNode = node.getRootNode(); } catch { rootNode = null; }
+      const shadowHost: Element | null = rootNode && (rootNode as ShadowRoot).nodeType === 11 ? (rootNode as ShadowRoot).host : null;
+      node = shadowHost && shadowHost !== node ? shadowHost : null;
     }
     return product;
   }
-  const record = (element: StructuredElement, source?: Node): void => {
+  const record = (element: StructuredElement, source?: Node): StructuredElement => {
     let out = element;
     const sourceEl = source ? (source.nodeType === 1 ? source as Element : source.parentElement) : null;
     const pseudoComposed = element.type === "image" && element.ref.startsWith("img://pseudo-icon-");
@@ -2472,6 +2448,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       if (op < 0.999) out = { ...element, opacity: Math.round(op * 10_000) / 10_000 } as StructuredElement;
     }
     records.push({ order: order++, anchors: source ? anchorsFor(source) : [], element: out });
+    return out;
   };
   const sourceUrl = document.location?.href || document.baseURI || "";
 
@@ -3317,7 +3294,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           ...(ls !== 0 ? { letterSpacing: ls } : {}),
           ...(tt && ["uppercase", "lowercase", "capitalize"].includes(tt) ? { textTransform: tt } : {}),
         };
-        record(out, host);
+        record(out, tn);
       }
     }
   };
@@ -3465,8 +3442,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         const bucket = containerLines.get(container);
         const lineBand = { top: elementOut.y, bottom: elementOut.y + elementOut.height };
         if (bucket) bucket.push(lineBand); else containerLines.set(container, [lineBand]);
-        record(elementOut, text);
-        if (joinSpace && joinSibling) pendingJoin = { target: joinSibling, element: elementOut };
+        const recordedText = record(elementOut, text) as StructuredText;
+        if (joinSpace && joinSibling) pendingJoin = { target: joinSibling, element: recordedText };
       }
       current = walker.nextNode();
       continue;
@@ -3510,7 +3487,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       if (poster) {
         try { addImage(element, new URL(poster, sourceUrl).href, "image", style); }
         catch { unsupported++; }
-      } else unsupported++;
+      } else {
+        unsupported++;
+        pushLoss({ code: "OPAQUE_REGION", count: 1, bbox: sourceBbox(element), mechanism: "M4", severity: "opaque", category: "F2", reason: "Video without poster cannot be represented statically in semantic contract; appearance region not captured and ledgered" });
+      }
     } else if (tag === "SVG") addFallback(element, "icon", false, false);
     else if (tag === "CANVAS") {
       addFallback(element, "fallback", false, true);
@@ -3615,6 +3595,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // Materialize only the marked icons/fallback regions with bounded concurrency.
   let cursor = 0;
   let failedFallbacks = 0;
+  let rasterizeFailedFallbacks = 0;
+  let budgetRejectedInFlight = 0;
   let complexFallbacks = 0;
   let totalCharacters = pseudoIconCharacters;
   const failedRefs = new Set<string>();
@@ -3630,19 +3612,21 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         const resource = await rasterizeIndependentElement(document, task.element, {
           ...options, ...(task.options || {}), decorationOnly: task.decorationOnly,
         });
-        if (totalCharacters + resource.data.length > MAX_TOTAL_IMAGE_CHARS) {
-          // Stop starting new fallbacks but keep layout, text and already completed images.
-          budgetStopped = true;
-          failedRefs.add(task.ref);
-          failedFallbacks++;
-          break;
-        }
         if (await checkFallbackBlank(resource.data)) {
           failedRefs.add(task.ref);
           failedFallbacks++;
           rejectedBlankFallbacks++;
           pushLoss({ code: "FALLBACK_BLANK_REJECTED", count: 1, bbox: sourceBbox(task.element), mechanism: "M4", severity: "degraded", category: "F2", reason: "Local fallback rejected by pixel alpha/variance check (blank or near-black frame); not accepted as preserved appearance" });
           continue;
+        }
+        // #44: budget check and commit must happen in ONE synchronous block AFTER the final await.
+        if (totalCharacters + resource.data.length > MAX_TOTAL_IMAGE_CHARS) {
+          // Stop starting new fallbacks but keep layout, text and already completed images.
+          budgetStopped = true;
+          budgetRejectedInFlight++;
+          failedRefs.add(task.ref);
+          failedFallbacks++;
+          break;
         }
         totalCharacters += resource.data.length;
         resources[task.ref] = resource;
@@ -3654,12 +3638,15 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         if (code === "CANCELLED") { fatal = true; throw error; }
         failedRefs.add(task.ref);
         failedFallbacks++;
+        rasterizeFailedFallbacks++;
       } finally {
         options.onProgress?.(index + 1, fallbackTasks.length, "resources");
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, fallbackTasks.length) }, worker));
+  // cursor counts tasks pulled by workers; unstarted tasks remain only because budgetStopped halted workers.
+  const budgetSkippedTotal = budgetStopped ? budgetRejectedInFlight + Math.max(0, fallbackTasks.length - cursor) : 0;
   const compareAnchors = (a: PaintAnchor | null, b: PaintAnchor | null): number => {
     // A missing anchor is plain in-flow content of the shared anchor (block/inline tier 1).
     const ta = a ? a.tier : 1;
@@ -3740,12 +3727,25 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (rows.length >= 3) paragraphKeepSpans.push({ top: rows[rows.length - 2].top, bottom: rows[rows.length - 1].bottom });
   }
   const keepSpans = [...textLineSpans, ...paragraphKeepSpans];
-  const envelopeStrategy = options.envelopeStrategy === "viewport-sequence" ? "viewport-sequence" : "document";
+  // #15: semantic display-list capture always executes a static document flow. Report the real
+  // strategy/stickyMode/fixedMode set; ledger explicitly when viewport-sequence was requested.
+  const requestedEnvelopeStrategy = options.envelopeStrategy === "viewport-sequence" ? "viewport-sequence" : "document";
+  const envelopeStrategy = "document" as const;
+  if (requestedEnvelopeStrategy !== envelopeStrategy) {
+    pushLoss({
+      code: "ENVELOPE_POLICY_APPLIED", count: 1, bbox: null, mechanism: "M7", severity: "info",
+      reason: "Semantic display-list capture executes static document flow (strategy=document, stickyMode=in-flow, fixedMode=once-ledger); requested viewport-sequence envelope is only executed by visual-complete raster capture",
+    });
+    warnings.push("语义显示列表按静态文档流捕获（envelope.strategy=document, stickyMode=in-flow, fixedMode=once-ledger）；请求的 viewport-sequence 包络仅由视觉完备栅格模式执行（ENVELOPE_POLICY_APPLIED）");
+  }
   const interactionState = options.interactionState === "expand-all" ? "expand-all" : "visible";
   const hCap = Number.isFinite(options.hCap) && (options.hCap as number) >= 64 ? Math.floor(options.hCap as number) : DEFAULT_H_CAP;
   const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages as number))) : DEFAULT_P_CAP;
   const plannedSourceHeight = Math.min(height, hCap);
-  const plan = planStructuredSlices(plannedSourceHeight, idealHeight, boundaryHints.filter(b => b > 0 && b < plannedSourceHeight), pCap, keepSpans, {
+  // Keep 0.01 CSS px safety margin below width*contentRatio so Float32 (contentWidth/sourceWidth)
+  // multiplication in native structuredTransform can never push sourceHeight*scale above contentHeight.
+  const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.01) * 1000) / 1000);
+  const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter(b => b > 0 && b < plannedSourceHeight), pCap, keepSpans, {
     ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
     softSpans: cardKeepSpans.filter(span => span.top < plannedSourceHeight),
   });
@@ -3776,25 +3776,68 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   for (const warning of fallbackWarnings) warnings.push(warning);
   const laidOut = layoutStructuredElements(finalElements, plan.slices, width);
   const collectedLinks = collectStructuredLinks(document, view, width, height, { ...options, omitElements: omittedNodes, ignoreAriaHidden });
-  const linkLayout = layoutStructuredLinks(collectedLinks.links, collectedLinks.destinations, plan.slices, width, options);
+  // #16: internal targets beyond the final captured height are not emitted as destinations, and goto
+  // links pointing to them are removed (never leave a goto dangling or pointing past finalHeight).
+  const inBoundsDestinations = collectedLinks.destinations.filter(d => d.y <= finalHeight);
+  const inBoundsDestIds = new Set(inBoundsDestinations.map(d => d.id));
+  const keptCapturedLinks: CapturedDocumentLink[] = [];
+  const outOfRangeGotos: CapturedDocumentLink[] = [];
+  for (const link of collectedLinks.links) {
+    if (link.action.type === "goto" && !inBoundsDestIds.has(link.action.destination)) outOfRangeGotos.push(link);
+    else keptCapturedLinks.push(link);
+  }
+  const linkLayout = layoutStructuredLinks(keptCapturedLinks, inBoundsDestinations, plan.slices, width, options);
   if (truncatedText || laidOut.truncated) warnings.push("可见元素过多或坐标不受支持，结构化内容已按安全上限截断");
-  if (collectedLinks.skipped) warnings.push(`${collectedLinks.skipped} 个无效、不可见或不安全的链接已跳过`);
+  const totalSkippedLinks = collectedLinks.skipped + outOfRangeGotos.length;
+  if (totalSkippedLinks) warnings.push(`${totalSkippedLinks} 个无效、不可见、不安全或目标超出捕获范围的链接已跳过`);
   if (collectedLinks.truncated || linkLayout.truncated) warnings.push("链接或内部目标超过安全上限，已按顺序截断");
   if (failedFallbacks) warnings.push(`${failedFallbacks} 个独立图标或局部降级区域无法读取，已跳过`);
   if (complexFallbacks) warnings.push(`${complexFallbacks} 处画布或复杂背景已按独立局部图像保留，未生成整页截图`);
   if (fallbackOverflow) warnings.push(`${fallbackOverflow} 处局部降级内容超过数量上限，已跳过`);
   if (unsupported) warnings.push(`${unsupported} 处嵌入内容无法安全拆分，已跳过（均已逐项记入 losses 账本）`);
 
-  if (budgetStopped) pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M5", reason: "44MiB total image budget reached; remaining local fallbacks skipped" });
+  if (budgetSkippedTotal > 0) pushLoss({ code: "PAGE_BUDGET_REACHED", count: budgetSkippedTotal, bbox: null, mechanism: "M5", reason: `44MiB total image budget reached; ${budgetSkippedTotal} local fallback images skipped` });
   if (fallbackOverflow > 0) pushLoss({ code: "PAGE_BUDGET_REACHED", count: fallbackOverflow, bbox: null, mechanism: "M5", reason: `${fallbackOverflow} local fallbacks exceeded MAX_LOCAL_FALLBACKS cap` });
   if (pseudoIconDropped > 0) pushLoss({ code: "PAGE_BUDGET_REACHED", count: pseudoIconDropped, bbox: null, mechanism: "M5", reason: `${pseudoIconDropped} pseudo icons exceeded icon cap` });
-  if (failedFallbacks > 0 && rejectedBlankFallbacks < failedFallbacks) {
-    pushLoss({ code: "PAGE_BUDGET_REACHED", count: failedFallbacks - rejectedBlankFallbacks, bbox: null, mechanism: "M5", reason: `${failedFallbacks - rejectedBlankFallbacks} local fallbacks could not be rasterized or exceeded per-image limits` });
+  if (rasterizeFailedFallbacks > 0) {
+    pushLoss({ code: "PAGE_BUDGET_REACHED", count: rasterizeFailedFallbacks, bbox: null, mechanism: "M5", reason: `${rasterizeFailedFallbacks} local fallbacks could not be rasterized or exceeded per-image limits` });
   }
   if (laidOut.truncated || truncatedText) pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M5", reason: "Structured element/text/JSON budget limit reached during slice layout" });
   if (plan.linesCut > 0) pushLoss({ code: "PROTECTED_SPAN_CUT", count: plan.linesCut, bbox: { x: 0, y: 0, width, height: Math.max(1, Math.round(finalHeight)) }, mechanism: "M6", severity: "warn", category: "F4", reason: `${plan.linesCut} protected line/card spans crossed slice boundaries (protected-span warning, distinct from placed text bbox crossings)` });
+  for (const cut of plan.forcedCuts) {
+    pushLoss({
+      code: "FORCED_SPLIT", count: 1,
+      bbox: { x: 0, y: Math.max(0, Math.min(Math.max(0, finalHeight - 0.5), rounded(cut.y))), width: Math.max(1, width), height: 1 },
+      mechanism: "M6", severity: "warn", category: "F4", sliceIndex: cut.sliceIndex,
+      reason: `Forced structured slice cut at document y=${rounded(cut.y)}px within idealHeight limit (no clean non-protected boundary inside page height; uniform scale preserved without bottom clipping)`,
+    });
+  }
   for (const item of collectedLinks.skippedItems) {
     pushLoss({ code: "LINK_SKIPPED", count: 1, bbox: item.bbox, mechanism: "M12", severity: "warn", reason: item.reason });
+  }
+  if (collectedLinks.overflowSkippedCount > 0) {
+    // Summary count for skipped links beyond per-item detail cap; already counted once in collectedLinks.skipped.
+    pushLoss({
+      code: "LINK_SKIPPED", count: collectedLinks.overflowSkippedCount,
+      bbox: { x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, Math.round(Math.min(height, finalHeight))) },
+      mechanism: "M12", severity: "warn",
+      reason: `Summary entry (per-item LINK_SKIPPED detail cap reached): ${collectedLinks.overflowSkippedCount} additional links skipped for unsafe/invalid/disabled href or missing target; overflow counted once`,
+    });
+  }
+  for (const link of outOfRangeGotos.slice(0, 2_000)) {
+    pushLoss({
+      code: "LINK_SKIPPED", count: 1, bbox: link.fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+      mechanism: "M12", severity: "warn",
+      reason: "Internal anchor target is outside the final captured height; goto link omitted to preserve destination closure",
+    });
+  }
+  if (outOfRangeGotos.length > 2_000) {
+    const rest = outOfRangeGotos.slice(2_000);
+    pushLoss({
+      code: "LINK_SKIPPED", count: rest.length, bbox: rest[0].fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+      mechanism: "M12", severity: "warn",
+      reason: `Summary entry: ${rest.length} additional goto links omitted because targets lie outside final captured height`,
+    });
   }
   if (collectedLinks.truncated || linkLayout.truncated) {
     pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M12", reason: "Link/destination budget or cross-slice link layout limit reached" });
@@ -3824,10 +3867,48 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     pushLoss({ code: "TEXT_BBOX_CROSSING", count: textBboxCrossings, bbox: { x: 0, y: 0, width, height: Math.max(1, Math.round(finalHeight)) }, mechanism: "M6", severity: "warn", reason: `${textBboxCrossings} placed text elements cross their slice bbox bounds` });
   }
 
+  // Build pages before finalizeLosses so page-level heading/form field cap accounting enters the ledger.
+  let cappedHeadingForms = 0;
+  const pageBlocks = laidOut.pages.map((elements, index) => {
+    const slice = plan.slices[index];
+    const sliceTop = slice.top, sliceH = slice.height;
+    const pageHeadings: LayoutHeading[] = [];
+    for (const h of docHeadings) {
+      if (h.y < sliceTop - 0.5 || h.y >= sliceTop + sliceH) continue;
+      if (pageHeadings.length >= 200) { cappedHeadingForms++; continue; }
+      pageHeadings.push({ level: h.level, text: h.text, y: rounded(Math.max(0, Math.min(sliceH, h.y - sliceTop))) });
+    }
+    const pageForms: LayoutFormField[] = [];
+    const namesInSlice = new Set<string>();
+    for (const item of formData.items) {
+      if (item.docY < sliceTop - 0.5 || item.docY >= sliceTop + sliceH) continue;
+      if (pageForms.length >= 200) { cappedHeadingForms++; continue; }
+      let fname = item.field.name;
+      let suffix = 2;
+      while (namesInSlice.has(fname)) fname = `${item.field.name.slice(0, 110)}__${suffix++}`;
+      namesInSlice.add(fname);
+      const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - sliceTop));
+      const localH = Math.max(0.5, Math.min(item.field.rect.height, sliceH - localY));
+      const fx = Math.max(0, Math.min(Math.max(0, width - 1), item.field.rect.x));
+      const fw = Math.max(0.5, Math.min(item.field.rect.width, width - fx));
+      pageForms.push({ ...item.field, name: fname, rect: { x: rounded(fx), y: rounded(localY), width: rounded(fw), height: rounded(localH) } });
+    }
+    return { blocks: [{
+      type: "layout" as const, sourceWidth: width, sourceHeight: slice.height, elements,
+      links: linkLayout.links[index], destinations: linkLayout.destinations[index],
+      headings: pageHeadings, formFields: pageForms,
+    }] };
+  });
+  if (cappedHeadingForms > 0) {
+    pushLoss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingForms} headings/form fields exceeded the 200-per-page layout limit and were omitted` });
+    warnings.push(`部分标题/表单字段超出单页 200 上限已省略 ${cappedHeadingForms} 项（PAGE_BUDGET_REACHED）`);
+  }
   const finalLosses = finalizeLosses(losses);
   const coverageRatio = height > 0 ? Math.min(1, finalHeight / height) : 1;
   const envelope = buildDefaultEnvelope({
     strategy: envelopeStrategy,
+    stickyMode: "in-flow",
+    fixedMode: "once-ledger",
     interactionState,
     hCap, pCap,
     finalHeightPx: Math.round(finalHeight * 1000) / 1000,
@@ -3836,8 +3917,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     frozen: true,
     snapshotId: fingerprintText(`v4|${envelopeStrategy}|${interactionState}|${width}|${hCap}|${pCap}|${Math.round(finalHeight)}|${document.title}`),
   });
-  const eligibleLinks = collectedLinks.links.length + collectedLinks.skipped;
-  const linkCoverage = eligibleLinks > 0 ? collectedLinks.links.length / eligibleLinks : null;
+  const eligibleLinks = keptCapturedLinks.length + totalSkippedLinks;
+  const linkCoverage = eligibleLinks > 0 ? keptCapturedLinks.length / eligibleLinks : null;
   const emptyPages = laidOut.pages.filter(els => els.length === 0).length;
   const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 ? "PASS" : "PARTIAL";
 
@@ -3855,32 +3936,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         envelope,
         ...(options.riskRecord ? { risk: options.riskRecord } : {}),
       },
-      pages: laidOut.pages.map((elements, index) => {
-        const slice = plan.slices[index];
-        const sliceTop = slice.top, sliceH = slice.height;
-        const pageHeadings = docHeadings
-          .filter(h => h.y >= sliceTop - 0.5 && h.y < sliceTop + sliceH)
-          .map(h => ({ level: h.level, text: h.text, y: rounded(Math.max(0, Math.min(sliceH, h.y - sliceTop))) }));
-        const pageForms: LayoutFormField[] = [];
-        const namesInSlice = new Set<string>();
-        for (const item of formData.items) {
-          if (item.docY < sliceTop - 0.5 || item.docY >= sliceTop + sliceH) continue;
-          let fname = item.field.name;
-          let suffix = 2;
-          while (namesInSlice.has(fname)) fname = `${item.field.name.slice(0, 110)}__${suffix++}`;
-          namesInSlice.add(fname);
-          const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - sliceTop));
-          const localH = Math.max(0.5, Math.min(item.field.rect.height, sliceH - localY));
-          const fx = Math.max(0, Math.min(Math.max(0, width - 1), item.field.rect.x));
-          const fw = Math.max(0.5, Math.min(item.field.rect.width, width - fx));
-          pageForms.push({ ...item.field, name: fname, rect: { x: rounded(fx), y: rounded(localY), width: rounded(fw), height: rounded(localH) } });
-        }
-        return { blocks: [{
-          type: "layout", sourceWidth: width, sourceHeight: slice.height, elements,
-          links: linkLayout.links[index], destinations: linkLayout.destinations[index],
-          headings: pageHeadings, formFields: pageForms,
-        }] };
-      }),
+      pages: pageBlocks,
       resources,
       losses: finalLosses,
       attestation: {

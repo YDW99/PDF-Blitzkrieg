@@ -2,6 +2,7 @@
 // Copyright (c) 2026 YDW99
 package dev.pdfblitzkrieg.bridge
 
+import android.util.Log
 import dev.pdfblitzkrieg.core.PathSafety
 import java.io.File
 import java.nio.file.Files
@@ -28,34 +29,46 @@ class AuditRecordStore(
 
     @Synchronized
     fun record(eventType: String, fields: Map<String, Any?> = emptyMap()) {
-        val target = PathSafety.assertWithinDirectory(baseDir, currentFile)
-        if (Files.isSymbolicLink(target.toPath())) return
-        val json = JSONObject()
-        json.put("ts", System.currentTimeMillis())
-        json.put("event", if (eventType.matches(Regex("^[a-z][a-z0-9_]{0,31}$"))) eventType else "event")
-        for ((key, value) in fields) {
-            if (value == null) continue
-            when (value) {
-                is Int, is Long, is Short, is Byte -> json.put(key.take(40), value)
-                is Boolean -> json.put(key.take(40), value)
-                is String -> {
-                    val clean = if (key.endsWith("Sha256")) {
-                        if (value.matches(Regex("^[0-9a-f]{64}$"))) value else "[invalid-hash]"
-                    } else {
-                        ErrorSanitizer.redactForLog(value).take(96)
+        try {
+            val target = PathSafety.assertWithinDirectory(baseDir, currentFile)
+            val rotated = PathSafety.assertWithinDirectory(baseDir, rotatedFile)
+            if (Files.isSymbolicLink(target.toPath())) return
+            val json = JSONObject()
+            json.put("ts", System.currentTimeMillis())
+            json.put("event", if (eventType.matches(EVENT_REGEX)) eventType else "event")
+            for ((key, value) in fields) {
+                if (value == null) continue
+                when (value) {
+                    is Int, is Long, is Short, is Byte -> json.put(key.take(40), value)
+                    is Boolean -> json.put(key.take(40), value)
+                    is String -> {
+                        val clean = when {
+                            key == "jobId" && JOB_ID_UUID_REGEX.matches(value) -> value
+                            key.endsWith("Sha256") -> {
+                                if (value.matches(SHA256_REGEX)) value else "[invalid-hash]"
+                            }
+                            else -> ErrorSanitizer.redactForLog(value).take(96)
+                        }
+                        json.put(key.take(40), clean)
                     }
-                    json.put(key.take(40), clean)
                 }
             }
-        }
-        val bytes = (json.toString() + "\n").toByteArray(Charsets.UTF_8)
-        try {
+            val bytes = (json.toString() + "\n").toByteArray(Charsets.UTF_8)
             if (target.isFile && target.length() > maxBytes) {
-                Files.move(currentFile.toPath(), rotatedFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                Files.move(target.toPath(), rotated.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
             if (!Files.isSymbolicLink(target.toPath())) target.appendBytes(bytes)
-        } catch (_: Exception) {
-            // Audit logging must never crash the bridge or PDF generation; never log raw exception text.
+        } catch (_: Throwable) {
+            // Audit logging must never crash the bridge or PDF generation; fixed message only.
+            logAuditFailure()
+        }
+    }
+
+    private fun logAuditFailure() {
+        try {
+            Log.w(TAG, AUDIT_FAILURE_MESSAGE)
+        } catch (_: Throwable) {
+            // Plain JVM unit tests do not mock android.util.Log; never let logging escape either.
         }
     }
 
@@ -82,5 +95,12 @@ class AuditRecordStore(
     companion object {
         const val FILE_NAME = "audit-log.jsonl"
         const val ROTATED_NAME = "audit-log.1.jsonl"
+        private const val TAG = "AuditRecordStore"
+        private const val AUDIT_FAILURE_MESSAGE = "Audit record write skipped"
+        private val EVENT_REGEX = Regex("^[a-z][a-z0-9_]{0,31}$")
+        private val SHA256_REGEX = Regex("^[0-9a-f]{64}$")
+        private val JOB_ID_UUID_REGEX = Regex(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+        )
     }
 }

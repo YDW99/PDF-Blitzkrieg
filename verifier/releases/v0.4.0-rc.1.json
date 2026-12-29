@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.1",
-    "sha256": "d0167b91aee9e911a4048e001525ba0c907396175941af0bbee4e910dc2ba10d",
-    "bytes": 417077,
-    "gitBlob": "a037bb6f9920481a9d9b15555c45a06e20c55fef",
+    "sha256": "99b7e19917b84bfc64c0fab49941bb9b8923da73ad68a2f52eb8b14817b69063",
+    "bytes": 439195,
+    "gitBlob": "62747ce318af01d202870c2ce1dad9af89450bfa",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,9 +29,9 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "0d417159ae56de0df03651a15f92148380a321ffdf21853355619514d11387ee",
-    "bytes": 20540078,
-    "certSha256": "b75d14c0a8e774f032f3449f5ccf9c588eb2224ac58ce1f98a6b2e65e00921d7",
+    "sha256": "17e1f48dca50acf20cdc678c1fd6a75020ae3897244d435284a97f78b4efede4",
+    "bytes": 20548014,
+    "certSha256": "a10ddef04c3834053cd303256b73db292c4a509f3bbe3478b117f7fc6ae0387d",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "44",
     "appVersion": "0.4.0-rc.1",
@@ -39,14 +39,14 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/359-v040-clean-build-result.json",
-    "apk": "/tmp/v040-deliverables/PDF-Blitzkrieg-v0.4.0-rc.1-debug.apk",
-    "script": "/tmp/v040-deliverables/Blitzkrieg-Extractor.user.js"
+    "buildResult": "/workspace/verifier/runs/362-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-362/app/build/outputs/apk/debug/app-debug.apk",
+    "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
     "buildToolsDir": "/tmp/toolchain/sdk/build-tools/35.0.0",
     "sdkDir": "/tmp/toolchain/sdk",
-    "javaHome": "/root/.local/share/mise/installs/java/17.0.21.1+2"
+    "javaHome": "/tmp/toolchain/jdk17"
   },
   "cleanBuild": {
     "requiredTasks": [
@@ -62,19 +62,19 @@
   "unitTests": {
     "modules": {
       "core": {
-        "tests": 115,
+        "tests": 125,
         "failures": 0,
         "errors": 0,
         "skipped": 1
       },
       "bridge": {
-        "tests": 32,
+        "tests": 39,
         "failures": 0,
         "errors": 0,
         "skipped": 0
       },
       "app": {
-        "tests": 4,
+        "tests": 5,
         "failures": 0,
         "errors": 0,
         "skipped": 0
@@ -86,10 +86,14 @@
     "requiredTestCases": [
       "dev.pdfblitzkrieg.PairingAndShareTest#differentDeepLinkTokenNeverAutoAdoptsBeforeConfirmation",
       "dev.pdfblitzkrieg.PairingAndShareTest#largeSharedPayloadIsChunkedIntoBoundedPagesAndBlocks",
+      "dev.pdfblitzkrieg.PairingAndShareTest#onlyMatchingExplicitTokenStartsFromDeepLink",
       "dev.pdfblitzkrieg.PairingAndShareTest#singleHugeParagraphAndSurrogateBoundaryAreSafe",
       "dev.pdfblitzkrieg.PairingAndShareTest#tokenValidatorAcceptsOnlyAsciiBase64UrlAlphabet",
       "dev.pdfblitzkrieg.bridge.AuditRecordStoreTest#auditRecordsAreJsonlBoundedAndRedactUrlsAndTokens",
+      "dev.pdfblitzkrieg.bridge.AuditRecordStoreTest#jobIdUuidPreservedForCorrelationWhileOtherFieldsAreRedacted",
+      "dev.pdfblitzkrieg.bridge.AuditRecordStoreTest#jobStoreFinishesAndReleasesStateWhenAuditPathFails",
       "dev.pdfblitzkrieg.bridge.AuditRecordStoreTest#jobStoreWritesSanitizedSubmitAndSettledAuditEvents",
+      "dev.pdfblitzkrieg.bridge.AuditRecordStoreTest#recordNeverThrowsOnSymlinkEscapeOrDirectoryConflict",
       "dev.pdfblitzkrieg.bridge.BridgeContractTest#charsetlessContentTypePreservesChineseAcrossSplitPackets",
       "dev.pdfblitzkrieg.bridge.BridgeContractTest#generationFailureSettlesAs500",
       "dev.pdfblitzkrieg.bridge.BridgeContractTest#generationReturnsTerminalSnapshotWithStableFieldNames",
@@ -114,10 +118,14 @@
       "dev.pdfblitzkrieg.bridge.BridgeW17SecurityTest#jobStoreSanitizesFailureReasonAndHashesSourceUrlWithoutStoringUrl",
       "dev.pdfblitzkrieg.bridge.BridgeW17SecurityTest#methodPathAndJobIdWhitelistsEnforced",
       "dev.pdfblitzkrieg.bridge.BridgeW17SecurityTest#nullOriginAndForbiddenSchemesNeverReceiveCorsAndDisallowedSchemesAre403",
+      "dev.pdfblitzkrieg.bridge.BridgeW17SecurityTest#preflightAllowHeadersDeriveFromSameWhitelistAsRequestValidation",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#aSecondSubmissionIsRejectedInsteadOfQueuedForever",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#cancellationAbortsUncommittedOutput",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#completedOutputCannotBeDeletedByLateCancellation",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#failedGenerationRollsBackAndReleasesContract",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#queuedJobCancelledBeforeRunStillWritesOneSettledEventAndCountsDownOnce",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#rejectedExecutorMarksJobFailedAndAuditsExactlyOneSettledEvent",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#rejectedSchedulerMarksJobFailedWithoutRunningJobAndAuditsOnce",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#rendererFailureIsNotMisclassifiedAsExternalCancellation",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#timeoutUsesTheSameCancellationAndRollbackPath",
       "dev.pdfblitzkrieg.core.BoundedPageQueueTest#boundedAndOrderedUnderBackpressure",
@@ -146,12 +154,16 @@
       "dev.pdfblitzkrieg.core.ContractParserTest#rejectsUnsafeStructuredLinkSchemesAndControlCharacters",
       "dev.pdfblitzkrieg.core.ContractParserTest#structuredLayoutInLegacyV1RejectedWithUpgradePromptPerQ6",
       "dev.pdfblitzkrieg.core.ContractV4Test#attestationReferenceRasterPassRequiresMeasuredPixelThresholds",
+      "dev.pdfblitzkrieg.core.ContractV4Test#contractGeometryPassRejectsPositiveTextBboxCrossings",
       "dev.pdfblitzkrieg.core.ContractV4Test#defaultsAreV4DocumentSrgbAndNotPixelPass",
       "dev.pdfblitzkrieg.core.ContractV4Test#displayListV2FieldsAndHeadingsFormFieldsValidate",
+      "dev.pdfblitzkrieg.core.ContractV4Test#dropdownEmptyOptionsRequiresEmptyValue",
       "dev.pdfblitzkrieg.core.ContractV4Test#envelopeRejectsWideGamutBadStrategyAndDocumentPolicyViolations",
+      "dev.pdfblitzkrieg.core.ContractV4Test#formOptionsRejectDelControlCharacter",
       "dev.pdfblitzkrieg.core.ContractV4Test#legacyVersionsRejectedWithUpgradePromptAndNonIntegersAre400",
       "dev.pdfblitzkrieg.core.ContractV4Test#lossLedgerRulesAndLogInjectionGuard",
       "dev.pdfblitzkrieg.core.ContractV4Test#modeRiskForbidsSilentSelectionAndUnpresentedSemanticLimits",
+      "dev.pdfblitzkrieg.core.ContractV4Test#pageLevelHeadingsAndFormFieldBudgetsAccumulateAcrossLayoutBlocks",
       "dev.pdfblitzkrieg.core.ContractV4Test#pathSafetyRejectsTraversalSymlinksAndEscapes",
       "dev.pdfblitzkrieg.core.ContractV4Test#sourceUrlOnlyAllowsCleanHttpHttps",
       "dev.pdfblitzkrieg.core.ContractV4Test#uRefRequiresTrustedSurfaceAndVisualCloneCannotClaimURef",
@@ -214,6 +226,11 @@
       "dev.pdfblitzkrieg.core.PdfLinkPostProcessorTest#tamperedOnDiskResourceDictionaryFailsNativeVerification",
       "dev.pdfblitzkrieg.core.PdfLinkPostProcessorTest#userUnitAndGroupPageRenderingKeysAreVerified",
       "dev.pdfblitzkrieg.core.PdfLinkPostProcessorTest#writesExactUriGeometryAndInternalDestinationWithoutAppearance",
+      "dev.pdfblitzkrieg.core.PdfReviewFixesTest#defaultContextAndWorkDirectoryHelpersCreateAndCleanPrivateDirectories",
+      "dev.pdfblitzkrieg.core.PdfReviewFixesTest#defaultResolvedContextPipelineCoversLinksFormsAndOutlinesTogether",
+      "dev.pdfblitzkrieg.core.PdfReviewFixesTest#fieldNamesAreMappedBeforeDedupAndTruncatedSafelyWithin120",
+      "dev.pdfblitzkrieg.core.PdfReviewFixesTest#headingsOnlyWithoutExternalContextReachesPostProcessAndWritesValidOutlines",
+      "dev.pdfblitzkrieg.core.PdfReviewFixesTest#outlineTitleAt299PlusEmojiSurvivesTruncationAndPdfBoxRoundTrip",
       "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#chainedLinkAndSemanticPostProcessorsVerifiedByIndependentDesktopPdfBox",
       "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#rejectsOutputOutsideWorkDirectory",
       "dev.pdfblitzkrieg.core.RenderTaskRegistryTest#productionLifecycleClearsRegistryWithoutTestFinishOnAllExitPaths",
@@ -221,6 +238,7 @@
       "dev.pdfblitzkrieg.core.RenderTaskRegistryTest#taskIsCollectableAfterProductionUnregisters",
       "dev.pdfblitzkrieg.core.StructuredPagePreparerTest#directStructuredCallerCannotBypassGeometryValidation",
       "dev.pdfblitzkrieg.core.StructuredPagePreparerTest#linksAndDestinationsUseTheSameAsymmetricGeometryAsVisibleElements",
+      "dev.pdfblitzkrieg.core.StructuredPagePreparerTest#overTallSliceScalesDownUniformlyWithoutBottomClipping",
       "dev.pdfblitzkrieg.core.StructuredPagePreparerTest#structuredPageUsesIndependentOrderedDrawOperations",
       "dev.pdfblitzkrieg.core.StructuredPagePreparerTest#structuredTextDrawDoesNotHorizontallyStretchGlyphs",
       "dev.pdfblitzkrieg.core.StructuredPagePreparerTest#uniformScaleIsIndependentOfSliceHeight",
@@ -237,8 +255,8 @@
     ]
   },
   "scriptTests": {
-    "tests": 255,
-    "pass": 255,
+    "tests": 289,
+    "pass": 289,
     "fail": 0,
     "skipped": 0
   },
@@ -247,7 +265,8 @@
     "bytes": 13253900
   },
   "toolSelfTests": {
-    "minTests": 18
+    "minTests": 35,
+    "expectedRan": 35
   },
   "protectedEvidence": {
     "in117Path": "verifier/runs/117-v016-portal-contract.json",
@@ -258,5 +277,5 @@
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
   "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
-  "containerRebuildNote": "Rebuilt and re-verified from scratch in replacement fresh container (clean_build prefix 359-v040, verify_release run 360-v040). Earlier receipts 352-358 from prior container are retained unchanged."
+  "containerRebuildNote": "PR #7 review-fix batch on feat/v0.4.0 rebuilt in review-fix container from scratch (clean_build prefix 362-v040, ws=/tmp/pdfb-v040-clean-ws-362, localOk=true; official verify_release run 363-v040). Profile now pins review-fix script SHA and JVM/TAP counts; release gate conclusion unchanged (insufficient evidence, do not approve/close). Tag v0.4.0-rc.1, prerelease 502092547 and distribution repo S1 remain on the prior pre-review snapshot."
 }

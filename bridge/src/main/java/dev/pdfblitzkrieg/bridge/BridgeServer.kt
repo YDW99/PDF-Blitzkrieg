@@ -398,7 +398,7 @@ class BridgeServer(
                 addHeader("Access-Control-Allow-Origin", originDecision.origin)
                 addHeader("Vary", "Origin")
                 addHeader("Access-Control-Allow-Methods", "GET, POST")
-                addHeader("Access-Control-Allow-Headers", "Content-Type, X-Blitzkrieg-Token")
+                addHeader("Access-Control-Allow-Headers", BridgeServer.CORS_ALLOW_HEADERS.joinToString(", "))
                 addHeader("Access-Control-Max-Age", "600")
                 if (header(session, "Access-Control-Request-Private-Network")?.equals("true", ignoreCase = true) == true) {
                     addHeader("Access-Control-Allow-Private-Network", "true")
@@ -453,13 +453,14 @@ class BridgeServer(
             private val JOB_PATH = Regex("^/v1/jobs/(active|[A-Za-z0-9-]{1,64})$")
             private val JOB_CANCEL_PATH = Regex("^/v1/jobs/(active|[A-Za-z0-9-]{1,64})/cancel$")
             private val JOB_SHAPE_REGEX = Regex("^/v1/jobs/[^/]+(/cancel)?$")
-            private val ALLOWED_PREFLIGHT_HEADERS = setOf("content-type", "x-blitzkrieg-token", "x-blitzkrieg-client")
+            private val ALLOWED_PREFLIGHT_HEADERS = BridgeServer.CORS_ALLOW_HEADERS.mapTo(HashSet()) { it.lowercase() }
         }
     }
 
     companion object {
         const val LOOPBACK = "127.0.0.1"
         val PORTS = 47500..47510
+        val CORS_ALLOW_HEADERS = listOf("Content-Type", "X-Blitzkrieg-Token", "X-Blitzkrieg-Client")
         private const val SOCKET_READ_TIMEOUT_MS = 5_000
         private const val BODY_READ_DEADLINE_MS = 20_000L
         private val STRICT_UTF8 = StandardCharsets.UTF_8.newDecoder().apply {

@@ -164,6 +164,17 @@ def measure_accepted_blank_fallbacks(contract: dict) -> tuple[int, int]:
     return accepted_blank, checked
 
 
+def _stack_order_ok(r_lo, t_lo, r_hi, t_hi) -> bool:
+    """Stack paint order (back to front): low rect before high rect, low text before high text,
+    and low text painted before high rect (t_lo < r_hi)."""
+    return bool(
+        all(x >= 0 for x in (r_lo, t_lo, r_hi, t_hi))
+        and r_lo < r_hi
+        and t_lo < t_hi
+        and t_lo < r_hi
+    )
+
+
 def make_sample(sample_id: str, group: str, coverage_class: str, contract: dict | None, metrics: dict, checks: dict, risk_assessment=None) -> dict:
     contract = contract or {}
     errors = validate_contract_v4_rules(contract) if contract else ["missing contract"]
@@ -448,7 +459,7 @@ def main() -> int:
                 r_lo = next((i for i, e in enumerate(els) if e.get("type") == "rect" and (e.get("fill") or "").upper() == "#00CC44"), -1)
                 t_hi = next((i for i, e in enumerate(els) if e.get("type") == "text" and e["text"].strip() == "HIGH"), -1)
                 t_lo = next((i for i, e in enumerate(els) if e.get("type") == "text" and e["text"].strip() == "LOW"), -1)
-                stack_ok = all(x >= 0 for x in (r_hi, r_lo, t_hi, t_lo)) and (r_lo < r_hi) and (t_lo < t_hi)
+                stack_ok = _stack_order_ok(r_lo=r_lo, t_lo=t_lo, r_hi=r_hi, t_hi=t_hi)
 
                 probe_detail = {
                     "evidenceBasis": EVIDENCE_BASIS,
@@ -525,10 +536,10 @@ def main() -> int:
             s_b1 = make_sample("B1-semantic-reconstructed", "semantic-regression", c["meta"]["coverageClass"], c, metrics, checks_base, res.get("riskAssessment"))
             samples.append(s_b1)
 
-            def finish_b1(pdf_res, s_b1=s_b1, metrics=metrics, checks_base=checks_base):
-                m = dict(metrics)
+            def finish_b1(pdf_res, s_b1=s_b1):
+                m = dict(s_b1["metrics"])
                 m["pdfAudit"] = {k: pdf_res.get(k) for k in ("finalPdfSha256", "finalPdfBytes", "pageCount", "uriLinkAnnotations", "gotoLinkAnnotations", "bookmarkCount", "bookmarksMatchExpected", "replacementCharCountPyMuPDF", "replacementCharCountPdfBox", "overlayRecallPyMuPDF", "overlayRecallPdfBox")}
-                ch = dict(checks_base)
+                ch = dict(s_b1["checks"])
                 ch["pdfTextExtractedWithZeroUfffd"] = pdf_res["replacementCharCountPyMuPDF"] == 0 and pdf_res["replacementCharCountPdfBox"] == 0
                 ch["pdfTextRecall>=0.995BothExtractors"] = (pdf_res["overlayRecallPyMuPDF"] or 0) >= THRESHOLDS["OVERLAY_PDF_TEXT_RECALL_MIN"] and (pdf_res["overlayRecallPdfBox"] or 0) >= THRESHOLDS["OVERLAY_PDF_TEXT_RECALL_MIN"]
                 ch["pdfBookmarksMatchHeadings"] = bool(pdf_res["bookmarksMatchExpected"]) and pdf_res["bookmarkCount"] >= 3
@@ -543,6 +554,11 @@ def main() -> int:
 
         # Helper to register paired semantic+visual checks and PDF E_vis for A-samples
         def add_visual_pdf_checks(sample_ref: dict, job_key: str, c_vis: dict, res_vis: dict, extra_check_fn=None):
+            vis_rule_errors = validate_contract_v4_rules(c_vis)
+            sample_ref["checks"]["visualContractValidUnderV4Rules"] = (len(vis_rule_errors) == 0)
+            sample_ref["metrics"]["visualContractRuleErrors"] = list(vis_rule_errors)
+            sample_ref["passed"] = all(bool(v) for v in sample_ref["checks"].values())
+
             job = make_raster_pdf_job(browser, job_key, c_vis, check_evis=True)
             job["key"] = job_key
             # make_raster_pdf_job computed key_dir from its own key; keep unique job keys by passing unique key
@@ -554,8 +570,10 @@ def main() -> int:
                 m["visualTrustedSurface"] = c_vis["meta"].get("trustedSurface")
                 m["visualAttestationStatus"] = c_vis["attestation"]["status"]
                 m["visualLossSummary"] = {k: v["totalCount"] for k, v in loss_stats(c_vis)[0].items()}
+                m["visualContractRuleErrors"] = list(vis_rule_errors)
                 m["visualPdfAudit"] = {k: pdf_res.get(k) for k in ("finalPdfSha256", "finalPdfBytes", "pageCount", "maxMediaBoxHeightPt", "pymupdfAllPagesEVisPass", "pdfboxAllPagesEVisPass", "worstMADNormalized", "worstDeltaGt8Ratio", "pdfboxWorstMADNormalized", "crossRasterizerWorstMADNormalized", "bookmarkCount", "replacementCharCountPyMuPDF", "overlayRecallPyMuPDF", "overlayRecallPdfBox")}
                 ch = dict(sample_ref["checks"])
+                ch["visualContractValidUnderV4Rules"] = (len(vis_rule_errors) == 0)
                 ch["visualW2GateGo"] = w2_go
                 ch["visualMediaBoxBelow14400pt"] = bool(pdf_res["mediaBoxBelow14400Pt"]) and pdf_res["maxMediaBoxHeightPt"] <= THRESHOLDS["PDF_PAGE_MAX_HEIGHT_PT"]
                 ch["visualEVis_PyMuPDF_MAD<=1/255_d8<=0.1%"] = bool(pdf_res["pymupdfAllPagesEVisPass"])
@@ -988,11 +1006,18 @@ def main() -> int:
             negatives.append({"id": "NEG-4-dangerous-urls-and-over-Hcap", "checks": {"exceptionFree": False}, "error": str(exc)[:300]})
 
         # Q1 / trusted-surface fail-closed and mode-policy check on clean vs risky pages
-        browser.navigate(f"{base_a}/b1-semantic.html")
-        mode_surface_checks["noTrustedSurfaceFailsClosedWithCode"] = browser.call_fn(J.NO_PROVIDER_REFUSAL_BODY, {}).get("code") == "TRUSTED_SURFACE_UNAVAILABLE"
-        mode_surface_checks["cleanPageNoFalseRiskPrompt"] = (browser.evaluate("window.__bk.detectCaptureRisks(document).risky") is False)
-        browser.navigate(f"{base_a}/adv-webgl.html")
-        mode_surface_checks["canvasPageRiskDetectedInBrowser"] = (browser.evaluate("window.__bk.detectCaptureRisks(document).features.includes('canvas-present')") is True)
+        mode_surface_error = None
+        try:
+            browser.navigate(f"{base_a}/b1-semantic.html")
+            mode_surface_checks["noTrustedSurfaceFailsClosedWithCode"] = browser.call_fn(J.NO_PROVIDER_REFUSAL_BODY, {}).get("code") == "TRUSTED_SURFACE_UNAVAILABLE"
+            mode_surface_checks["cleanPageNoFalseRiskPrompt"] = (browser.evaluate("window.__bk.detectCaptureRisks(document).risky") is False)
+            browser.navigate(f"{base_a}/adv-webgl.html")
+            mode_surface_checks["canvasPageRiskDetectedInBrowser"] = (browser.evaluate("window.__bk.detectCaptureRisks(document).features.includes('canvas-present')") is True)
+        except Exception as exc:
+            mode_surface_error = str(exc)[:400]
+            mode_surface_checks["noTrustedSurfaceFailsClosedWithCode"] = False
+            mode_surface_checks["cleanPageNoFalseRiskPrompt"] = False
+            mode_surface_checks["canvasPageRiskDetectedInBrowser"] = False
 
         # ---------------- Batch PDF packaging & rendering audit ----------------
         pdf_batch_error = None
@@ -1031,6 +1056,7 @@ def main() -> int:
             "w2SpikeDecision": w2.get("decision"),
             "w2SpikeGo": w2_go,
             "modeAndSurfaceChecks": mode_surface_checks,
+            "modeAndSurfaceError": mode_surface_error,
             "samples": samples,
             "negatives": negatives,
             "localChecksSummary": {

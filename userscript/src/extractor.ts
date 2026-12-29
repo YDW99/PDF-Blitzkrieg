@@ -414,7 +414,23 @@ export async function imageResource(image: PendingImage, options: ImageResourceO
 
 interface RawResponseWithHeaders { responseHeaders?: string }
 
-export function extractDocument(document: Document, sourceUrl = document.location?.href || ""): ExtractionResult {
+/**
+ * Partition discarded article blocks into budget drops and page-cap drops without double counting:
+ * emitted === buffered + droppedByBudget and buffered >= retained, so droppedTotal = emitted - retained.
+ */
+export function computeArticleTruncationCounts(emitted: number, buffered: number, retained: number, droppedByBudget: number): {
+  droppedByBudget: number;
+  droppedByPageLimit: number;
+  droppedTotal: number;
+} {
+  const budgetDrops = Math.max(0, droppedByBudget);
+  const pageDrops = Math.max(0, buffered - retained);
+  // Conservation (when emitted === buffered + droppedByBudget): budgetDrops + pageDrops === emitted - retained.
+  const droppedTotal = budgetDrops + pageDrops;
+  return { droppedByBudget: budgetDrops, droppedByPageLimit: pageDrops, droppedTotal };
+}
+
+export function extractDocument(document: Document, sourceUrl = document.location?.href || "", options?: { interactionState?: "visible" | "expand-all" }): ExtractionResult {
   hiddenCache = new WeakMap<Element, boolean>();
   const root = selectArticle(document);
   const blocks: Record<string, unknown>[] = [];
@@ -526,16 +542,20 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
     pages.push({ blocks: blocks.slice(start, start + MAX_ARTICLE_BLOCKS_PER_PAGE) });
   }
   const retained = pages.reduce((sum, page) => sum + page.blocks.length, 0);
-  if (retained < emitted || droppedByBudget > 0) {
+  // Count each discarded block exactly once (emitted === blocks.length + droppedByBudget).
+  const { droppedByBudget: budgetDrops, droppedByPageLimit, droppedTotal } = computeArticleTruncationCounts(emitted, blocks.length, retained, droppedByBudget);
+  if (retained < emitted || droppedTotal > 0) {
     warnings.push(`正文超长已截断：原生页数/块数上限内保留前 ${retained} 个内容块（原提取 ${emitted} 块）`);
   }
   const title = root.querySelector("h1")?.textContent?.trim() || document.title.trim() || "Untitled";
-  const truncated = retained < emitted || droppedByBudget > 0;
+  const truncated = retained < emitted || droppedTotal > 0;
   const losses: LossItem[] = [];
   if (truncated) {
     losses.push({
-      code: "CONTENT_TRUNCATED", count: Math.max(1, droppedByBudget + Math.max(0, emitted - blocks.length)),
-      bbox: null, mechanism: "M5", reason: `Article reflow truncated by native block budget: retained ${retained}/${emitted} blocks`, severity: "warn",
+      code: "CONTENT_TRUNCATED", count: Math.max(1, droppedTotal),
+      bbox: null, mechanism: "M5",
+      reason: `Article reflow truncated by native budget: retained ${retained}/${emitted} blocks (${budgetDrops} dropped by total-block budget, ${droppedByPageLimit} by page budget)`,
+      severity: "warn",
     });
   }
   const safeUrl = safeSourceUrl(sourceUrl);
@@ -548,7 +568,10 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
         title: title.slice(0, 300), sourceUrl: safeUrl, createdAt: new Date().toISOString(), layout: "article",
         captureMode: "article", coverageClass: "U_sem",
         envelope: buildDefaultEnvelope({
-          interactionState: "visible",
+          strategy: "document",
+          stickyMode: "in-flow",
+          fixedMode: "once-ledger",
+          interactionState: options?.interactionState === "expand-all" ? "expand-all" : "visible",
           finalHeightPx: 0,
           coverageRatio: emitted > 0 ? Math.min(1, retained / emitted) : 1,
           stopReason: truncated ? "budget" : "complete",

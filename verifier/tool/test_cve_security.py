@@ -1,0 +1,383 @@
+"""Offline unit tests for cve_scan.py (#53/#54/#55) and security_audit.py (#56/#57/#58).
+
+Stdlib only; never accesses external networks (OSV pre-check failures are asserted to
+return well under the OSV retry budget). Only touches temporary directories.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+TOOL_DIR = Path(__file__).resolve().parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(TOOL_DIR))
+
+import cve_scan  # noqa: E402
+import security_audit  # noqa: E402
+
+CVE_SCAN_PATH = TOOL_DIR / "cve_scan.py"
+
+SAFE_NSC_XML = (
+    '<network-security-config><base-config cleartextTrafficPermitted="false" />'
+    '<domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain></domain-config>'
+    "</network-security-config>"
+)
+OTHER_DOMAIN_NSC_XML = (
+    '<network-security-config><base-config cleartextTrafficPermitted="false" />'
+    '<domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">evil.example.com</domain></domain-config>'
+    "</network-security-config>"
+)
+BASE_CLEARTEXT_NSC_XML = '<network-security-config><base-config cleartextTrafficPermitted="true" /></network-security-config>'
+
+
+class CveScanPreconditionTests(unittest.TestCase):
+    def _run_and_read_report(self, argv: list[str], out_path: Path, extra_args: list[str] | None = None):
+        env = dict(os.environ)
+        for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"):
+            env.pop(k, None)
+        env["NO_PROXY"] = "*"
+        env["no_proxy"] = "*"
+        t0 = time.monotonic()
+        proc = subprocess.run(
+            [sys.executable, str(CVE_SCAN_PATH), "--out", str(out_path), *(extra_args or []), *argv],
+            cwd=str(TOOL_DIR),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        elapsed = time.monotonic() - t0
+        self.assertTrue(out_path.is_file(), f"error report must be written to {out_path}: stderr={proc.stderr[-500:]}")
+        report = json.loads(out_path.read_text(encoding="utf-8"))
+        self.assertLess(elapsed, 10.0, "precondition failure must exit before any OSV network retry")
+        return proc, report
+
+    def _assert_nonclean_failed(self, proc, report, expected_code: str | None = None):
+        self.assertNotEqual(proc.returncode, 0, f"expected non-zero exit: {proc.stdout}")
+        self.assertEqual(report.get("status"), "FAILED")
+        self.assertIs(report.get("cleanAllScopes"), False)
+        self.assertIs(report.get("cleanRuntime"), False)
+        self.assertIs(report.get("cleanExecutableScopes"), False)
+        if expected_code is not None:
+            self.assertEqual(report.get("errorCode"), expected_code)
+        self.assertTrue(report.get("error") or report.get("message"))
+
+    def test_53_nonexistent_repo_with_and_without_fail_flag(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            missing_repo = root / "does-not-exist"
+            for fail_flag in (False, True):
+                with self.subTest(fail_on_executable_vuln=fail_flag):
+                    out = root / "out" / f"rep-{fail_flag}.json"
+                    inv = root / "out" / f"inv-{fail_flag}.json"
+                    args = ["--repo", str(missing_repo)]
+                    if fail_flag:
+                        args.append("--fail-on-executable-vuln")
+                    args += ["--inventory-out", str(inv)]
+                    proc, report = self._run_and_read_report(args, out)
+                    self._assert_nonclean_failed(proc, report, "NO_INPUT")
+                    self.assertFalse(inv.exists(), "failed precondition must not write a clean inventory")
+
+    def test_53_nonexistent_repo_path_is_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            file_repo = root / "not-a-dir"
+            file_repo.write_text("x")
+            out = root / "out.json"
+            proc, report = self._run_and_read_report(["--repo", str(file_repo), "--fail-on-executable-vuln"], out)
+            self._assert_nonclean_failed(proc, report, "NO_INPUT")
+
+    def test_53_empty_dir_and_empty_lockfiles_no_dependencies(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            empty_dir = root / "empty"
+            empty_dir.mkdir()
+
+            lock_dir = root / "empty-locks"
+            (lock_dir / "core").mkdir(parents=True)
+            (lock_dir / "core/gradle.lockfile").write_text("# comment only\n\n   \n", encoding="utf-8")
+            (lock_dir / "package-lock.json").write_text(json.dumps({
+                "name": "root", "lockfileVersion": 3,
+                "packages": {"": {"name": "root", "version": "1.0.0"}, "node_modules/": {"version": "1.0.0", "link": True}},
+            }), encoding="utf-8")
+
+            for label, repo_dir in (("empty-dir", empty_dir), ("empty-locks", lock_dir)):
+                for fail_flag in (False, True):
+                    with self.subTest(case=label, fail_on_executable_vuln=fail_flag):
+                        out = root / f"out-{label}-{fail_flag}.json"
+                        args = ["--repo", str(repo_dir)]
+                        if fail_flag:
+                            args.append("--fail-on-executable-vuln")
+                        proc, report = self._run_and_read_report(args, out)
+                        self._assert_nonclean_failed(proc, report, "NO_INPUT")
+
+    def test_55_runtime_gavs_missing_unreadable_or_invalid_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            repo = root / "repo"
+            (repo / "core").mkdir(parents=True)
+            (repo / "core/gradle.lockfile").write_text("androidx.core:core:1.13.1=debugRuntimeClasspath,releaseRuntimeClasspath\n", encoding="utf-8")
+
+            bad_json = root / "bad.json"
+            bad_json.write_text("{not valid json", encoding="utf-8")
+            not_list = root / "not-list.json"
+            not_list.write_text('{"group": "g"}', encoding="utf-8")
+            bad_items = root / "bad-items.json"
+            bad_items.write_text(json.dumps([123]), encoding="utf-8")
+            bad_obj = root / "bad-obj.json"
+            bad_obj.write_text(json.dumps([{"group": "g", "name": "a"}]), encoding="utf-8")
+            bad_str = root / "bad-str.json"
+            bad_str.write_text(json.dumps(["not-a-gav"]), encoding="utf-8")
+            non_str_ver = root / "non-str-ver.json"
+            non_str_ver.write_text(json.dumps([{"group": "g", "name": "a", "version": 1}]), encoding="utf-8")
+
+            paths = [root / "missing-gavs.json", bad_json, not_list, bad_items, bad_obj, bad_str, non_str_ver]
+            for idx, rg in enumerate(paths):
+                for fail_flag in (False, True):
+                    with self.subTest(path=rg.name, fail_on_executable_vuln=fail_flag):
+                        out = root / f"out-rg-{idx}-{fail_flag}.json"
+                        args = ["--repo", str(repo), "--runtime-gavs", str(rg)]
+                        if fail_flag:
+                            args.append("--fail-on-executable-vuln")
+                        proc, report = self._run_and_read_report(args, out)
+                        self._assert_nonclean_failed(proc, report, "RUNTIME_GAVS_INVALID")
+
+    def test_55_missing_runtime_gavs_with_gradle_deps_fails_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            repo = root / "repo"
+            (repo / "core").mkdir(parents=True)
+            (repo / "core/gradle.lockfile").write_text("androidx.core:core:1.13.1=debugRuntimeClasspath\n", encoding="utf-8")
+            for fail_flag in (False, True):
+                with self.subTest(fail_on_executable_vuln=fail_flag):
+                    out = root / f"out-nogavs-{fail_flag}.json"
+                    args = ["--repo", str(repo)]
+                    if fail_flag:
+                        args.append("--fail-on-executable-vuln")
+                    proc, report = self._run_and_read_report(args, out)
+                    self._assert_nonclean_failed(proc, report, "RUNTIME_SCOPE_UNKNOWN")
+                    self.assertIn("runtimeScopeUnknown", json.dumps(report))
+
+
+class CveScanPureScopeTests(unittest.TestCase):
+    def test_54_npm_dev_dependencies_classified_executable_build_or_test(self):
+        self.assertEqual(cve_scan.classify_dependency_scope({"ecosystem": "npm", "name": "esbuild", "version": "0.25.0", "dev": True}), "build-or-test")
+        self.assertEqual(cve_scan.classify_dependency_scope({"ecosystem": "npm", "name": "typescript", "version": "5.8.0", "dev": True}), "build-or-test")
+        self.assertEqual(cve_scan.classify_dependency_scope({"ecosystem": "npm", "name": "puppeteer-core", "version": "26.3.0", "dev": True}), "build-or-test")
+        self.assertEqual(cve_scan.classify_dependency_scope({"ecosystem": "npm", "name": "parse5", "version": "8.1.1", "dev": False}), "runtime")
+        self.assertIn("build-or-test", cve_scan.EXECUTABLE_SCOPES)
+        self.assertIn("runtime", cve_scan.EXECUTABLE_SCOPES)
+
+        raw = [
+            {"ecosystem": "npm", "name": "esbuild", "version": "0.25.0", "dev": True, "sourceLock": "userscript/package-lock.json"},
+            {"ecosystem": "npm", "name": "typescript", "version": "5.8.0", "dev": True, "sourceLock": "userscript/package-lock.json"},
+            {"ecosystem": "npm", "name": "typescript", "version": "5.8.0", "dev": False, "sourceLock": "benchmark/package-lock.json"},
+        ]
+        merged = {p["name"]: p for p in cve_scan.merge_and_classify_dependencies(raw, set())}
+        self.assertEqual(merged["esbuild"]["scope"], "build-or-test")
+        self.assertIs(merged["esbuild"]["npmDev"], True)
+        # Mixed dev=true in one lock and dev=false (runtime) in another stays runtime (fail-closed).
+        self.assertEqual(merged["typescript"]["scope"], "runtime")
+        self.assertIs(merged["typescript"]["npmDev"], False)
+
+    def test_55_pure_classification_runtime_and_build_scopes(self):
+        rg = cve_scan.parse_runtime_gavs_text(json.dumps([
+            {"group": "androidx.core", "name": "core", "version": "1.13.1"},
+            "org.json:json@20260719",
+            "com.google.guava:guava:33.7.2-jre",
+        ]))
+        self.assertEqual(rg, {
+            "androidx.core:core@1.13.1", "org.json:json@20260719", "com.google.guava:guava@33.7.2-jre",
+        })
+        self.assertEqual(
+            cve_scan.classify_dependency_scope(
+                {"ecosystem": "Maven", "name": "androidx.core:core", "version": "1.13.1", "cfgs": ["debugRuntimeClasspath"]}, rg
+            ),
+            "runtime",
+        )
+        self.assertEqual(
+            cve_scan.classify_dependency_scope(
+                {"ecosystem": "Maven", "name": "junit:junit", "version": "4.13.2", "cfgs": ["testDebugUnitTestCompileClasspath"]}, rg
+            ),
+            "build-or-test",
+        )
+        self.assertEqual(
+            cve_scan.classify_dependency_scope(
+                {"ecosystem": "Maven", "name": "org.jetbrains.kotlin:kotlin-stdlib", "version": "2.0.0",
+                 "cfgs": ["_internal-unified-test-platform", "testImplementationDependenciesMetadata"]},
+                rg,
+            ),
+            "metadata-or-internal-tooling",
+        )
+        # If a GAV is both in runtime and _internal configs, runtime classification wins.
+        self.assertEqual(
+            cve_scan.classify_dependency_scope(
+                {"ecosystem": "Maven", "name": "org.json:json", "version": "20260719", "cfgs": ["_internal-a"]}, rg
+            ),
+            "runtime",
+        )
+
+    def test_55_parse_runtime_gavs_rejects_invalid_shapes(self):
+        for bad in ("{}", '"str"', "null", "123", '[null]', '[{"group":"g","name":"a","version":1}]', '["g::v"]', '[""]'):
+            with self.subTest(bad=bad):
+                with self.assertRaises((ValueError, json.JSONDecodeError)):
+                    cve_scan.parse_runtime_gavs_text(bad)
+
+
+class SecurityAuditNetworkConfigTests(unittest.TestCase):
+    def _make_app(self, root: Path, nsc_attr: str | None, xml_files: dict[str, str]) -> Path:
+        app = root / "app"
+        (app / "src/main/res/xml").mkdir(parents=True, exist_ok=True)
+        attr = f'android:networkSecurityConfig="{nsc_attr}"' if nsc_attr is not None else ""
+        (app / "src/main/AndroidManifest.xml").write_text(
+            f'<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application {attr} /></manifest>',
+            encoding="utf-8",
+        )
+        for name, content in xml_files.items():
+            (app / "src/main/res/xml" / f"{name}.xml").write_text(content, encoding="utf-8")
+        return app
+
+    def test_56_referenced_other_xml_allows_cleartext_fails_even_when_default_xml_safe(self):
+        with tempfile.TemporaryDirectory() as d:
+            app = self._make_app(
+                Path(d), "@xml/other_policy",
+                {"network_security": SAFE_NSC_XML, "other_policy": OTHER_DOMAIN_NSC_XML},
+            )
+            res = security_audit.evaluate_network_security(app)
+            self.assertEqual(res["configRef"], "@xml/other_policy")
+            self.assertTrue(res["configPath"].name == "other_policy.xml")
+            self.assertFalse(res["checks"]["cleartext_only_loopback"])
+            self.assertTrue(res["checks"]["base_cleartext_blocked"])
+            self.assertFalse(res["ok"])
+            a02_pred = res["checks"]["base_cleartext_blocked"] and res["checks"]["cleartext_only_loopback"]
+            self.assertFalse(a02_pred)
+
+        with tempfile.TemporaryDirectory() as d:
+            app = self._make_app(
+                Path(d), "@xml/other_policy",
+                {"network_security": SAFE_NSC_XML, "other_policy": BASE_CLEARTEXT_NSC_XML},
+            )
+            res = security_audit.evaluate_network_security(app)
+            self.assertFalse(res["checks"]["base_cleartext_blocked"])
+            self.assertFalse(res["ok"])
+
+    def test_56_referenced_safe_xml_passes_even_when_default_network_security_xml_insecure(self):
+        with tempfile.TemporaryDirectory() as d:
+            app = self._make_app(
+                Path(d), "@xml/other_policy",
+                {"network_security": OTHER_DOMAIN_NSC_XML, "other_policy": SAFE_NSC_XML},
+            )
+            res = security_audit.evaluate_network_security(app)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["checks"], {"base_cleartext_blocked": True, "cleartext_only_loopback": True})
+
+    def test_56_missing_malformed_traversal_or_missing_target_fail_without_exception(self):
+        cases = [
+            (None, {}),
+            ("network_security", {"network_security": SAFE_NSC_XML}),
+            ("@xml/nonexistent", {"network_security": SAFE_NSC_XML}),
+            ("@xml/../outside", {}),
+            ("@xml/..", {}),
+            ("@xml/a..b", {}),
+            ("@xml/sub/policy", {}),
+            ("@xml/broken", {"broken": "<network-security-config><unclosed>"}),
+        ]
+        for nsc_attr, xml_files in cases:
+            with self.subTest(nsc_attr=nsc_attr):
+                with tempfile.TemporaryDirectory() as d:
+                    app = self._make_app(Path(d), nsc_attr, xml_files)
+                    res = security_audit.evaluate_network_security(app)
+                    self.assertFalse(res["ok"])
+                    self.assertFalse(any(res["checks"].values()))
+
+        with tempfile.TemporaryDirectory() as d:
+            missing_manifest_dir = Path(d) / "no-manifest-app"
+            self.assertFalse(security_audit.evaluate_network_security(missing_manifest_dir)["ok"])
+
+    def test_56_real_repo_default_app_passes(self):
+        self.assertTrue(security_audit.evaluate_network_security()["ok"])
+
+
+class SecurityAuditThreatModelAndSbomTests(unittest.TestCase):
+    def test_57_threat_model_and_safe_modes_truth_table(self):
+        check = security_audit.check_threat_model_and_safe_modes
+        self.assertFalse(check("威胁 风险 攻击面（无安全模式标记）"))
+        self.assertFalse(check("W17 威胁"))
+        self.assertFalse(check("W17 威胁 TRUSTED_SURFACE_UNAVAILABLE"))
+        self.assertFalse(check("威胁 MODE_PROMPT_REQUIRED"))
+        self.assertFalse(check("TRUSTED_SURFACE_UNAVAILABLE MODE_PROMPT_REQUIRED"))
+        self.assertTrue(check("W17 TRUSTED_SURFACE_UNAVAILABLE MODE_PROMPT_REQUIRED"))
+        self.assertTrue(check("威胁 W17 TRUSTED_SURFACE_UNAVAILABLE MODE_PROMPT_REQUIRED"))
+
+    def test_57_real_spec_satisfies_strict_predicate(self):
+        spec = security_audit.read(REPO_ROOT / "SPEC.md")
+        self.assertTrue(security_audit.check_threat_model_and_safe_modes(spec))
+
+    def test_58_sbom_rejects_empty_non_json_missing_and_empty_deps(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "dependency-inventory.json"
+            for content in ("{}", "not-json{{", "", "[]", '{"dependencies": [], "inventorySha256": "' + "0" * 64 + '"}'):
+                with self.subTest(content=content[:30]):
+                    p.write_text(content, encoding="utf-8")
+                    self.assertFalse(security_audit.check_sbom_inventory(p))
+            self.assertFalse(security_audit.check_sbom_inventory(Path(d) / "absent.json"))
+
+    def test_58_sbom_valid_file_and_hash_tampering(self):
+        raw = [
+            {"ecosystem": "Maven", "name": "androidx.core:core", "version": "1.13.1", "cfgs": ["debugRuntimeClasspath"],
+             "sourceLock": "core/gradle.lockfile"},
+            {"ecosystem": "npm", "name": "esbuild", "version": "0.25.0", "dev": True,
+             "sourceLock": "userscript/package-lock.json"},
+        ]
+        unique = cve_scan.merge_and_classify_dependencies(raw, {"androidx.core:core@1.13.1"})
+        deps = [{k: p[k] for k in ("ecosystem", "name", "version", "scope", "sourceLocks")} for p in unique]
+        good_hash = cve_scan.inventory_sha256_hex(deps)
+        self.assertEqual(good_hash, security_audit.compute_inventory_sha256(deps))
+
+        inv = {
+            "generatedAt": "2026-12-29T00:00:00+00:00",
+            "npmLockIntegrityChecked": True,
+            "gradleLockFiles": ["core/gradle.lockfile"],
+            "dependencies": deps,
+            "inventorySha256": good_hash,
+        }
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "dependency-inventory.json"
+            p.write_text(json.dumps(inv, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.assertTrue(security_audit.check_sbom_inventory(p))
+            lock_hashes = {"core/gradle.lockfile": hashlib.sha256(b"locked").hexdigest()}
+            self.assertTrue(security_audit.check_sbom_inventory(p, lock_file_hashes=lock_hashes))
+
+            # Tamper dependencies content while keeping the old inventorySha256.
+            bad = json.loads(json.dumps(inv))
+            bad["dependencies"][0]["version"] = "0.0.0-tampered"
+            p.write_text(json.dumps(bad, indent=2), encoding="utf-8")
+            self.assertFalse(security_audit.check_sbom_inventory(p))
+
+            # Hash over raw file bytes (wrong algorithm) must also fail.
+            file_sha_inv = json.loads(json.dumps(inv))
+            file_sha_inv["inventorySha256"] = hashlib.sha256(p.read_bytes()).hexdigest()
+            p.write_text(json.dumps(file_sha_inv, indent=2), encoding="utf-8")
+            self.assertFalse(security_audit.check_sbom_inventory(p))
+
+            # Invalid lockfile hash map values fail.
+            p.write_text(json.dumps(inv, indent=2), encoding="utf-8")
+            self.assertFalse(security_audit.check_sbom_inventory(p, lock_file_hashes={}))
+            self.assertFalse(security_audit.check_sbom_inventory(p, lock_file_hashes={"core/gradle.lockfile": "xyz"}))
+            self.assertFalse(security_audit.check_sbom_inventory(p, lock_file_hashes={"core/gradle.lockfile": "g" * 64}))
+
+    def test_58_real_repo_inventory_passes(self):
+        results_dir = REPO_ROOT / "benchmark/v040/results"
+        cve = json.loads((results_dir / "cve-scan.json").read_text(encoding="utf-8"))
+        self.assertTrue(security_audit.check_sbom_inventory(results_dir / "dependency-inventory.json", cve.get("lockFileSha256")))
+
+
+if __name__ == "__main__":
+    unittest.main()

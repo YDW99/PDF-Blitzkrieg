@@ -30,7 +30,7 @@
     conic: CSS.supports("background-image", "conic-gradient(red, blue)"),
     container: CSS.supports("container-type", "inline-size"),
     has: CSS.supports("selector(:has(a))"),
-    scope: typeof CSS !== "undefined" && CSS.supports("selector(&)"),
+    scope: typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("at-rule(@scope)"),
     colorMix: CSS.supports("color", "color-mix(in srgb, red 50%, blue)"),
     paintWorklet: Boolean(window.CSS && CSS.paintWorklet)
   };

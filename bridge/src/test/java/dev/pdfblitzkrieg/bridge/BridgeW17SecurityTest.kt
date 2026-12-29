@@ -53,13 +53,16 @@ class BridgeW17SecurityTest {
         val extPreflight = request(server.boundPort!!, "OPTIONS", "/v1/generate", headers = mapOf(
             "Origin" to ext,
             "Access-Control-Request-Method" to "POST",
-            "Access-Control-Request-Headers" to "content-type, x-blitzkrieg-token",
+            "Access-Control-Request-Headers" to "content-type, x-blitzkrieg-token, x-blitzkrieg-client",
             "Access-Control-Request-Private-Network" to "true",
         ))
         assertEquals(204, extPreflight.status)
         assertEquals(ext, extPreflight.headers["access-control-allow-origin"])
         assertEquals("true", extPreflight.headers["access-control-allow-private-network"])
         assertEquals("GET, POST", extPreflight.headers["access-control-allow-methods"])
+        val allowHeaders = extPreflight.headers["access-control-allow-headers"]!!
+        assertTrue("Allow-Headers must include X-Blitzkrieg-Client: $allowHeaders",
+            allowHeaders.split(',').any { it.trim().equals("X-Blitzkrieg-Client", ignoreCase = true) })
 
         val extBadHeaderPreflight = request(server.boundPort!!, "OPTIONS", "/v1/generate", headers = mapOf(
             "Origin" to ext,
@@ -73,6 +76,42 @@ class BridgeW17SecurityTest {
             "Access-Control-Request-Method" to "DELETE",
         ))
         assertEquals(403, extBadMethodPreflight.status)
+    }
+
+    @Test fun preflightAllowHeadersDeriveFromSameWhitelistAsRequestValidation() {
+        val server = newServer()
+        val port = server.boundPort!!
+        val ext = "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val expected = BridgeServer.CORS_ALLOW_HEADERS.map { it.lowercase() }.toSet()
+        assertTrue("Whitelist must include client header", "x-blitzkrieg-client" in expected)
+
+        for (header in BridgeServer.CORS_ALLOW_HEADERS + "X-BLITZKRIEG-CLIENT") {
+            val res = request(port, "OPTIONS", "/v1/generate", headers = mapOf(
+                "Origin" to ext,
+                "Access-Control-Request-Method" to "POST",
+                "Access-Control-Request-Headers" to header,
+            ))
+            assertEquals("Preflight must allow $header", 204, res.status)
+            val allow = res.headers["access-control-allow-headers"]!!.split(',').map { it.trim().lowercase() }.toSet()
+            assertEquals(expected, allow)
+            assertTrue(allow.contains("x-blitzkrieg-client"))
+        }
+
+        val combined = request(port, "OPTIONS", "/v1/generate", headers = mapOf(
+            "Origin" to ext,
+            "Access-Control-Request-Method" to "POST",
+            "Access-Control-Request-Headers" to BridgeServer.CORS_ALLOW_HEADERS.joinToString(", "),
+        ))
+        assertEquals(204, combined.status)
+        assertEquals(expected,
+            combined.headers["access-control-allow-headers"]!!.split(',').map { it.trim().lowercase() }.toSet())
+
+        val rejected = request(port, "OPTIONS", "/v1/generate", headers = mapOf(
+            "Origin" to ext,
+            "Access-Control-Request-Method" to "POST",
+            "Access-Control-Request-Headers" to "x-unlisted-header",
+        ))
+        assertEquals(403, rejected.status)
     }
 
     @Test fun nullOriginAndForbiddenSchemesNeverReceiveCorsAndDisallowedSchemesAre403() {

@@ -203,7 +203,11 @@ test("Q1 semantic chosen on risky page requires limitations presented and writes
     const out = await wf.loadContract();
     assert.equal(limitNotified, 1);
     assert.equal(out.contract.meta.risk.limitationsPresented, true);
-    assert.deepEqual(out.contract.meta.risk.semanticLimitCodes, policy.FEATURE_LIMIT_CODES ? out.contract.meta.risk.semanticLimitCodes : out.contract.meta.risk.semanticLimitCodes);
+    // #18: independent literal expectation (not derived from output itself) + negative exclusions.
+    assert.deepEqual(out.contract.meta.risk.semanticLimitCodes, ["OPAQUE_REGION", "FALLBACK_BLANK_REJECTED"]);
+    assert.ok(!out.contract.meta.risk.semanticLimitCodes.includes("BLEND_RASTERIZED"), "blend code must not appear for canvas+cross-origin-iframe risks");
+    assert.ok(!out.contract.meta.risk.semanticLimitCodes.includes("WIDE_GAMUT_L2"), "wide-gamut code must not appear without wide-gamut risk");
+    assert.ok(!out.contract.meta.risk.semanticLimitCodes.includes("FORCED_SPLIT"), "forced-split code must not appear in semantic limit codes");
     assert.ok(out.contract.meta.risk.semanticLimitCodes.includes("OPAQUE_REGION"));
     assert.ok(out.contract.losses.some(l => l.code === "MODE_SEMANTIC_LIMIT"));
     assert.equal(out.contract.attestation.status, "PARTIAL");
@@ -375,14 +379,24 @@ test("Q3 visual-complete fails closed without trusted surface; with provider sli
 
     const totalSourceHeight = c.pages.reduce((s, p) => s + p.blocks[0].sourceHeight, 0);
     assert.ok(totalSourceHeight <= hCap + 1, `captured height ${totalSourceHeight} exceeded H_cap ${hCap}`);
+    // #48: explicit known-text presence + paint-order assertions (no `|| true` tautology).
+    const allUnderlayTexts = [];
     for (const page of c.pages) {
       const els = page.blocks[0].elements;
       const rasterIdx = els.findIndex(e => e.type === "image" && e.role === "raster");
-      assert.ok(rasterIdx >= 0);
-      assert.ok(els.some(e => e.type === "text" && e.underlayText === true) || page.blocks[0].headings.length === 0 || true);
+      assert.ok(rasterIdx >= 0, "every visual-complete page carries a raster image op");
       const underlays = els.map((e, i) => ({ e, i })).filter(x => x.e.type === "text" && x.e.underlayText);
+      for (const u of underlays) allUnderlayTexts.push(u.e.text);
       assert.ok(underlays.every(x => x.i < rasterIdx), "all underlay text must precede raster image op");
     }
+    assert.ok(allUnderlayTexts.some(t => t.includes("Main Heading")), `known <h1> text missing from underlay text: ${JSON.stringify(allUnderlayTexts)}`);
+    assert.ok(allUnderlayTexts.some(t => t.includes("Overlay searchable sentence")), `known <p> text missing from underlay text: ${JSON.stringify(allUnderlayTexts)}`);
+    // Page 0 contains both source lines (their docY is 40); verify their on-page order precedes raster image.
+    const page0Els = c.pages[0].blocks[0].elements;
+    const page0RasterIdx = page0Els.findIndex(e => e.type === "image" && e.role === "raster");
+    const h1Idx = page0Els.findIndex(e => e.type === "text" && e.underlayText && e.text.includes("Main Heading"));
+    const pIdx = page0Els.findIndex(e => e.type === "text" && e.underlayText && e.text.includes("Overlay searchable sentence"));
+    assert.ok(h1Idx >= 0 && pIdx >= 0 && h1Idx < pIdx && pIdx < page0RasterIdx, `underlay text order/indices invalid on page 0: h1=${h1Idx}, p=${pIdx}, raster=${page0RasterIdx}`);
     const allFormNames = c.pages.flatMap(p => p.blocks[0].formFields || []).map(f => f.name);
     assert.ok(allFormNames.includes("q"));
 

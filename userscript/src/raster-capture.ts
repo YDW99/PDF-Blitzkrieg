@@ -16,6 +16,119 @@ import {
   fingerprintText,
 } from "./contract-v4";
 import type { LayoutHeading, LayoutFormField, LossItem } from "./contract-v4";
+import { detectCaptureRisks } from "./mode-policy";
+
+/** Kotlin Limits.IMAGE_BYTES: single decoded image resource must not exceed 5 MiB. */
+export const MAX_RASTER_IMAGE_BYTES = 5 * 1024 * 1024;
+const OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+const MAX_DOCUMENT_FRAMES = 400;
+const MAX_DETAILS_EXPAND = 500;
+
+interface CapturedRasterFrame extends RasterFrame {
+  /** Effective CSS height covered by this frame ([scrollY, scrollY + __coveredCss]); original viewportHeight is preserved. */
+  __coveredCss: number;
+}
+
+/** Exact decoded byte count from base64 length minus terminal '=' padding (ignores ASCII whitespace). */
+export function base64DecodedByteLength(base64: string): number {
+  let effective = 0;
+  let padding = 0;
+  for (let i = 0; i < base64.length; i++) {
+    const code = base64.charCodeAt(i);
+    if (code === 32 || code === 9 || code === 10 || code === 13) continue;
+    effective++;
+    if (code === 61) padding++;
+  }
+  return Math.max(0, Math.floor((effective * 3) / 4) - padding);
+}
+
+/** Trim trailing whitespace without regex backtracking (Sonar S8786); returns null for blank lines. */
+export function rasterLineTrimEnd(rawText: string): string | null {
+  const t = rawText.trimEnd();
+  return t.trim() ? t : null;
+}
+
+interface SliceEncodeOutcome {
+  resource: { mime: string; data: string } | null;
+  reencodedForBudget: boolean;
+  pixelRatio: number;
+  quality: number | null;
+  mime: string;
+}
+
+/**
+ * Encode one slice bitmap within MAX_RASTER_IMAGE_BYTES (5 MiB decoded). Tries original encoding first,
+ * then lower JPEG qualities (q85->q70->q50->q35), then spatial bitmap downscaling on a separate canvas
+ * (CSS sourceWidth/sourceHeight and element box are unchanged: fit="fill" maps back to the same source box).
+ * Never returns a resource whose base64 decodes to more than 5 MiB.
+ */
+function encodeSliceImageWithinBudget(
+  fullCanvas: HTMLCanvasElement,
+  encodeCanvas: HTMLCanvasElement,
+  imageFormat: "png" | "jpeg",
+  baseQuality: number,
+): SliceEncodeOutcome {
+  const baseMime = imageFormat === "jpeg" ? "image/jpeg" : "image/png";
+  const initialQuality = imageFormat === "jpeg" ? Math.min(1, Math.max(0.05, baseQuality || 0.85)) : null;
+  const extractBase64 = (dataUrl: string): string => {
+    const comma = dataUrl.indexOf(",");
+    return comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+  };
+  const tryEncode = (canvas: HTMLCanvasElement, mime: "image/png" | "image/jpeg", quality: number | null) => {
+    const dataUrl = quality !== null ? canvas.toDataURL(mime, quality) : canvas.toDataURL(mime);
+    const data = extractBase64(dataUrl);
+    return { data, bytes: base64DecodedByteLength(data), mime, quality };
+  };
+
+  const first = tryEncode(fullCanvas, baseMime, initialQuality);
+  if (first.bytes <= MAX_RASTER_IMAGE_BYTES) {
+    return { resource: { mime: first.mime, data: first.data }, reencodedForBudget: false, pixelRatio: 1, quality: initialQuality, mime: first.mime };
+  }
+
+  const drawScaled = (ratio: number): boolean => {
+    const w = Math.max(1, Math.round(fullCanvas.width * ratio));
+    const h = Math.max(1, Math.round(fullCanvas.height * ratio));
+    if (w < 1 || h < 1) return false;
+    encodeCanvas.width = w;
+    encodeCanvas.height = h;
+    const ectx = encodeCanvas.getContext("2d");
+    if (!ectx) return false;
+    try {
+      ectx.fillStyle = "#ffffff";
+      ectx.fillRect(0, 0, w, h);
+      ectx.drawImage(fullCanvas, 0, 0, fullCanvas.width, fullCanvas.height, 0, 0, w, h);
+      return true;
+    } catch { return false; }
+  };
+
+  if (imageFormat === "jpeg" && initialQuality !== null) {
+    for (const q of [0.85, 0.7, 0.5, 0.35]) {
+      if (q >= initialQuality - 1e-6) continue;
+      const r = tryEncode(fullCanvas, "image/jpeg", q);
+      if (r.bytes <= MAX_RASTER_IMAGE_BYTES) {
+        return { resource: { mime: r.mime, data: r.data }, reencodedForBudget: true, pixelRatio: 1, quality: q, mime: r.mime };
+      }
+    }
+  }
+
+  const ratios = [0.85, 0.7, 0.55, 0.4, 0.3, 0.2, 0.12];
+  for (const ratio of ratios) {
+    if (!drawScaled(ratio)) continue;
+    const q = imageFormat === "jpeg" ? 0.5 : null;
+    const r = tryEncode(encodeCanvas, baseMime, q);
+    if (r.bytes <= MAX_RASTER_IMAGE_BYTES) {
+      return { resource: { mime: r.mime, data: r.data }, reencodedForBudget: true, pixelRatio: ratio, quality: q, mime: r.mime };
+    }
+  }
+  if (drawScaled(0.08)) {
+    const q = imageFormat === "jpeg" ? 0.3 : null;
+    const r = tryEncode(encodeCanvas, baseMime, q);
+    if (r.bytes <= MAX_RASTER_IMAGE_BYTES) {
+      return { resource: { mime: r.mime, data: r.data }, reencodedForBudget: true, pixelRatio: 0.08, quality: q, mime: r.mime };
+    }
+  }
+  return { resource: null, reencodedForBudget: true, pixelRatio: 0, quality: null, mime: baseMime };
+}
 
 export interface RasterFrame {
   dataUrl: string;
@@ -132,7 +245,7 @@ function sampleBlankRows(canvas: HTMLCanvasElement): Uint8Array {
 
 type OverlayText = StructuredText & { __docTop: number };
 
-function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view: Window, options: RasterCaptureOptions, texts: OverlayText[], counter: { n: number }, depth: number): void {
+export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view: Window, options: RasterCaptureOptions, texts: OverlayText[], counter: { n: number }, depth: number): void {
   if (depth > 6) return;
   const walker = docOwner.createTreeWalker(rootNode, 4);
   let node = walker.nextNode();
@@ -142,7 +255,7 @@ function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view: Window
     const textNode = node as Text;
     const parent = textNode.parentElement;
     if (parent && (textNode.textContent || "").trim() && visibleTextParent(parent, view) &&
-      !parent.closest("script,style,noscript,svg,canvas,iframe,object,embed,#pdf-blitzkrieg-generate")) {
+      !parent.closest("script,style,noscript,svg,canvas,iframe,object,embed,#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style")) {
       const cs = view.getComputedStyle(parent);
       const fontSize = Number.parseFloat(cs.fontSize);
       if (!(fontSize >= 1 && fontSize <= 512)) {
@@ -154,8 +267,8 @@ function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view: Window
       const laidOut = textNodeLines(docOwner, textNode, options);
       for (const line of laidOut.lines) {
         const r = line.rect;
-        const t = line.text.replace(/\s+$/, "");
-        if (!t.trim()) continue;
+        const t = rasterLineTrimEnd(line.text);
+        if (t === null) continue;
         texts.push({
           type: "text", text: t.slice(0, 2_000),
           x: Math.max(0, Math.round(r.left + view.scrollX)),
@@ -218,33 +331,76 @@ export async function captureVisualCompleteDocument(document: Document, options:
   freezeStyle.textContent = "*,*::before,*::after{animation-play-state:paused!important;transition:none!important}";
   (document.head || document.documentElement).appendChild(freezeStyle);
 
-  const fixedRestores: Array<() => void> = [];
-  if (strategy === "document") {
-    for (const el of Array.from(document.querySelectorAll("*")).slice(0, 3000)) {
-      let cs: CSSStyleDeclaration;
-      try { cs = view.getComputedStyle(el); } catch { continue; }
-      if (cs.position !== "fixed") continue;
-      const htmlEl = el as HTMLElement;
-      if (!htmlEl.style) continue;
-      const r = htmlEl.getBoundingClientRect();
-      const oldPosition = htmlEl.style.position;
-      const oldTop = htmlEl.style.top;
-      const oldLeft = htmlEl.style.left;
-      htmlEl.style.position = "absolute";
-      htmlEl.style.top = `${r.top + view.scrollY}px`;
-      htmlEl.style.left = `${r.left + view.scrollX}px`;
-      fixedRestores.push(() => {
-        htmlEl.style.position = oldPosition;
-        htmlEl.style.top = oldTop;
-        htmlEl.style.left = oldLeft;
-      });
-    }
+  // #2: hide script UI before fixed->absolute conversion and before any screenshot.
+  const uiHideStyle = document.createElement("style");
+  uiHideStyle.setAttribute("data-pdf-blitzkrieg-hide-ui", "1");
+  uiHideStyle.textContent = `${OWN_UI_SELECTOR}{display:none!important}`;
+  (document.head || document.documentElement).appendChild(uiHideStyle);
+
+  const uiRestores: Array<() => void> = [];
+  for (const el of Array.from(document.querySelectorAll(OWN_UI_SELECTOR))) {
+    const htmlEl = el as HTMLElement;
+    if (!htmlEl.style) continue;
+    const oldDisplay = htmlEl.style.getPropertyValue("display");
+    const oldPriority = htmlEl.style.getPropertyPriority("display");
+    htmlEl.style.setProperty("display", "none", "important");
+    uiRestores.push(() => {
+      if (oldDisplay) htmlEl.style.setProperty("display", oldDisplay, oldPriority);
+      else htmlEl.style.removeProperty("display");
+    });
   }
 
+  const fixedRestores: Array<() => void> = [];
+  const stickyRestores: Array<() => void> = [];
+  const detailsRestores: Array<{ el: HTMLDetailsElement; open: boolean }> = [];
+
   try {
+    if (strategy === "document") {
+      for (const el of Array.from(document.querySelectorAll("*")).slice(0, 3000)) {
+        const htmlEl = el as HTMLElement;
+        if (typeof htmlEl.matches === "function" && (htmlEl.matches(OWN_UI_SELECTOR) || (htmlEl.closest && htmlEl.closest(OWN_UI_SELECTOR)))) continue;
+        let cs: CSSStyleDeclaration;
+        try { cs = view.getComputedStyle(el); } catch { continue; }
+        if (!htmlEl.style) continue;
+        if (cs.position === "fixed") {
+          const r = htmlEl.getBoundingClientRect();
+          const oldPosition = htmlEl.style.getPropertyValue("position");
+          const oldTop = htmlEl.style.getPropertyValue("top");
+          const oldLeft = htmlEl.style.getPropertyValue("left");
+          const posPri = htmlEl.style.getPropertyPriority("position");
+          const topPri = htmlEl.style.getPropertyPriority("top");
+          const leftPri = htmlEl.style.getPropertyPriority("left");
+          htmlEl.style.setProperty("position", "absolute", "important");
+          htmlEl.style.setProperty("top", `${r.top + view.scrollY}px`, "important");
+          htmlEl.style.setProperty("left", `${r.left + view.scrollX}px`, "important");
+          fixedRestores.push(() => {
+            if (oldPosition) htmlEl.style.setProperty("position", oldPosition, posPri); else htmlEl.style.removeProperty("position");
+            if (oldTop) htmlEl.style.setProperty("top", oldTop, topPri); else htmlEl.style.removeProperty("top");
+            if (oldLeft) htmlEl.style.setProperty("left", oldLeft, leftPri); else htmlEl.style.removeProperty("left");
+          });
+        } else if (cs.position === "sticky") {
+          // #38: stickyMode="in-flow" means sticky chrome stays at its natural document-flow position
+          // (position:relative; top:auto) instead of sticking to viewport top on every scrolled frame.
+          const oldPosition = htmlEl.style.getPropertyValue("position");
+          const oldTop = htmlEl.style.getPropertyValue("top");
+          const posPri = htmlEl.style.getPropertyPriority("position");
+          const topPri = htmlEl.style.getPropertyPriority("top");
+          htmlEl.style.setProperty("position", "relative", "important");
+          htmlEl.style.setProperty("top", "auto", "important");
+          stickyRestores.push(() => {
+            if (oldPosition) htmlEl.style.setProperty("position", oldPosition, posPri); else htmlEl.style.removeProperty("position");
+            if (oldTop) htmlEl.style.setProperty("top", oldTop, topPri); else htmlEl.style.removeProperty("top");
+          });
+        }
+      }
+    }
+
     if (interactionState === "expand-all") {
-      const details = Array.from(document.querySelectorAll("details:not([open])")).slice(0, 500) as HTMLDetailsElement[];
-      for (const d of details) d.open = true;
+      const details = Array.from(document.querySelectorAll("details:not([open])")).slice(0, MAX_DETAILS_EXPAND) as HTMLDetailsElement[];
+      for (const d of details) {
+        detailsRestores.push({ el: d, open: d.open });
+        d.open = true;
+      }
       loss({ code: "INTERACTION_LIMIT_DOC", count: Math.max(1, details.length), bbox: null, mechanism: "M2", severity: "info", reason: `expand-all envelope opened ${details.length} closed <details> statically; JS click-driven tabs/accordions are not simulated` });
     }
 
@@ -288,13 +444,19 @@ export async function captureVisualCompleteDocument(document: Document, options:
     const contentWidthPt = options.contentWidth && options.contentWidth > 0 ? options.contentWidth : 499;
     const idealSliceCssHeight = cssWidth * (contentHeightPt / Math.max(1, contentWidthPt));
 
-    const frames: RasterFrame[] = [];
+    const frames: CapturedRasterFrame[] = [];
     const decoded: HTMLImageElement[] = [];
     const decodeFn = options.decodeFrame || ((dataUrl: string) => decodeImage(view, dataUrl));
 
+    let actualCoveredCss = 0;
+    let documentFrameStalled = false;
+    let documentFrameCapHit = false;
+    let vpSeqStoppedByPCap = false;
+
     if (strategy === "document") {
       let y = 0;
-      while (y < capturedCssHeight - 0.5 && frames.length < 400) {
+      while (y < capturedCssHeight - 0.5) {
+        if (frames.length >= MAX_DOCUMENT_FRAMES) { documentFrameCapHit = true; break; }
         if (options.shouldCancel?.()) throw new Error("CANCELLED");
         const targetScroll = Math.max(0, Math.min(y, capturedCssHeight - vpCssH));
         view.scrollTo(0, targetScroll);
@@ -303,25 +465,38 @@ export async function captureVisualCompleteDocument(document: Document, options:
         if (!frame || !frame.dataUrl || frame.width < 1 || frame.height < 1) throw new Error("TRUSTED_FRAME_INVALID");
         const actualSy = Number.isFinite(frame.scrollY) ? frame.scrollY : targetScroll;
         const vpH = frame.viewportHeight || frame.height / (frame.width / (frame.viewportWidth || cssWidth));
+        if (!Number.isFinite(vpH) || vpH <= 0) throw new Error("TRUSTED_FRAME_INVALID");
         const effHeight = Math.min(vpH, capturedCssHeight - actualSy);
-        if (effHeight <= 0) break;
-        frames.push({ ...frame, scrollY: actualSy, viewportHeight: effHeight });
+        if (effHeight <= 0) { documentFrameStalled = true; break; }
+        // #39: keep original viewportHeight on frame; store effective covered CSS height separately.
+        frames.push({ ...frame, scrollY: actualSy, viewportHeight: vpH, __coveredCss: effHeight });
         decoded.push(await decodeFn(frame.dataUrl));
         const nextY = actualSy + effHeight;
-        if (nextY <= y + 0.5) break;
+        // #40: never treat uncovered regions as captured white pages. Non-budget stall or a coverage
+        // hole fails closed; frame-cap exit below plans slices over actualCoveredCss only.
+        if (nextY <= y + 0.5 || actualSy > actualCoveredCss + 0.5) {
+          documentFrameStalled = true;
+          break;
+        }
+        actualCoveredCss = Math.min(capturedCssHeight, Math.max(actualCoveredCss, nextY));
         y = nextY;
       }
       view.scrollTo(0, 0);
+      if (documentFrameStalled) throw new Error("TRUSTED_FRAME_STALLED");
     } else {
       const vpH = vpCssH;
-      for (let y = 0; y < capturedCssHeight - 0.5 && frames.length < pCap; y += vpH) {
+      for (let y = 0; y < capturedCssHeight - 0.5; y += vpH) {
+        if (frames.length >= pCap) { vpSeqStoppedByPCap = true; break; }
         if (options.shouldCancel?.()) throw new Error("CANCELLED");
         view.scrollTo(0, y);
         await wait(30);
         const frame = await provider.captureViewport({ scrollX: 0, scrollY: y, width: cssWidth, height: Math.ceil(vpH) });
+        if (!frame || !frame.dataUrl || frame.width < 1 || frame.height < 1) throw new Error("TRUSTED_FRAME_INVALID");
         const actualSy = Number.isFinite(frame.scrollY) ? frame.scrollY : y;
-        const effHeight = Math.min(vpH, capturedCssHeight - actualSy);
-        frames.push({ ...frame, scrollY: actualSy, viewportHeight: effHeight });
+        const origVpH = frame.viewportHeight || frame.height / (frame.width / (frame.viewportWidth || cssWidth)) || vpH;
+        const effHeight = Math.min(origVpH, capturedCssHeight - actualSy);
+        if (effHeight <= 0) break;
+        frames.push({ ...frame, scrollY: actualSy, viewportHeight: origVpH, __coveredCss: effHeight });
         decoded.push(await decodeFn(frame.dataUrl));
       }
       view.scrollTo(0, 0);
@@ -330,9 +505,10 @@ export async function captureVisualCompleteDocument(document: Document, options:
     if (!frames.length) throw new Error("TRUSTED_FRAME_EMPTY");
     const firstScale = frames[0].viewportWidth > 0 ? frames[0].width / frames[0].viewportWidth : 1;
     const pagePixelWidth = Math.max(1, Math.round(cssWidth * firstScale));
+    const coveragePlanCss = strategy === "document" ? Math.max(0, Math.min(capturedCssHeight, actualCoveredCss)) : capturedCssHeight;
 
     const blankCanvas = document.createElement("canvas");
-    const stripHeight = Math.max(1, Math.min(32_000, Math.ceil(capturedCssHeight)));
+    const stripHeight = Math.max(1, Math.min(32_000, Math.ceil(coveragePlanCss)));
     blankCanvas.width = 32;
     blankCanvas.height = stripHeight;
     let blankFlags: ReturnType<typeof sampleBlankRows> = new Uint8Array(stripHeight);
@@ -344,7 +520,16 @@ export async function captureVisualCompleteDocument(document: Document, options:
         for (let i = 0; i < frames.length; i++) {
           const f = frames[i], img = decoded[i];
           if (!img) continue;
-          bctx.drawImage(img, 0, 0, f.width, f.height, 0, Math.round(f.scrollY), 32, Math.max(1, Math.round(f.viewportHeight)));
+          // #39: blank analysis only samples the actually covered CSS interval [scrollY, scrollY+coveredCss]
+          // using the ORIGINAL viewportHeight pixel ratio (no vertical compression).
+          const drawTopCss = Math.max(0, f.scrollY);
+          const drawBottomCss = Math.min(coveragePlanCss, f.scrollY + f.__coveredCss);
+          if (drawBottomCss <= drawTopCss) continue;
+          const srcYRatio = f.height > 0 ? f.height / Math.max(0.001, f.viewportHeight) : 1;
+          const srcY = Math.max(0, Math.round((drawTopCss - f.scrollY) * srcYRatio));
+          if (srcY >= f.height) continue;
+          const srcH = Math.max(1, Math.min(Math.round((drawBottomCss - drawTopCss) * srcYRatio), f.height - srcY));
+          bctx.drawImage(img, 0, srcY, f.width, srcH, 0, Math.round(drawTopCss), 32, Math.max(1, Math.round(drawBottomCss - drawTopCss)));
         }
         blankFlags = sampleBlankRows(blankCanvas);
       }
@@ -355,14 +540,17 @@ export async function captureVisualCompleteDocument(document: Document, options:
     };
 
     let slicesPlan: Array<{ top: number; height: number; forced: boolean }>;
+    let sliceFrameMap: Array<number | null>;
     if (strategy === "viewport-sequence") {
-      slicesPlan = frames.map(f => ({ top: f.scrollY, height: f.viewportHeight, forced: false }));
+      slicesPlan = frames.map(f => ({ top: f.scrollY, height: f.__coveredCss, forced: false }));
+      sliceFrameMap = frames.map((_, idx) => idx);
     } else {
       const maxPagePt = Math.min(MAX_PAGE_PT, options.maxPageHeightPt && options.maxPageHeightPt > 0 ? options.maxPageHeightPt : MAX_PAGE_PT);
       const scalePtPerCss = contentWidthPt / cssWidth;
       const maxSliceCssByPage = (maxPagePt * 0.999) / Math.max(0.01, scalePtPerCss);
       const sliceCssLimit = Math.max(16, Math.min(idealSliceCssHeight, maxSliceCssByPage));
-      slicesPlan = planRasterSlices(capturedCssHeight, sliceCssLimit, isBlankSourceRow).slices;
+      slicesPlan = planRasterSlices(coveragePlanCss, sliceCssLimit, isBlankSourceRow).slices;
+      sliceFrameMap = slicesPlan.map(() => null);
     }
 
     // Re-measure after frame capture: infinite feeds can keep appending while we scroll for frames.
@@ -373,10 +561,12 @@ export async function captureVisualCompleteDocument(document: Document, options:
       document.body.getBoundingClientRect().bottom + view.scrollY,
     ));
     const totalObservedDocHeight = Math.max(docHeight, finalDocHeight, 1);
-    const pCapTruncated = slicesPlan.length > pCap;
-    let truncatedByCap = capturedCssHeight < totalObservedDocHeight - 0.5 || pCapTruncated;
-    if (pCapTruncated) {
+    const pCapCountExceeded = slicesPlan.length > pCap;
+    const pCapTruncated = pCapCountExceeded || vpSeqStoppedByPCap;
+    let truncatedByCap = capturedCssHeight < totalObservedDocHeight - 0.5 || pCapTruncated || coveragePlanCss < capturedCssHeight - 0.5;
+    if (slicesPlan.length > pCap) {
       slicesPlan = slicesPlan.slice(0, pCap);
+      sliceFrameMap = sliceFrameMap.slice(0, pCap);
     }
     const lastSlice = slicesPlan[slicesPlan.length - 1];
     const lastEnd = lastSlice ? lastSlice.top + lastSlice.height : 0;
@@ -384,7 +574,11 @@ export async function captureVisualCompleteDocument(document: Document, options:
     if (effectiveHeightCss < totalObservedDocHeight - 0.5) truncatedByCap = true;
     const stopReason: "complete" | "h-cap" | "p-cap" | "budget" = !truncatedByCap
       ? "complete"
-      : (effectiveHeightCss >= hCap - 0.5 ? "h-cap" : (pCapTruncated ? "p-cap" : "budget"));
+      : (vpSeqStoppedByPCap
+        ? "p-cap"
+        : (effectiveHeightCss >= hCap - 0.5 && !documentFrameCapHit
+          ? "h-cap"
+          : (pCapCountExceeded && !documentFrameCapHit ? "p-cap" : "budget")));
     if (truncatedByCap) {
       const coveragePct = (Math.min(1, effectiveHeightCss / totalObservedDocHeight) * 100).toFixed(2);
       loss({
@@ -398,8 +592,19 @@ export async function captureVisualCompleteDocument(document: Document, options:
     if (imageFormat === "jpeg") {
       loss({ code: "LOSSY_ENCODING", count: 1, bbox: { x: 0, y: 0, width: cssWidth, height: Math.max(1, effectiveHeightCss) }, mechanism: "M10", severity: "degraded", reason: "Visual-complete pages encoded with JPEG lossy option; E_vis must use measured MAD/delta>8, never assumed lossless" });
     }
-    if (fixedRestores.length) {
-      loss({ code: "ENVELOPE_POLICY_APPLIED", count: fixedRestores.length, bbox: null, mechanism: "M7", severity: "info", reason: `document envelope converted ${fixedRestores.length} fixed elements to in-flow absolute positions so fixed chrome is retained once` });
+    if (fixedRestores.length || stickyRestores.length) {
+      loss({
+        code: "ENVELOPE_POLICY_APPLIED", count: fixedRestores.length + stickyRestores.length, bbox: null, mechanism: "M7", severity: "info",
+        reason: `document envelope converted ${fixedRestores.length} fixed elements to in-flow absolute positions (retained once) and ${stickyRestores.length} sticky elements to in-flow relative positions (top:auto, not repeated per viewport)`,
+      });
+    }
+    // #21: wide-gamut pages are output under sRGB reference with explicit L2 ledger in visual-complete too.
+    let wideGamutDetected = Boolean(options.riskRecord?.riskFeatures && options.riskRecord.riskFeatures.includes("wide-gamut-color"));
+    if (!wideGamutDetected) {
+      try { wideGamutDetected = detectCaptureRisks(document).wideGamutDetected; } catch { wideGamutDetected = false; }
+    }
+    if (wideGamutDetected) {
+      loss({ code: "WIDE_GAMUT_L2", count: 1, bbox: null, mechanism: "M9", severity: "warn", category: "F5", reason: "Page uses display-p3/rec2020 wide-gamut colours; captured under default sRGB reference with gamut mapping/clipping (L2). Wide-gamut ICC capture remains gated on device+viewer verification." });
     }
 
     const overlayTexts = collectOverlayTexts(document, options);
@@ -424,124 +629,172 @@ export async function captureVisualCompleteDocument(document: Document, options:
     const resources: ExtractionResult["contract"]["resources"] = {};
     const pages: ExtractionResult["contract"]["pages"] = [];
     let blankUniformSlices = 0;
+    let budgetOmittedSlices = 0;
+    let cappedHeadingsForms = 0;
 
     const sliceCanvas = document.createElement("canvas");
-    for (let i = 0; i < slicesPlan.length; i++) {
-      if (options.shouldCancel?.()) throw new Error("CANCELLED");
-      const s = slicesPlan[i];
-      if (s.top >= effectiveHeightCss - 0.01) break;
-      const sliceH = Math.round(Math.min(s.height, effectiveHeightCss - s.top) * 1000) / 1000;
-      if (sliceH <= 0.5) continue;
-      const pxH = Math.max(1, Math.round(sliceH * firstScale));
-      sliceCanvas.width = pagePixelWidth;
-      sliceCanvas.height = pxH;
-      const ctx = sliceCanvas.getContext("2d");
-      if (!ctx) throw new Error("TRUSTED_SURFACE_UNAVAILABLE");
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+    const encodeCanvas = document.createElement("canvas");
+    try {
+      for (let i = 0; i < slicesPlan.length; i++) {
+        if (options.shouldCancel?.()) throw new Error("CANCELLED");
+        const s = slicesPlan[i];
+        if (s.top >= effectiveHeightCss - 0.01) break;
+        const sliceH = Math.round(Math.min(s.height, effectiveHeightCss - s.top) * 1000) / 1000;
+        if (sliceH <= 0.5) continue;
+        const pxH = Math.max(1, Math.round(sliceH * firstScale));
+        sliceCanvas.width = pagePixelWidth;
+        sliceCanvas.height = pxH;
+        const ctx = sliceCanvas.getContext("2d");
+        if (!ctx) throw new Error("TRUSTED_SURFACE_UNAVAILABLE");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
 
-      for (let fi = 0; fi < frames.length; fi++) {
-        const f = frames[fi];
-        const fEnd = f.scrollY + f.viewportHeight;
-        if (fEnd <= s.top + 0.001 || f.scrollY >= s.top + sliceH - 0.001) continue;
-        const overlapTop = Math.max(s.top, f.scrollY);
-        const overlapBottom = Math.min(s.top + sliceH, fEnd);
-        const srcYRatio = f.height > 0 ? f.height / Math.max(0.001, f.viewportHeight) : 1;
-        const srcXRatio = f.width > 0 ? f.width / Math.max(1, f.viewportWidth || cssWidth) : firstScale;
-        const sy = Math.max(0, Math.round((overlapTop - f.scrollY) * srcYRatio));
-        const sh = Math.max(1, Math.min(f.height - sy, Math.round((overlapBottom - overlapTop) * srcYRatio)));
-        const dy = Math.round((overlapTop - s.top) * firstScale);
-        const dh = Math.max(1, Math.round((overlapBottom - overlapTop) * firstScale));
-        try { ctx.drawImage(decoded[fi], 0, sy, Math.min(f.width, Math.round(cssWidth * srcXRatio)), sh, 0, dy, sliceCanvas.width, dh); } catch { /* keep background */ }
-      }
-
-      let sliceStd = 0;
-      try {
-        const data = ctx.getImageData(0, 0, sliceCanvas.width, sliceCanvas.height).data;
-        let sum = 0, sumSq = 0, n = 0;
-        for (let p = 0; p < data.length; p += 64) {
-          const luma = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
-          sum += luma; sumSq += luma * luma; n++;
+        // #42: viewport-sequence page i only draws its mapped frame frames[sliceFrameMap[i]];
+        // document strategy keeps multi-frame stitching across overlapping covered bands.
+        const frameIndices: number[] = strategy === "viewport-sequence"
+          ? (sliceFrameMap[i] !== null && sliceFrameMap[i] !== undefined ? [sliceFrameMap[i] as number] : [])
+          : frames.map((_, idx) => idx);
+        for (const fi of frameIndices) {
+          const f = frames[fi];
+          const img = decoded[fi];
+          if (!f || !img) continue;
+          const coveredCss = Math.max(0, Math.min(f.__coveredCss, f.viewportHeight));
+          const fEnd = f.scrollY + coveredCss;
+          if (fEnd <= s.top + 0.001 || f.scrollY >= s.top + sliceH - 0.001) continue;
+          const overlapTop = Math.max(s.top, f.scrollY);
+          const overlapBottom = Math.min(s.top + sliceH, fEnd);
+          if (overlapBottom <= overlapTop + 0.0005) continue;
+          // #39: srcYRatio uses ORIGINAL f.viewportHeight, not coveredCss/effHeight.
+          const srcYRatio = f.height > 0 ? f.height / Math.max(0.001, f.viewportHeight) : firstScale;
+          const srcXRatio = f.width > 0 ? f.width / Math.max(1, f.viewportWidth || cssWidth) : firstScale;
+          const sy = Math.max(0, Math.round((overlapTop - f.scrollY) * srcYRatio));
+          if (sy >= f.height) continue;
+          const sh = Math.max(1, Math.min(Math.round((overlapBottom - overlapTop) * srcYRatio), f.height - sy));
+          const dy = Math.max(0, Math.round((overlapTop - s.top) * firstScale));
+          const dh = Math.max(1, Math.round((overlapBottom - overlapTop) * firstScale));
+          try { ctx.drawImage(img, 0, sy, Math.min(f.width, Math.round(cssWidth * srcXRatio)), sh, 0, dy, sliceCanvas.width, dh); } catch { /* keep background */ }
         }
-        const mean = n ? sum / n : 0;
-        sliceStd = n ? Math.sqrt(Math.max(0, sumSq / n - mean * mean)) : 0;
-        if (sliceStd < 1.0) blankUniformSlices++;
-      } catch { /* unmeasured */ }
 
-      const dataUrl = imageFormat === "jpeg"
-        ? sliceCanvas.toDataURL("image/jpeg", options.jpegQuality || 0.85)
-        : sliceCanvas.toDataURL("image/png");
-      const comma = dataUrl.indexOf(",");
-      const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
-      const ref = `img://raster-${i}`;
-      resources[ref] = { mime: imageFormat === "jpeg" ? "image/jpeg" : "image/png", data: base64 };
+        let sliceStd = 0;
+        try {
+          const data = ctx.getImageData(0, 0, sliceCanvas.width, sliceCanvas.height).data;
+          let sum = 0, sumSq = 0, n = 0;
+          for (let p = 0; p < data.length; p += 64) {
+            const luma = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
+            sum += luma; sumSq += luma * luma; n++;
+          }
+          const mean = n ? sum / n : 0;
+          sliceStd = n ? Math.sqrt(Math.max(0, sumSq / n - mean * mean)) : 0;
+          if (sliceStd < 1.0) blankUniformSlices++;
+        } catch { /* unmeasured */ }
 
-      const underlay: StructuredText[] = [];
-      for (const t of overlayTexts) {
-        const docY = t.__docTop;
-        if (docY < s.top - 0.5 || docY >= s.top + sliceH - 0.5) continue;
-        const copy: Record<string, unknown> = { ...t };
-        delete copy.__docTop;
-        const localY = Math.max(0, docY - s.top);
-        const localH = Math.min(t.height, sliceH - localY);
-        if (localH < 1) continue;
-        copy.y = Math.round(localY * 1000) / 1000;
-        copy.height = Math.round(localH * 1000) / 1000;
-        underlay.push(copy as unknown as StructuredText);
+        // #20: never place a >5 MiB decoded image into contract.resources.
+        const encoded = encodeSliceImageWithinBudget(sliceCanvas, encodeCanvas, imageFormat, options.jpegQuality || 0.85);
+        const ref = `img://raster-${i}`;
+        let rasterPlaced = false;
+        if (encoded.resource) {
+          resources[ref] = encoded.resource;
+          rasterPlaced = true;
+          if (encoded.reencodedForBudget) {
+            loss({
+              code: "LOSSY_ENCODING", count: 1,
+              bbox: { x: 0, y: Math.round(s.top * 1000) / 1000, width: cssWidth, height: sliceH },
+              mechanism: "M10", severity: "degraded", sliceIndex: i,
+              reason: `Slice ${i} exceeded 5 MiB at original encoding; re-encoded${encoded.quality !== null ? ` at JPEG quality ${encoded.quality}` : " as PNG"} with bitmap pixel scale ${encoded.pixelRatio} (spatial downsampling/lossy compression; sourceWidth/sourceHeight and CSS box unchanged via fit=fill)`,
+            });
+          }
+        } else {
+          budgetOmittedSlices++;
+          loss({
+            code: "BUDGET_IMAGE_BYTES", count: 1,
+            bbox: { x: 0, y: Math.round(s.top * 1000) / 1000, width: cssWidth, height: sliceH },
+            mechanism: "M5", severity: "degraded", sliceIndex: i,
+            reason: `Slice ${i} raster bitmap still exceeds 5 MiB (Limits.IMAGE_BYTES) after JPEG quality reduction and bitmap downsampling; raster image element and resource omitted to avoid App 413 IMAGE_LIMIT_EXCEEDED`,
+          });
+          warnings.push(`切片 ${i} 降质与降采样后仍超过单图 5 MiB 上限，已省略栅格图元素与资源并记 BUDGET_IMAGE_BYTES 账本（attestation 非 PASS）`);
+        }
+
+        const underlay: StructuredText[] = [];
+        for (const t of overlayTexts) {
+          const docY = t.__docTop;
+          if (docY < s.top - 0.5 || docY >= s.top + sliceH - 0.5) continue;
+          if (t.x >= cssWidth - 0.5) continue;
+          const copy: Record<string, unknown> = { ...t };
+          delete copy.__docTop;
+          const localY = Math.max(0, docY - s.top);
+          const localH = Math.min(t.height, sliceH - localY);
+          if (localH < 1) continue;
+          copy.y = Math.round(localY * 1000) / 1000;
+          copy.height = Math.round(localH * 1000) / 1000;
+          copy.width = Math.max(1, Math.round(Math.min(t.width, cssWidth - t.x) * 1000) / 1000);
+          underlay.push(copy as unknown as StructuredText);
+        }
+
+        const pageHeadings: LayoutHeading[] = [];
+        for (const h of headings) {
+          if (h.docY < s.top - 0.5 || h.docY >= s.top + sliceH) continue;
+          if (pageHeadings.length >= 200) { cappedHeadingsForms++; continue; }
+          pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1000) / 1000 });
+        }
+
+        const formFields: LayoutFormField[] = [];
+        const usedFormNames = new Set<string>();
+        for (const item of overlayForms.items) {
+          if (item.docY < s.top - 0.5 || item.docY >= s.top + sliceH) continue;
+          if (formFields.length >= 200) { cappedHeadingsForms++; continue; }
+          let name = item.field.name;
+          let suffix = 2;
+          while (usedFormNames.has(name)) name = `${item.field.name.slice(0, 110)}__${suffix++}`;
+          usedFormNames.add(name);
+          const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - s.top));
+          const fx = Math.max(0, Math.min(Math.max(0, cssWidth - 1), item.field.rect.x));
+          const fw = Math.max(0.5, Math.min(item.field.rect.width, cssWidth - fx));
+          formFields.push({
+            ...item.field,
+            name,
+            rect: {
+              x: Math.round(fx * 1000) / 1000,
+              y: Math.round(localY * 1000) / 1000,
+              width: Math.round(fw * 1000) / 1000,
+              height: Math.round(Math.max(0.5, Math.min(item.heightCss, sliceH - localY)) * 1000) / 1000,
+            },
+          });
+        }
+
+        if (s.forced && strategy !== "viewport-sequence") {
+          // #43: FORCED_SPLIT bbox marks the actual cut position (s.top + sliceH), not slice start.
+          const cutY = Math.max(0, Math.round(Math.min(s.top + sliceH, Math.max(0, effectiveHeightCss - 1)) * 1000) / 1000);
+          loss({
+            code: "FORCED_SPLIT", count: 1,
+            bbox: { x: 0, y: cutY, width: cssWidth, height: 1 },
+            mechanism: "M6", severity: "warn", sliceIndex: i,
+            reason: `Forced raster slice cut at document y=${cutY}px (after ${Math.round(sliceH)}px slice) because no blank row existed before page-height limit`,
+          });
+        }
+
+        pages.push({ blocks: [{
+          type: "layout", sourceWidth: cssWidth, sourceHeight: sliceH,
+          elements: [
+            ...underlay,
+            ...(rasterPlaced ? [{ type: "image" as const, ref, x: 0, y: 0, width: cssWidth, height: sliceH, role: "raster" as const, fit: "fill" as const, radius: 0 }] : []),
+          ],
+          links: linkLayout.links[i] || [],
+          destinations: linkLayout.destinations[i] || [],
+          headings: pageHeadings,
+          formFields,
+        }] });
+        options.onProgress?.(i + 1, slicesPlan.length, "pages");
       }
-
-      const pageHeadings: LayoutHeading[] = [];
-      for (const h of headings) {
-        if (h.docY < s.top - 0.5 || h.docY >= s.top + sliceH) continue;
-        pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1000) / 1000 });
-      }
-
-      const formFields: LayoutFormField[] = [];
-      const usedFormNames = new Set<string>();
-      for (const item of overlayForms.items) {
-        if (item.docY < s.top - 0.5 || item.docY >= s.top + sliceH) continue;
-        let name = item.field.name;
-        let suffix = 2;
-        while (usedFormNames.has(name)) name = `${item.field.name.slice(0, 110)}__${suffix++}`;
-        usedFormNames.add(name);
-        const localY = Math.max(0, item.docY - s.top);
-        formFields.push({
-          ...item.field,
-          name,
-          rect: {
-            x: item.field.rect.x,
-            y: Math.round(localY * 1000) / 1000,
-            width: Math.min(item.field.rect.width, cssWidth),
-            height: Math.round(Math.max(0.5, Math.min(item.heightCss, sliceH - localY)) * 1000) / 1000,
-          },
-        });
-      }
-
-      if (s.forced && strategy !== "viewport-sequence") {
-        loss({
-          code: "FORCED_SPLIT", count: 1,
-          bbox: { x: 0, y: Math.max(0, s.top), width: cssWidth, height: 1 },
-          mechanism: "M6", severity: "warn", sliceIndex: i,
-          reason: `Forced raster slice cut after ${Math.round(sliceH)}px because no blank row existed before page-height limit`,
-        });
-      }
-
-      pages.push({ blocks: [{
-        type: "layout", sourceWidth: cssWidth, sourceHeight: sliceH,
-        elements: [
-          ...underlay,
-          { type: "image", ref, x: 0, y: 0, width: cssWidth, height: sliceH, role: "raster", fit: "fill", radius: 0 },
-        ],
-        links: linkLayout.links[i] || [],
-        destinations: linkLayout.destinations[i] || [],
-        headings: pageHeadings,
-        formFields,
-      }] });
-      options.onProgress?.(i + 1, slicesPlan.length, "pages");
+    } finally {
+      sliceCanvas.width = 1;
+      sliceCanvas.height = 1;
+      encodeCanvas.width = 1;
+      encodeCanvas.height = 1;
     }
-    sliceCanvas.width = 1;
-    sliceCanvas.height = 1;
 
+    if (cappedHeadingsForms > 0) {
+      loss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingsForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingsForms} raster overlay headings/form fields exceeded 200-per-page limit and were omitted` });
+    }
     if (!pages.length) throw new Error("EMPTY_PAGE");
     const coverageRatio = totalObservedDocHeight > 0 ? Math.min(1, effectiveHeightCss / totalObservedDocHeight) : 1;
     const envelope = buildDefaultEnvelope({
@@ -558,7 +811,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
     const finalLosses = finalizeLosses(losses);
     const attestation = {
-      status: "NOT_RUN" as const,
+      status: budgetOmittedSlices > 0 ? ("PARTIAL" as const) : ("NOT_RUN" as const),
       scope: "reference-raster" as const,
       referenceRasterizer: "",
       dpi: 0,
@@ -600,7 +853,17 @@ export async function captureVisualCompleteDocument(document: Document, options:
     for (let i = fixedRestores.length - 1; i >= 0; i--) {
       try { fixedRestores[i](); } catch { /* ignore */ }
     }
+    for (let i = stickyRestores.length - 1; i >= 0; i--) {
+      try { stickyRestores[i](); } catch { /* ignore */ }
+    }
+    for (let i = uiRestores.length - 1; i >= 0; i--) {
+      try { uiRestores[i](); } catch { /* ignore */ }
+    }
+    for (let i = detailsRestores.length - 1; i >= 0; i--) {
+      try { detailsRestores[i].el.open = detailsRestores[i].open; } catch { /* ignore */ }
+    }
     view.scrollTo(0, 0);
     if (freezeStyle.parentNode) freezeStyle.parentNode.removeChild(freezeStyle);
+    if (uiHideStyle.parentNode) uiHideStyle.parentNode.removeChild(uiHideStyle);
   }
 }

@@ -249,6 +249,9 @@ object ContractV4Schema {
         if (a.linkCoverage != null && a.linkCoverage > 1.0) throw ContractException("linkCoverage > 1")
         if (a.deltaGt8Ratio != null && a.deltaGt8Ratio > 1.0) throw ContractException("deltaGt8Ratio > 1")
         if (a.textBboxCrossings != null && a.textBboxCrossings < 0) throw ContractException("Negative textBboxCrossings")
+        if (a.scope == "contract-geometry" && a.status == "PASS" && a.textBboxCrossings != null && a.textBboxCrossings > 0) {
+            throw ContractException("contract-geometry PASS forbids textBboxCrossings > 0")
+        }
         if (a.blankPages != null && a.blankPages < 0) throw ContractException("Negative blankPages")
         if (a.blankFallbacksAccepted < 0) throw ContractException("Negative blankFallbacksAccepted")
         if (a.notes.size > 30) throw ContractException("Too many attestation notes")
@@ -286,8 +289,13 @@ object ContractV4Schema {
                 throw ContractException("Invalid form field value")
             }
             requireSingleLine(field.label, 500, "form field label", allowBlank = true)
-            if (field.options.size > 200 || field.options.any { it.isBlank() || it.length > 500 || it.any { ch -> ch.code < 0x20 } }) {
+            if (field.options.size > 200 || field.options.any {
+                    it.isBlank() || it.length > 500 || it.any { ch -> ch.code < 0x20 || ch.code == 0x7f }
+                }) {
                 throw ContractException("Invalid form field options")
+            }
+            if (field.fieldType == "dropdown" && field.options.isEmpty() && field.value.isNotEmpty()) {
+                throw ContractException("Dropdown field with empty options must have an empty value")
             }
             if (field.fieldType in setOf("radio", "dropdown") && field.options.isNotEmpty() && field.value !in field.options) {
                 throw ContractException("Form field value not in options for ${field.name}")

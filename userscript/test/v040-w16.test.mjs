@@ -67,6 +67,12 @@ test("W16-2 元素 alpha 反证：rgba 的 #AARRGGBB 保留与 CSS opacity 字�
   } finally { dom.window.close(); }
 });
 
+// CSS 层叠正确顺序：LOW 背景 rect -> LOW 文本 -> HIGH 背景 rect -> HIGH 文本（rLo < tLo < rHi < tHi）。
+function stackOrderConsistent({ rLo, rHi, tLo, tHi }) {
+  if (![rLo, rHi, tLo, tHi].every(Number.isInteger)) return false;
+  return rLo >= 0 && rLo < tLo && tLo < rHi && rHi < tHi && rLo < rHi && tLo < tHi;
+}
+
 test("W16-3 层叠反证：.stack 中 DOM 先 HIGH(z9) 后 LOW(z1) 时 rect 与 text 顺序一致为 LOW→HIGH", async () => {
   const { dom, document } = layoutDom(`
     <div id="box" style="position:relative;width:300px;height:200px">
@@ -96,6 +102,16 @@ test("W16-3 层叠反证：.stack 中 DOM 先 HIGH(z9) 后 LOW(z1) 时 rect 与 
     assert.ok(rHi >= 0 && rLo >= 0 && tHi >= 0 && tLo >= 0, JSON.stringify(els.map(e => [e.type, e.fill || e.text])));
     assert.ok(rLo < rHi, `rect order LOW before HIGH failed: rLo=${rLo}, rHi=${rHi}`);
     assert.ok(tLo < tHi, `text order LOW before HIGH failed: tLo=${tLo}, tHi=${tHi}`);
+    // #46: also verify background rect vs text relative order (rLo < tLo < rHi), not just two sub-sequences.
+    assert.ok(rLo < tLo && tLo < rHi, `background/text interleave failed (need rLo < tLo < rHi): rLo=${rLo}, tLo=${tLo}, rHi=${rHi}`);
+    assert.ok(rLo < tLo && tLo < rHi && rHi < tHi, `full stack order LOW-rect < LOW-text < HIGH-rect < HIGH-text failed: ${JSON.stringify({ rLo, tLo, rHi, tHi })}`);
+    assert.ok(stackOrderConsistent({ rLo, rHi, tLo, tHi }), "stackOrderConsistent accepts real correct order");
+    // Negative cases: reversed/wrong orders must all be judged invalid by the same predicate.
+    assert.equal(stackOrderConsistent({ rLo: rHi, rHi: rLo, tLo: tHi, tHi: tLo }), false, "swapped HIGH-before-LOW order must fail");
+    assert.equal(stackOrderConsistent({ rLo: 0, rHi: 1, tLo: 2, tHi: 3 }), false, "rects-first grouping (tLo after rHi) must fail");
+    assert.equal(stackOrderConsistent({ rLo: 2, rHi: 0, tLo: 3, tHi: 1 }), false, "HIGH before LOW order must fail");
+    assert.equal(stackOrderConsistent({ rLo: 0, rHi: 2, tLo: 3, tHi: 1 }), false, "tLo after tHi must fail");
+    assert.equal(stackOrderConsistent({ rLo: 1, rHi: 3, tLo: 0, tHi: 2 }), false, "tLo before its own background rLo must fail");
   } finally { dom.window.close(); }
 });
 
@@ -162,8 +178,58 @@ test("W16-6 冻结态哈希反证：相同输入两次指纹一致，不同内�
   assert.equal(env.pCap, 200);
 });
 
-test("W16-extra（§3.5 第 7 行口径）单渲染器闭包不等于跨查看器一致：采集侧不伪造 reference-raster PASS", () => {
+// Mirror of ContractV4Schema.validateAttestation acceptance rules used to judge positive and negative fixtures.
+function attestationAcceptedBySchema(a) {
+  if (!a || typeof a !== "object") return false;
+  if (!["PASS", "PARTIAL", "NOT_RUN", "REFUSED"].includes(a.status)) return false;
+  if (!["contract-geometry", "reference-raster"].includes(a.scope)) return false;
+  const dpi = a.dpi ?? 0;
+  if (typeof dpi !== "number" || !Number.isFinite(dpi) || dpi < 0 || dpi > 1200) return false;
+  for (const v of [a.mad, a.deltaGt8Ratio, a.textNodeRecall, a.linkCoverage]) {
+    if (v !== undefined && v !== null && (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1)) return false;
+  }
+  if (a.textBboxCrossings !== undefined && a.textBboxCrossings !== null && (!Number.isInteger(a.textBboxCrossings) || a.textBboxCrossings < 0)) return false;
+  if (a.status === "PASS" && a.scope === "reference-raster") {
+    const bfa = a.blankFallbacksAccepted ?? 0;
+    if (!a.referenceRasterizer || !dpi || a.mad === null || a.mad === undefined || a.deltaGt8Ratio === null || a.deltaGt8Ratio === undefined) return false;
+    if (a.mad > (1 / 255) + 1e-9 || a.deltaGt8Ratio > 0.001 || bfa !== 0) return false;
+  }
+  if (a.status === "PASS" && a.scope === "contract-geometry" && typeof a.textBboxCrossings === "number" && a.textBboxCrossings > 0) return false;
+  return true;
+}
+
+test("W16-extra（§3.5 第 7 行口径）真实采集 attestation 不自报像素 MAD；坏 attestation 反例被拒绝 (#47)", async () => {
+  // Auxiliary manual fixture checks retained from original test (NOT primary evidence).
   const att = { status: "NOT_RUN", scope: "reference-raster", mad: null, deltaGt8Ratio: null, notes: ["cross-viewer G5 NOT_RUN"] };
   assert.equal(att.scope, "reference-raster");
   assert.notEqual(att.status, "PASS");
+
+  // Primary evidence: attestation produced by a REAL captureStructuredDocument call.
+  const { dom, document } = layoutDom(`<p id="p" style="font-size:16px">真实采集证明字段验证</p>`);
+  try {
+    document.getElementById("p").getBoundingClientRect = () => rect(10, 20, 300, 24);
+    document.createRange = () => {
+      let n = null;
+      return {
+        selectNodeContents(x) { n = x; }, setStart(x) { n = x; }, setEnd() {},
+        getClientRects() { return n && n.parentElement ? [n.parentElement.getBoundingClientRect()] : []; },
+        getBoundingClientRect() { return n && n.parentElement ? n.parentElement.getBoundingClientRect() : rect(0, 0, 0, 0); },
+      };
+    };
+    const r = await captureStructuredDocument(document, {});
+    const realAtt = r.contract.attestation;
+    assert.equal(realAtt.scope, "contract-geometry", "semantic capture reports contract-geometry scope");
+    assert.ok(["PASS", "PARTIAL", "NOT_RUN"].includes(realAtt.status));
+    assert.equal(realAtt.mad, null, "real capture must never fabricate pixel MAD");
+    assert.equal(realAtt.deltaGt8Ratio, null, "real capture must never fabricate delta>8 ratio");
+    assert.equal(realAtt.textBboxCrossings, 0, "clean single-paragraph capture has zero text bbox crossings");
+    assert.ok(!(realAtt.status === "PASS" && realAtt.scope === "reference-raster"), "never claims reference-raster PASS without external render-back");
+    assert.ok(attestationAcceptedBySchema(realAtt), `schema must accept real captured attestation: ${JSON.stringify(realAtt)}`);
+
+    // Auxiliary negative cases: bad hand-built attestations are rejected by the schema rules.
+    assert.equal(attestationAcceptedBySchema({ status: "PASS", scope: "reference-raster", mad: null, deltaGt8Ratio: null, dpi: 0 }), false, "reference-raster PASS without measured fields rejected");
+    assert.equal(attestationAcceptedBySchema({ status: "PASS", scope: "reference-raster", referenceRasterizer: "skia", dpi: 96, mad: 0.05, deltaGt8Ratio: 0, blankFallbacksAccepted: 0 }), false, "reference-raster PASS exceeding MAD threshold rejected");
+    assert.equal(attestationAcceptedBySchema({ status: "PASS", scope: "contract-geometry", textBboxCrossings: 3, mad: null, deltaGt8Ratio: null }), false, "contract-geometry PASS with textBboxCrossings>0 rejected");
+    assert.equal(attestationAcceptedBySchema({ status: "MAYBE", scope: "contract-geometry" }), false, "unknown status rejected");
+  } finally { dom.window.close(); }
 });

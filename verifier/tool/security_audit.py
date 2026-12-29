@@ -10,11 +10,14 @@ the affected rule becomes status="fail" and this script exits 1.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+NSC_NAME_RE = re.compile(r"^[A-Za-z0-9_.]+$")
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def read(path: Path) -> str:
@@ -23,6 +26,121 @@ def read(path: Path) -> str:
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_network_security_xml(xml_path: Path) -> dict:
+    """Evaluate cleartext policy predicates on a specific parsed network security config XML."""
+    out = {"base_cleartext_blocked": False, "cleartext_only_loopback": False}
+    try:
+        ns_xml = ET.parse(xml_path).getroot()
+    except Exception:
+        return out
+    base_cfg = ns_xml.find("base-config")
+    out["base_cleartext_blocked"] = base_cfg is not None and base_cfg.get("cleartextTrafficPermitted") == "false"
+    allowed_domains = [
+        (d.text or "").strip() for d in ns_xml.findall(".//domain-config[@cleartextTrafficPermitted='true']/domain")
+    ]
+    out["cleartext_only_loopback"] = allowed_domains == ["127.0.0.1"]
+    return out
+
+
+def evaluate_network_security(app_dir: Path | None = None) -> dict:
+    """Resolve android:networkSecurityConfig from app/src/main/AndroidManifest.xml and check the
+    actual referenced res/xml/<name>.xml (never a hardcoded fallback XML file).
+
+    Returns {"configRef": str|None, "configPath": Path|None, "ok": bool, "checks": dict}.
+    Any missing attribute, malformed @xml reference, path traversal, missing file, or parse
+    failure fails closed without raising.
+    """
+    result = {"configRef": None, "configPath": None, "ok": False,
+              "checks": {"base_cleartext_blocked": False, "cleartext_only_loopback": False}}
+    if app_dir is None:
+        app_dir = Path(__file__).resolve().parents[2] / "app"
+    app_dir = Path(app_dir)
+    manifest_path = app_dir / "src/main/AndroidManifest.xml"
+    xml_dir = app_dir / "src/main/res/xml"
+    try:
+        manifest = ET.parse(manifest_path).getroot()
+        app_el = manifest.find("application")
+        if app_el is None:
+            return result
+        raw_ref = app_el.get(ANDROID_NS + "networkSecurityConfig")
+    except Exception:
+        return result
+    result["configRef"] = raw_ref
+    if not raw_ref or not raw_ref.startswith("@xml/"):
+        return result
+    name = raw_ref[len("@xml/"):]
+    if not NSC_NAME_RE.match(name) or ".." in name:
+        return result
+    target = xml_dir / f"{name}.xml"
+    try:
+        if target.resolve().parent != xml_dir.resolve() or not target.is_file():
+            return result
+    except Exception:
+        return result
+    result["configPath"] = target
+    result["checks"] = check_network_security_xml(target)
+    result["ok"] = all(result["checks"].values())
+    return result
+
+
+def check_threat_model_and_safe_modes(text: str) -> bool:
+    """Pure predicate for A04 specThreatModelAndSafeModes.
+
+    Theme markers (threat / W17 discussion) AND both fail-closed security mode codes must
+    all be present; containing a threat/W17 word alone is not sufficient.
+    """
+    text = text or ""
+    return ("威胁" in text or "W17" in text) and ("TRUSTED_SURFACE_UNAVAILABLE" in text and "MODE_PROMPT_REQUIRED" in text)
+
+
+def compute_inventory_sha256(dependencies: list) -> str:
+    return hashlib.sha256(json.dumps(dependencies, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def check_sbom_inventory(path: Path, lock_file_hashes: dict | None = None) -> bool:
+    """Validate dependency-inventory.json content, hashes and (optionally) lockfile hash map.
+
+    Mirrors cve_scan.py inventory generation: `inventorySha256` is the lowercase hex SHA-256 of
+    `json.dumps(dependencies, sort_keys=True).encode("utf-8")`.
+    """
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    if not isinstance(data, dict):
+        return False
+    deps = data.get("dependencies")
+    if not isinstance(deps, list) or not deps:
+        return False
+    for d in deps:
+        if not isinstance(d, dict):
+            return False
+        for key in ("ecosystem", "name", "version", "scope"):
+            if not isinstance(d.get(key), str) or not d.get(key):
+                return False
+        sl = d.get("sourceLocks")
+        if not isinstance(sl, list) or not sl or not all(isinstance(x, str) and x for x in sl):
+            return False
+    recorded = data.get("inventorySha256")
+    if not isinstance(recorded, str) or not HEX64_RE.match(recorded):
+        return False
+    if compute_inventory_sha256(deps) != recorded:
+        return False
+
+    gradle_locks = data.get("gradleLockFiles")
+    if not isinstance(gradle_locks, list) or not all(isinstance(x, str) and x for x in gradle_locks):
+        return False
+
+    if lock_file_hashes is not None:
+        if not isinstance(lock_file_hashes, dict) or not lock_file_hashes:
+            return False
+        if not all(isinstance(k, str) and isinstance(v, str) and HEX64_RE.match(v) for k, v in lock_file_hashes.items()):
+            return False
+        if set(gradle_locks) != set(lock_file_hashes.keys()):
+            return False
+    return True
 
 
 def main() -> int:
@@ -48,16 +166,8 @@ def main() -> int:
         "onlyOneBridgeService": len(service_els) == 1 and bridge_service is not None,
     }
 
-    ns_xml = ET.parse(repo / "app/src/main/res/xml/network_security.xml").getroot()
-    base_cfg = ns_xml.find("base-config")
-    base_cleartext_false = base_cfg is not None and base_cfg.get("cleartextTrafficPermitted") == "false"
-    allowed_domains = [
-        (d.text or "").strip() for d in ns_xml.findall(".//domain-config[@cleartextTrafficPermitted='true']/domain")
-    ]
-    ns_checks = {
-        "base_cleartext_blocked": base_cleartext_false,
-        "cleartext_only_loopback": allowed_domains == ["127.0.0.1"],
-    }
+    ns_eval = evaluate_network_security(repo / "app")
+    ns_checks = dict(ns_eval["checks"])
 
     main_kt = list(repo.glob("core/src/main/**/*.kt")) + list(repo.glob("bridge/src/main/**/*.kt")) + list(repo.glob("app/src/main/**/*.kt"))
     main_src_all = "\n".join(read(p) for p in main_kt)
@@ -263,7 +373,7 @@ def main() -> int:
 
         ("A04", "不安全设计", "partial",
          {
-             "specThreatModelAndSafeModes": "威胁" in spec_md or "W17" in spec_md and "TRUSTED_SURFACE_UNAVAILABLE" in spec_md and "MODE_PROMPT_REQUIRED" in spec_md,
+             "specThreatModelAndSafeModes": check_threat_model_and_safe_modes(spec_md),
              "failClosedTestsExist": "MODE_PROMPT_REQUIRED" in t_v040_ts and "TRUSTED_SURFACE_UNAVAILABLE" in t_v040_ts,
              "trustedRasterFailClosedCode": 'throw new Error("TRUSTED_SURFACE_UNAVAILABLE")' in raster_ts,
              "antiForgeryAttestationRules": attestation_guard and trusted_guard,
@@ -302,7 +412,7 @@ def main() -> int:
         ("A08", "软件/数据完整性", "partial",
          {
              "dependencyLockfilesAndNpmIntegrity": locks_ok and npm_integrity_ok and "lockAllConfigurations()" in root_gradle,
-             "sbomInventoryPresentWithHash": (repo / "benchmark/v040/results/dependency-inventory.json").is_file(),
+             "sbomInventoryPresentWithHash": check_sbom_inventory(repo / "benchmark/v040/results/dependency-inventory.json", lock_file_hashes=cve_lock_hashes),
              "fontSha256EnforcedAtBuild": "verifyVisualTextFont" in read(repo / "core/build.gradle.kts") and "SHA-256" in read(repo / "core/build.gradle.kts"),
              "snapshotAndContentFingerprint": "snapshotId" in contract_v4 and "computeContentFingerprint" in read(repo / "userscript/src/contract-v4.ts"),
              "specReleaseHashPlan": "SHA-256" in spec_md and "scriptCommit" in spec_md,

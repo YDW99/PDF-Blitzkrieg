@@ -124,11 +124,70 @@ class StructuredPagePreparerTest {
             return try { android.graphics.RectF(chunk.pages.single().links.single().fragments.single()) }
                 finally { chunk.close() }
         }
+        // Both slices fit within contentHeight at contentWidth / sourceWidth (INV-4 unchanged).
         val shortSlice = fragment(200f)
-        val tallSlice = fragment(2000f)
+        val tallSlice = fragment(500f)
         assertEquals(shortSlice.left, tallSlice.left, 0.0001f)
         assertEquals(shortSlice.top, tallSlice.top, 0.0001f)
         assertEquals(shortSlice.bottom, tallSlice.bottom, 0.0001f)
+    }
+
+    @Test fun overTallSliceScalesDownUniformlyWithoutBottomClipping() {
+        val geometry = PageGeometry.DEFAULT
+        val sourceWidth = 390f
+        val sourceHeight = 2000f
+        val layout = Block.Layout(
+            sourceWidth, sourceHeight,
+            listOf(
+                LayoutElement.Rect(0f, 10f, 100f, 20f, fill = "#00FF00"),
+                LayoutElement.Rect(0f, 1950f, 100f, 40f, fill = "#FF0000"),
+                LayoutElement.Text("Bottom", 10f, 1955f, 40f, 20f, 14f),
+            ),
+            links = listOf(LayoutLink(
+                listOf(SourceRect(10f, 1955f, 80f, 20f)),
+                LayoutAction.Uri("https://example.test/bottom"),
+            )),
+            headings = listOf(LayoutHeading(2, "Bottom heading", 1955f)),
+            formFields = listOf(LayoutFormField(
+                "bottom_field", "text", "v", emptyList(), SourceRect(10f, 1955f, 80f, 20f),
+            )),
+        )
+        val transform = structuredTransform(sourceWidth, sourceHeight, geometry)
+        assertEquals(geometry.contentHeight / sourceHeight, transform.scale, 0.00001f)
+        assertTrue(sourceHeight * transform.scale <= geometry.contentHeight + 0.01f)
+        assertEquals(geometry.contentTop + sourceHeight * transform.scale, transform.clip.bottom, 0.01f)
+        assertTrue(transform.clip.bottom <= geometry.contentBottom + 0.01f)
+
+        val chunk = PagePreparer(CancellationToken(), null, geometry).prepare(
+            0, PageContent(listOf(layout)), emptyMap(),
+        )
+        try {
+            val page = chunk.pages.single()
+            val fragment = page.links.single().fragments.single()
+            val expectedBottom = transform.top + 1975f * transform.scale
+            assertEquals(expectedBottom, fragment.bottom, 0.01f)
+            assertTrue("Bottom link must not be clipped off: ${fragment.bottom}", fragment.bottom <= geometry.contentBottom)
+            assertEquals(expectedBottom, page.formFields.single().rect.bottom, 0.01f)
+            assertEquals(transform.top + 1955f * transform.scale, page.outlines.single().top, 0.01f)
+
+            val bitmap = Bitmap.createBitmap(geometry.pageWidth, geometry.pageHeight, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                page.ops.forEach { it.draw(canvas) }
+                val shadow = shadowOf(canvas)
+                assertEquals(2, shadow.roundRectPaintHistoryCount)
+                val topRect = shadow.getDrawnRoundRect(0)
+                val bottomRect = shadow.getDrawnRoundRect(1)
+                assertEquals(Color.rgb(0, 255, 0), topRect.paint.color)
+                assertEquals(Color.RED, bottomRect.paint.color)
+                assertEquals(transform.left, bottomRect.left, 0.01f)
+                assertEquals(transform.left + 100f * transform.scale, bottomRect.right, 0.01f)
+                assertEquals(transform.top + 1950f * transform.scale, bottomRect.top, 0.01f)
+                assertEquals(transform.top + 1990f * transform.scale, bottomRect.bottom, 0.01f)
+                assertTrue("Over-tall slice bottom content must be inside clip, not silently clipped",
+                    bottomRect.bottom <= transform.clip.bottom + 0.01f)
+            } finally { bitmap.recycle() }
+        } finally { chunk.close() }
     }
 
     @Test fun structuredTextDrawDoesNotHorizontallyStretchGlyphs() {

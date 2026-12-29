@@ -90,14 +90,14 @@ internal object PdfLinkPostProcessor {
         nativePdf: File,
         linkedPdf: File,
         inputPages: List<WrittenPage>,
-        context: Context,
+        context: Context?,
         workDirectory: File,
         cancellation: CancellationToken,
         geometry: PageGeometry = PageGeometry.DEFAULT,
     ): LinkWriteResult {
         val pages = sanitizeLinkPages(inputPages)
         cancellation.throwIfCancelled()
-        PDFBoxResourceLoader.init(context.applicationContext)
+        if (context != null) PDFBoxResourceLoader.init(context.applicationContext ?: context)
         val destinations = HashMap<String, Pair<Int, Float>>()
         pages.forEachIndexed { pageIndex, page ->
             page.destinations.forEach { destination ->

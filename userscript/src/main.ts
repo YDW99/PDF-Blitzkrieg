@@ -86,7 +86,7 @@ export function defaultPromptModeChoice(assessment: RiskAssessment, currentMode:
   for (let attempt = 0; attempt < 2; attempt++) {
     const raw = promptFn(message, defaultAnswer);
     if (raw === undefined) throw new Error("MODE_PROMPT_REQUIRED");
-    if (raw === null) return null;
+    if (Object.is(raw, null)) return null;
     const value = String(raw).trim().toLowerCase();
     if (value === "1" || value === "semantic") return { mode: "semantic" };
     if (value === "2" || value === "visual-complete" || value === "visual") return { mode: "visual-complete" };
@@ -457,11 +457,9 @@ export class Workflow {
             extracted.contract.meta.scriptVersion = SCRIPT_VERSION;
             extracted.contract.meta.sourceUrl = safeSourceUrl(extracted.contract.meta.sourceUrl || document.location?.href || "");
             extracted.contract.meta.risk = activeRiskRecord;
-            extracted.contract.meta.envelope = buildDefaultEnvelope({
-              ...(extracted.contract.meta.envelope || {}),
-              strategy: envelopeStrategy,
-              interactionState,
-            });
+            // Keep the producer's real executed envelope: never overwrite strategy/sticky/fixed or
+            // relabel interactionState to something the producer did not actually execute.
+            extracted.contract.meta.envelope = buildDefaultEnvelope(extracted.contract.meta.envelope || {});
             if (preparationWarnings.length) extracted.warnings.push(...preparationWarnings);
             return extracted;
           };
@@ -511,9 +509,30 @@ export class Workflow {
 
           if (chosenMode === "article") {
             this.status("正在重排正文…");
-            const extracted = this.extractDocumentFn(document);
-            if (!extracted.contract.pages.some(page => page.blocks.length > 0)) throw new Error("EMPTY_PAGE");
-            return attachPrint(extracted);
+            const openedDetails: HTMLDetailsElement[] = [];
+            if (interactionState === "expand-all") {
+              for (const item of Array.from(document.querySelectorAll("details:not([open])")).slice(0, 500)) {
+                const d = item as HTMLDetailsElement;
+                try { d.open = true; openedDetails.push(d); } catch { /* ignore */ }
+              }
+            }
+            try {
+              const extracted = this.extractDocumentFn(
+                document,
+                document.location?.href || "",
+                interactionState === "expand-all" ? { interactionState: "expand-all" } : undefined,
+              );
+              if (!extracted.contract.pages.some(page => page.blocks.length > 0)) throw new Error("EMPTY_PAGE");
+              if (interactionState === "expand-all") {
+                pushContractLoss(extracted, {
+                  code: "INTERACTION_LIMIT_DOC", count: Math.max(1, openedDetails.length), bbox: null, mechanism: "M2", severity: "info",
+                  reason: `Article expand-all opened ${openedDetails.length} closed <details> before reflow extraction and restored DOM afterwards; JS-driven tabs/accordions are not simulated`,
+                });
+              }
+              return attachPrint(extracted);
+            } finally {
+              for (const d of openedDetails) { try { d.open = false; } catch { /* ignore */ } }
+            }
           }
 
           if (chosenMode === "visual-complete") {

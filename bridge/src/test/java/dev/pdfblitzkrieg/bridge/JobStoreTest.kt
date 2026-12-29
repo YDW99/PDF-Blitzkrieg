@@ -12,15 +12,20 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class JobStoreTest {
+    @get:Rule val folder = TemporaryFolder()
     private val stores = mutableListOf<JobStore>()
 
     @After fun close() { stores.forEach { it.close() } }
@@ -119,6 +124,109 @@ class JobStoreTest {
         assertEquals(1, output.commits)
         assertEquals("memory://result", store.json(job).getString("outputUri"))
         assertEquals("COMPLETE", store.json(job).getString("state"))
+    }
+
+    @Test fun rejectedExecutorMarksJobFailedAndAuditsExactlyOneSettledEvent() {
+        val auditDir = folder.newFolder("audit-rejected-exec")
+        val audit = AuditRecordStore(auditDir)
+        val rejectingExecutor = Executors.newSingleThreadExecutor()
+        rejectingExecutor.shutdown()
+        val realScheduler = Executors.newSingleThreadScheduledExecutor()
+        val output = RecordingOutput()
+        val store = JobStore(
+            output, executor = rejectingExecutor, jobTimeoutMs = 5_000,
+            scheduler = realScheduler, auditStore = audit,
+        )
+        stores += store
+
+        val id = store.submit(contract())
+        val job = store.get(id)!!
+        assertEquals(JobStore.State.FAILED, job.state)
+        assertEquals("Job scheduling failed", job.reason)
+        assertTrue(job.settled.await(500, TimeUnit.MILLISECONDS))
+        assertEquals(job, store.await(id, 100))
+        assertEquals(null, job.contract.get())
+
+        val events = audit.readAll()
+        val submitted = events.filter { it.getString("event") == "job_submitted" && it.getString("jobId") == id }
+        val settled = events.filter { it.getString("event") == "job_settled" && it.getString("jobId") == id }
+        assertEquals(1, submitted.size)
+        assertEquals(1, settled.size)
+        assertEquals("FAILED", settled[0].getString("state"))
+
+        // Active slot was released; another rejected submission also settles once instead of JobBusyException.
+        val secondId = store.submit(contract())
+        assertTrue(secondId != id)
+        assertEquals(JobStore.State.FAILED, store.await(secondId, 500)!!.state)
+        Thread.sleep(50)
+        assertEquals(1, audit.readAll().count {
+            it.getString("event") == "job_settled" && it.getString("jobId") == id
+        })
+        assertEquals(1, audit.readAll().count {
+            it.getString("event") == "job_settled" && it.getString("jobId") == secondId
+        })
+    }
+
+    @Test fun rejectedSchedulerMarksJobFailedWithoutRunningJobAndAuditsOnce() {
+        val auditDir = folder.newFolder("audit-rejected-scheduler")
+        val audit = AuditRecordStore(auditDir)
+        val rejectingScheduler = Executors.newSingleThreadScheduledExecutor()
+        rejectingScheduler.shutdown()
+        val realExecutor = Executors.newSingleThreadExecutor()
+        val runs = AtomicInteger(0)
+        val store = JobStore(
+            RecordingOutput(), executor = realExecutor, jobTimeoutMs = 5_000,
+            scheduler = rejectingScheduler, auditStore = audit,
+        )
+        stores += store
+        store.generator = { _, _, _, _ ->
+            runs.incrementAndGet()
+            GenerationStats(1, 1L, 1L, "test")
+        }
+
+        val id = store.submit(contract())
+        val job = store.get(id)!!
+        assertEquals(JobStore.State.FAILED, job.state)
+        assertEquals("Job scheduling failed", job.reason)
+        assertTrue(job.settled.await(500, TimeUnit.MILLISECONDS))
+        Thread.sleep(50)
+        assertEquals(0, runs.get())
+        assertEquals(1, audit.readAll().count {
+            it.getString("event") == "job_settled" && it.getString("jobId") == id
+        })
+    }
+
+    @Test fun queuedJobCancelledBeforeRunStillWritesOneSettledEventAndCountsDownOnce() {
+        val auditDir = folder.newFolder("audit-queued-cancel")
+        val audit = AuditRecordStore(auditDir)
+        val exec = Executors.newSingleThreadExecutor()
+        val blockerStarted = CountDownLatch(1)
+        val releaseBlocker = CountDownLatch(1)
+        exec.execute {
+            blockerStarted.countDown()
+            releaseBlocker.await(2, TimeUnit.SECONDS)
+        }
+        assertTrue(blockerStarted.await(1, TimeUnit.SECONDS))
+        val store = JobStore(RecordingOutput(), executor = exec, jobTimeoutMs = 5_000, auditStore = audit)
+        stores += store
+        try {
+            val id = store.submit(contract())
+            val job = store.get(id)!!
+            assertEquals(JobStore.State.QUEUED, job.state)
+            store.cancel(id)
+            assertEquals(JobStore.State.CANCELLED, job.state)
+            assertTrue(job.settled.await(500, TimeUnit.MILLISECONDS))
+            releaseBlocker.countDown()
+            exec.shutdown()
+            assertTrue(exec.awaitTermination(2, TimeUnit.SECONDS))
+            Thread.sleep(50)
+            assertEquals(1, audit.readAll().count {
+                it.getString("event") == "job_settled" && it.getString("jobId") == id
+            })
+        } finally {
+            releaseBlocker.countDown()
+            store.close()
+        }
     }
 
     private fun store(output: RecordingOutput, timeoutMs: Long = 5_000) = JobStore(output, jobTimeoutMs = timeoutMs).also { stores += it }

@@ -11,13 +11,13 @@
   "details": {
     "visual": {
       "status": "passed",
-      "durationMs": 2359,
+      "durationMs": 1427,
       "result": {
         "status": "passed",
-        "generatedAt": "2026-12-29T08:33:30.972Z",
-        "runNonce": "1798533208682-ky0pkg",
-        "outputDir": "/tmp/v040-browser-reports/visual",
-        "bundleSha256": "bae76c2e0b1d598b00ff1a9c1c17e7bebb0829dfdae73490d8a56e0b7e8e4043",
+        "generatedAt": "2026-12-29T10:27:59.972Z",
+        "runNonce": "1798540078620-9cijxt",
+        "outputDir": "/tmp/pdf-blitzkrieg-verify/run365-visual-1798540078111",
+        "bundleSha256": "aacddc2226b9ccc965ff93e2b24db1a38594f45178fc479f59bc470c6a0bf705",
         "browser": "Chromium via playwright-cli",
         "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
         "fixture": "06-portal-visual.html",
@@ -49,9 +49,9 @@
         "warnings": [],
         "resourceFailure": {
           "warnings": [
-            "页面过长，视觉快照已达到页数上限",
             "可见文字过多或坐标不受支持，可选择文本层已按上限截断；视觉页面不受影响",
-            "1 个视觉资源地址不可用，已保留其布局位置"
+            "1 个视觉资源地址不可用，已保留其布局位置",
+            "页面过长，视觉快照已达到页数上限"
           ],
           "pageCount": 1
         },
@@ -73,13 +73,13 @@
     },
     "structured": {
       "status": "passed",
-      "durationMs": 921,
+      "durationMs": 529,
       "result": {
         "status": "passed",
-        "generatedAt": "2026-12-29T08:33:32.224Z",
-        "runNonce": "1798533211387-ytg96z",
-        "outputDir": "/tmp/v040-browser-reports/structured",
-        "bundleSha256": "7ebf0695a1e6b434492c01b6307c27af0d937ca15fdacadf79cfc8d5d6898064",
+        "generatedAt": "2026-12-29T10:28:01.025Z",
+        "runNonce": "1798540080533-sm0z80",
+        "outputDir": "/tmp/pdf-blitzkrieg-verify/run365-structured-1798540080116",
+        "bundleSha256": "063d8ea95bba29523d5cf0b546a0353baacaa9679dcb82f44703f611d0701a99",
         "browser": "Chromium via playwright-cli",
         "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
         "fixture": "08-structured-elements.html",
@@ -162,13 +162,13 @@
     },
     "covers": {
       "status": "passed",
-      "durationMs": 935,
+      "durationMs": 666,
       "result": {
         "status": "passed",
-        "generatedAt": "2026-12-29T08:33:33.590Z",
-        "runNonce": "1798533212738-bjt51e",
-        "outputDir": "/tmp/v040-browser-reports/covers",
-        "bundleSha256": "",
+        "generatedAt": "2026-12-29T10:28:02.223Z",
+        "runNonce": "1798540081597-tvzjvh",
+        "outputDir": "/tmp/pdf-blitzkrieg-verify/run365-covers-1798540081143",
+        "bundleSha256": "aacddc2226b9ccc965ff93e2b24db1a38594f45178fc479f59bc470c6a0bf705",
         "browser": "Chromium via playwright-cli",
         "fixture": "07-bilibili-covers.html",
         "placeholder": {
@@ -264,14 +264,14 @@
     },
     "workflow": {
       "status": "passed",
-      "durationMs": 26035,
+      "durationMs": 25703,
       "result": {
         "status": "passed",
-        "generatedAt": "2026-12-29T08:33:59.960Z",
-        "runNonce": "1798533213981-gxqqg9",
-        "outputDir": "/tmp/v040-browser-reports/workflow",
+        "generatedAt": "2026-12-29T10:28:28.416Z",
+        "runNonce": "1798540082768-aa3ouu",
+        "outputDir": "/tmp/pdf-blitzkrieg-verify/run365-workflow-1798540082344",
         "userscriptVersion": "0.4.0-rc.1",
-        "bundleSha256": "d73d1ca449ef335516db5ab112e2756df1d4864f31aa01660a51f7079ae36f97",
+        "bundleSha256": "6c12f366ce2af20f2be907b50267542163bf349283538428001158e24308d9d5",
         "browser": "Chromium via playwright-cli",
         "bridge": "mocked HTTP responses; not an Android device test",
         "authWrongTokenStatus": 401,
@@ -329,10 +329,10 @@
         },
         "structured": {
           "contractVersion": 4,
-          "sourcePages": 6,
+          "sourcePages": 7,
           "textElements": 48,
-          "rectElements": 41,
-          "imageElements": 7,
+          "rectElements": 42,
+          "imageElements": 8,
           "ordinaryResourceCount": 1,
           "status": "元素保真 PDF 已生成 · 1 条警告",
           "printOptions": {

@@ -65,7 +65,7 @@ internal object PdfSemanticPostProcessor {
         inputPdf: File,
         outputPdf: File,
         pages: List<WrittenPage>,
-        context: Context,
+        context: Context?,
         workDirectory: File,
         cancellation: CancellationToken,
         geometry: PageGeometry = PageGeometry.DEFAULT,
@@ -75,7 +75,10 @@ internal object PdfSemanticPostProcessor {
         val canonicalOutput = PathSafety.assertWithinDirectory(workDirectory, outputPdf)
         if (canonicalInput == canonicalOutput) throw IOException("Input and output PDF paths must differ")
         cancellation.throwIfCancelled()
-        PDFBoxResourceLoader.init(context.applicationContext)
+        if (context != null) PDFBoxResourceLoader.init(context.applicationContext ?: context)
+        if (pages.any { it.formFields.isNotEmpty() } && context == null && !PDFBoxResourceLoader.isReady()) {
+            throw ContractException("Form post-processing requires an initialized PDFBox resource context")
+        }
         val memory = MemoryUsageSetting.setupMixed(8L * 1024 * 1024).setTempDir(workDirectory)
 
         val expectedOutlines = mutableListOf<ExpectedOutline>()
@@ -90,8 +93,9 @@ internal object PdfSemanticPostProcessor {
                 pages.forEachIndexed { pageIndex, written ->
                     cancellation.throwIfCancelled()
                     for (entry in written.outlines) {
+                        val title = truncateUtf16Safe(entry.title, Limits.MAX_OUTLINE_TITLE_CHARS)
                         val item = PDOutlineItem()
-                        item.title = entry.title
+                        item.title = title
                         val pdfTop = (geometry.pageHeight - entry.top).roundToInt().coerceIn(0, geometry.pageHeight)
                         item.destination = PDPageFitWidthDestination().apply {
                             setPage(document.getPage(pageIndex))
@@ -101,7 +105,7 @@ internal object PdfSemanticPostProcessor {
                         val parentItem = stack.lastOrNull()?.second
                         if (parentItem == null) rootOutline.addLast(item) else parentItem.addLast(item)
                         stack.add(entry.level to item)
-                        expectedOutlines += ExpectedOutline(entry.title, parentItem?.title, pageIndex, pdfTop)
+                        expectedOutlines += ExpectedOutline(title, parentItem?.title, pageIndex, pdfTop)
                     }
                 }
                 document.documentCatalog.setDocumentOutline(rootOutline)
@@ -249,12 +253,28 @@ internal object PdfSemanticPostProcessor {
         return stream
     }
 
+    private fun sanitizeFieldBaseName(raw: String): String {
+        val out = StringBuilder(raw.length)
+        var index = 0
+        while (index < raw.length) {
+            val codePoint = raw.codePointAt(index)
+            index += Character.charCount(codePoint)
+            if (codePoint == '_'.code || Character.isLetterOrDigit(codePoint)) {
+                out.appendCodePoint(codePoint)
+            } else {
+                out.append('_')
+            }
+        }
+        return out.toString().ifEmpty { "field" }
+    }
+
     private fun uniqueFieldName(base: String, used: MutableSet<String>): String {
-        var candidate = base.take(100)
+        val safeBase = sanitizeFieldBaseName(base)
+        var candidate = truncateUtf16Safe(safeBase, 120).ifEmpty { "field" }
         var suffix = 2
         while (!used.add(candidate)) {
             val tail = "__$suffix"
-            candidate = base.take(120 - tail.length) + tail
+            candidate = truncateUtf16Safe(safeBase, 120 - tail.length).ifEmpty { "field" } + tail
             suffix++
             if (suffix > 100_000) throw ContractException("Too many duplicate form field names")
         }

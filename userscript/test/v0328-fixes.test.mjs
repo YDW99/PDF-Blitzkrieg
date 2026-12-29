@@ -29,8 +29,10 @@ test("v0.3.28 P1: link-only footer grid (div.lobby__about style) is kept whole",
   dom.window.close();
 });
 
-test("v0.3.28 P2: final slice may overflow by up to 14% (one clean page instead of 6th footer page)", () => {
+test("v0.3.28 P2 (#36): final slice never overflows idealHeight (rebalanced bounded pages, zero silent clip)", () => {
   const result = planStructuredSlices(677, 616, [], 20, [], {});
-  assert.equal(result.slices.length, 1, JSON.stringify(result.slices));
-  assert.equal(result.slices[0].height, 677);
+  assert.equal(result.slices.length, 2, JSON.stringify(result.slices));
+  assert.deepEqual(result.slices.map(s => s.height), [339, 338]);
+  assert.ok(result.slices.every(s => s.height <= 616));
+  assert.equal(result.slices.reduce((sum, s) => sum + s.height, 0), 677);
 });

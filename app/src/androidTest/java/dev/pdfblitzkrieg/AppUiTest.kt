@@ -182,6 +182,20 @@ class AppUiTest {
         }
     }
 
+    @Test fun tokenlessDeepLinkDoesNotAutoStartManuallyStoppedBridge() {
+        context.startService(Intent(context, BridgeForegroundService::class.java).setAction(BridgeForegroundService.ACTION_STOP))
+        eventually { assertFalse(BridgeForegroundService.running); assertTrue(BridgeForegroundService.manuallyStopped) }
+        ActivityScenario.launch(MainActivity::class.java, null).use {
+            val deepLink = Intent(Intent.ACTION_VIEW, Uri.parse("blitzkrieg://generate"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            context.startActivity(deepLink)
+            Thread.sleep(1_500)
+            assertFalse("Tokenless deep link must not auto-start a stopped bridge", BridgeForegroundService.running)
+            assertTrue(BridgeForegroundService.manuallyStopped)
+            assertEquals(originalToken, TokenStore(context).token())
+        }
+    }
+
     private fun maxOwnedDownloadId(): Long {
         if (android.os.Build.VERSION.SDK_INT < 29) return 0L
         var maxId = 0L
