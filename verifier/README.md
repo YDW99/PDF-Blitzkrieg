@@ -1,12 +1,65 @@
-> **版本说明（v0.3.34，2026-12-28）**：当前版本为 App `0.3.34`（versionCode 43）与油猴脚本 `0.3.34`。本文档正文主体写于 v0.3.5，作为架构与流程基线保留；v0.3.6–v0.3.34 的增量与修复清单以根目录 `README.md` 的「v0.3.34 范围与当前改进」为准。文中如出现 `0.3.5` 版本号、旧哈希、旧版 verifier release profile 或旧签名证书 `e1758d37…`，均属 v0.3.5 历史记录，不适用于当前版本（v0.3.6–v0.3.34 debug 证书 `f4454d9c…92ba`；v0.3.15／0.3.16／0.3.17／0.3.18／0.3.19／0.3.34 APK 均已在构建环境生成并验签）。
+> **版本说明（v0.4.0-rc.1，2026-12-29）**：当前候选版本为 App `0.4.0-rc.1`（versionCode 44）与油猴脚本 `0.4.0-rc.1`（Contract 仅 v4）。本文 v0.3.x/v0.3.5 正文段作为历史基线原样保留（段内“当前”均指对应历史批次）；v0.4.0-rc.1 的实测证据与验收命令以本节下述 v0.4.0-rc.1 段为准。注意：本机重建 debug 签名证书 SHA-256 为 `80a84faf…4a024`（与 v0.3.6–v0.3.34 的 `f4454d9c…92ba` 不同，换包需先卸载）。
 
 # Verifier 索引
 
-## 当前版本：v0.3.15／versionCode 24／油猴脚本 0.3.15
+## 当前候选版本：v0.4.0-rc.1／versionCode 44／油猴脚本 0.4.0-rc.1（灰度 prerelease，未合并 main）
 
-当前版本采用统一的活跃验收工具集 `verifier/tool/` 与发布配置 `verifier/releases/`。**`v1`–`v6` 子目录、各版本 `acceptance.md` 与根 `verify_artifact.py` 作为历史版本的冻结快照原路径、原字节保留**，只用于复核对应历史批次，**不再作为当前版本的验收入口，也不要照抄旧脚本里的 Usage 路径运行**。
+- **固定准出结论：证据不足，暂不能准出/关单。** G1（v0.3.34 真机 PDF）`NOT_RUN`、G5（跨阅读器真机矩阵）`NOT_RUN`、Android `instrumentation` `NOT_RUN`、原始 17 线上样本重跑 `NOT_RUN`；本地 benchmark 样本全部为**非原始证据包重跑**。
+- 活跃可运行 profile：**`verifier/releases/v0.4.0-rc.1.json`**（无 `record-only` 标记；冻结 `SUPPORTED_VERSIONS`/`protectedEvidence` 仍指向原始 `in117` 与原始 `evidence-baseline.json`；`unitTests` 精确锁定 Core 115（skip 1）/Bridge 32/App 4，skip 白名单仅 ADR-001 `RobolectricPdfSpikeTest#pdfDocumentBytesRoundTripThroughIndependentPdfBox`，`requiredTestCases` 为全部 150 个非跳过通过用例，`scriptTests` 为 TAP 255/255）。
+- **实测官方 `verify_release.py` 结果**：报告 `verifier/runs/357-v040-release-verification-result.json`，`result="FAIL"`（exit 1），**9 项检查中 8 项 PASS**（干净构建来源与 104 文件双向 manifest、APK 哈希、脚本六方字节一致、JUnit XML 与 skip 白名单、TAP 255/255、APK 签名/badging/manifest、字体审计与共享常量、18 项工具自测全 PASS），`deviceInstrumentation="NOT_RUN"`。唯一失败项 `protected_117_and_historical_files_untouched` 输出 **`baselineChanged=0, baselineMissing=52`**（`baselineFilesVerified=655`）。
+  - **52 缺失的精确构成与原因**：`evidence-baseline.json` 的 655 个键中，**603 个被 `git ls-files` 跟踪**（本机 603/603 大小与 SHA-256 完全一致，0 改动）；其余 **52 个从未提交进 git 历史**（`git rev-list --all --objects` 路径命中 0，`git ls-files` 不含）：15 个是被 `.gitignore` 忽略的 `benchmark/results/**/*.pdf`，37 个是早期 `verifier/runs/` 图片/PDF/日志（原作者机器本地产物，上游曾清理临时负载）。因此在任何 fresh git clone 上，原封不动的 `verify_release.py` 遍历 655 项都会得到 `missing=52`、`changed=0`。我们**不修改 `verify_release.py` 或 `evidence-baseline.json`、不伪造这 52 个字节**（SHA-256 也不可伪造），而是如实保留 `FAIL` 记录并写进 README/SPEC/PR/Release。
+  - `in117-v016-portal-contract.json`（158,687 B，`0c8c0239…`）与历史 `verifier/v1..v6`、`verify_artifact.py`、`verify_release.py`、`evidence-baseline.json`、`releases/v0.3.*.json` 全部 **git diff 为 0**。
+- **本轮运行留痕编号（全部为新编号，未覆盖 ≤351 任何文件）**：
+  - `352-v040-*`：第一次干净构建通过（`localOk=true`），当时 `npm test` 尚未显式指定 TAP reporter（Node 24 默认输出 `ℹ` spec 汇总，官方 `parse_tap_summary` 无法读 `ℹ`）；随后在 `userscript/package.json` 将 `test` 脚本改为 `node --test --test-reporter=tap` 后以新前缀重跑。`352` 全套文件原样保留。
+  - `354-v040-*` / `355-v040-release-verification-result.json`：第二次干净构建与官方验收（均通过各自本地门禁/8-9 检查），当时尚未修复浏览器回归发现的 SVG 图标误杀；原样保留不覆盖。
+  - `356-v040-*`：**最终干净构建**（`356-v040-clean-build-result.json`，`localOk=true`，总耗时 163,000 ms，`ws=/tmp/pdfb-v040-clean-ws-run3`；TAP **255/255**；JVM Core 115(skip 1)/Bridge 32/App 4；脚本六方 SHA-256 `d0167b91aee9e911a4048e001525ba0c907396175941af0bbee4e910dc2ba10d`，417,077 B，git blob `a037bb6f9920481a9d9b15555c45a06e20c55fef`；APK **20,540,078 B**，SHA-256 `03a3a8fdbacada96b285efedb39bf26825a7c04e8137e2c268f0e2f21edb6842`，证书 `80a84faf88a3671ff73c273064fb136585bcec961a03cf39142d8c700bb4a024`）。
+  - `357-v040-release-verification-result.json`：最终官方 `verify_release.py` 原样执行结果（**8/9 PASS**，唯一失败为 `protected_117_and_historical_files_untouched` 的 `changed=0, missing=52`，`deviceInstrumentation="NOT_RUN"`，整体 `result="FAIL"`、exit 1，原因如上）。
+  - `358-v040-run-fixture.log` / `.exit`：`userscript/test/e2e/run_fixture.py` 未改一字（仅运行时在内存把不存在的默认路径替换为本机 Chrome 160 路径）执行，**exit 0、27/27 PASS**，捕获 3 个非空 SVG 图标；另 4 个 `verify-*.js`（visual/structured/covers/workflow）经 Playwright 驱动全部 `passed`（结果在 `benchmark/v040/results/browser-verifiers-v040.json`）。
+- **合规与基准补充（不进 `verify_release.py` 9 项内，单独实测）**：`benchmark/v040/run_benchmark_v2.py` 一键运行 exit 0（样本 9/9、负面集 4/4、模式/受信任面 4/4、探针 6/6、A7 拼接 MAD=0.0）；W2 CDP spike `W2_GO`（仅桌面 Chrome CDP 面）；`security_audit.py` STR 22 条 `17 pass / 5 na / 0 fail`；`cve_scan.py --fail-on-executable-vuln` 通过（runtime=0、可执行测试类路径=0，65 条残余全在 `metadata-or-internal-tooling`）；`licensesCheck` 通过；`reuse lint` 通过。
 
-### 当前活跃验收工具（`verifier/tool/`）
+### 当前活跃验收工具（`verifier/tool/`）补充模块（v0.4.0-rc.1 新增）
+
+| 模块 | 职责与设计要点 |
+|---|---|
+| `cve_scan.py` | 真实 OSV 扫描器：收集各级模块 `gradle.lockfile`（含 `benchmark/runner` 等二级目录）与 npm `package-lock.json`（强制校验 `integrity`），走代理、硬超时与有限重试调 OSV `querybatch` + 漏洞详情（记录响应与 lockfile SHA-256），按 `--runtime-gavs` 区分 `runtime` / `build-or-test` / `metadata-or-internal-tooling`；支持 `--fail-on-executable-vuln` 阻断运行时与可执行测试类路径漏洞，网络失败直接非零退出绝不伪造 PASS |
+| `security_audit.py` | W17 STR 22 条合规审计：逐条由源码/配置/Manifest/JUnit 引用/`cve-scan.json` 谓词计算 `pass`/`na`/`fail`，输出 `benchmark/v040/results/security-audit.json`；本版实测 `passCount=17, naCount=5, failCount=0`（`noFailCompliant=true`） |
+
+### 复现命令（v0.4.0-rc.1 当前候选）
+
+```bash
+# 0. 环境（JDK 17、SDK 35、Node 24、Gradle 8.14.9、内嵌字体已生成并过哈希门禁）
+export JAVA_HOME=/root/.local/share/mise/installs/java/17.0.21.1+2
+export ANDROID_HOME=/tmp/toolchain/sdk ANDROID_SDK_ROOT=/tmp/toolchain/sdk
+export GRADLE_USER_HOME=/tmp/toolchain/gradle-home
+export PATH="$JAVA_HOME/bin:/root/.local/share/mise/installs/gradle/8.14/gradle-8.14.9/bin:$PATH"
+
+# 1. 干净隔离构建（--ws 必须为仓库外的新建空目录/不存在目录；--run-id-prefix 必须未被占用，本仓库已用至 358，重跑请换 >=359 新编号）
+python3 verifier/tool/clean_build.py \
+  --repo /workspace --ws /tmp/pdfb-v040-clean-ws-new359 \
+  --out /workspace/verifier/runs/359-v040-clean-build-result.json \
+  --jdk "$JAVA_HOME" --sdk /tmp/toolchain/sdk \
+  --runs-dir /workspace/verifier/runs --run-id-prefix 359-v040
+
+# 2. 正式验收：--profile 用 verifier/releases/v0.4.0-rc.1.json 复跑本机既有证据；
+#    若在第 1 步生成了全新 clean build，可同步传 --build-result / --apk / --script（profile 内 APK/脚本哈希须与新产物一致）
+python3 verifier/tool/verify_release.py \
+  --profile verifier/releases/v0.4.0-rc.1.json \
+  --out /tmp/v040-verify-release-rerun.json
+
+# 3. 一键重建基准（A1–A7 + probe-color + 4 项负面集 + 双光栅器/双提取器 PDF 审计，桌面 Chrome 160 CDP）
+cd benchmark/v040 && /tmp/v040-venv/bin/python run_benchmark_v2.py
+
+# 4. 安全与供应链门禁
+python3 verifier/tool/security_audit.py
+python3 verifier/tool/cve_scan.py --repo /workspace --out benchmark/v040/results/cve-scan.json \
+  --inventory-out benchmark/v040/results/dependency-inventory.json \
+  --runtime-gavs /tmp/runtime-gavs.json --fail-on-executable-vuln
+cd verifier/tool && python3 -m unittest test_tool.py -v
+```
+
+> 以下工具表、旧复现命令与 `v0.3.x` 各段均为历史记录（其中“当前版本”指 v0.3.x 历史批次），原文保留，不适用于当前 v0.4.0-rc.1 产物。**`v1`–`v6` 子目录与根 `verify_artifact.py` 作为历史版本的冻结快照原路径、原字节保留**，只用于复核对应历史批次，不要照抄旧脚本里的 Usage 路径运行。
+
+### 历史验收工具说明与复现示例（v0.3.x 基线保留原文）
 
 | 模块 | 职责与设计要点 |
 |---|---|
@@ -19,7 +72,7 @@
 | `font_audit.py` | 独立字体审计：fontTools `bestCmap` 映射一一对应（0 重复 glyph）+ MuPDF/FreeType 实际嵌入 PDF 后 `get_text()` 码点逐一回环一致（已在旧 OTF 上红灯验证能抓出 `•`→`・` U+30FB 错映射） |
 | `verify_remote_sync.py` | 未来远端同步回读校验器（离线函数，本工具自身不访问 GitHub）：要求主仓所有文件在**同一目标 commit** 回读、117 等不变量精确匹配、公网脚本固定 commit 与 README 引用一致、`dependabot` 等受保护引用不变、远端无根 APK/`local.properties` 等禁传文件。已含正反例单元自测 |
 
-### 复现命令
+### 历史复现命令（v0.3.4 示例原文）
 
 ```bash
 # 1. 全局串行构建工具（沙箱内多进程共用时，所有 Gradle 经包装器 flock 排队并限制内存）

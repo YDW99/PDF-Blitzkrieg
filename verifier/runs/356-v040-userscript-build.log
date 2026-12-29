@@ -1,0 +1,10 @@
+UTC start: 2026-12-29T06:20:44.739Z
+COMMAND: npm run build
+
+> blitzkrieg-extractor@0.4.0-rc.1 build
+> node scripts/build.mjs
+
+
+
+UTC end: 2026-12-29T06:20:45.331Z
+EXIT_CODE=0

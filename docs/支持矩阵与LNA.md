@@ -1,8 +1,28 @@
 License: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)
 
-> **版本说明（v0.3.34，2026-12-28）**：当前版本为 App `0.3.34`（versionCode 43）与油猴脚本 `0.3.34`。本文档正文主体写于 v0.3.5，作为架构与流程基线保留；v0.3.6–v0.3.34 的增量与修复清单以根目录 `README.md` 的「v0.3.34 范围与当前改进」为准。文中如出现 `0.3.5` 版本号、旧哈希、旧版 verifier release profile 或旧签名证书 `e1758d37…`，均属 v0.3.5 历史记录，不适用于当前版本（v0.3.6–v0.3.34 debug 证书 `f4454d9c…92ba`；v0.3.15／0.3.16／0.3.17／0.3.18／0.3.19／0.3.34 APK 均已在构建环境生成并验签）。
+> **版本说明（v0.4.0-rc.1，2026-12-29）**：当前候选版本为 App `0.4.0-rc.1`（versionCode 44）与油猴脚本 `0.4.0-rc.1`（Contract 仅 v4，桥 `contractVersions=[4]`，本地桥默认关闭，Origin 分级 CORS）。下方 v0.3.34 说明与 v0.3.4/v0.3.5 表格为**历史基线原文保留**（表中 `Contract v1/v2/v3`、健康能力 `[1,2,3]`、预检允许等已不适用于 v4）。本候选 debug 签名证书 SHA-256 为 `80a84faf…4a024`（本机构建容器密钥库，与旧机 `f4454d9c…92ba`/`e1758d37…` 不同，换证书安装需先卸载旧 debug 包）。固定准出结论：**证据不足，暂不能准出/关单**。
 
 # 支持矩阵与本地网络访问（LNA）
+
+## v0.4.0-rc.1 当前支持矩阵增量（Contract v4 / 双模式 / Q1–Q8 / W17）
+
+| 项目 | v0.4.0-rc.1 支持范围 | 明确边界与证据状态 |
+|---|---|---|
+| Android / PDF 输出 | minSdk 26、target/compile SDK 35；MediaStore `IS_PENDING`（API 29+）与 `.partial` 原子改名（API 26–28）不变 | 真机 `connectedDebugAndroidTest` **`NOT_RUN`**（测试 APK 已编译通过，无设备执行）；真机 `PdfDocument`（Skia）生成字节 `NOT_RUN`（ADR-001 Robolectric 不能 `startPage`） |
+| 契约版本（Q6） | **仅整数 Contract `4`**；App/桥 `supportedVersions=[4]`；要求油猴脚本 `0.4.0-rc.1` | v1/v2/v3 整数版本返回 **415** 提示升级，非整数版本 **400**；不兼容旧脚本直接桥提交 |
+| 模式选择（Q1/Q2/Q8） | 自动只读风险检测 → 弹窗展示代价 → 用户自选语义/视觉完备/正文；`meta.risk` 与 `losses` 记录 | 不静默切模式、不静默降级 article；无提示环境 fail-closed（`MODE_PROMPT_REQUIRED`）；纯油猴无受信任面选视觉完备 fail-closed（`TRUSTED_SURFACE_UNAVAILABLE`） |
+| 语义模式（默认） | `captureMode="semantic"`，`coverageClass="U_sem"`：独立 DOM 文本行、rect/image/局部 fallback、http(s) URI 与同源锚点 GoTo、书签标题、text/checkbox/dropdown 表单、open shadow 文本 | 只承诺 `E_text`/`E_link`/`E_layout` + 账本，**不承诺像素 `E_vis`**；字体替代宽度近似、跨阅读器差异记 M13 边界（G5 `NOT_RUN`） |
+| 视觉完备模式（`U_ref`） | `captureMode="visual-complete"`、`trustedSurface="chrome-cdp"` 等受信任合成器帧栅格切片 + `underlayText` 可搜层 + 书签/链接覆盖 | **只承诺 S1–S3 像素闭包与声明参考光栅器/DPI 的对齐**，不承诺跨阅读器像素一致；桌面 Chrome 160 CDP spike 为 `W2_GO`；**Android WebView / MediaProjection / 已打包扩展 `captureVisibleTab` / 纯油猴受信任面均为 `NOT_RUN`** |
+| 包络策略（Q3） | 默认 `document`（懒加载回顶、`H_cap=20000px`/`pCap=200`、动画冻结、sticky 流内、fixed 一份入账 `ENVELOPE_POLICY_APPLIED`、截断 `CONTENT_TRUNCATED` + `coverageRatio`；采集期间仍增长的页面不判 `complete`）；菜单 `viewport-sequence` 入口 | 无界/无限内容全量捕获原理不可能（T1/T2/T6）；超出包络必有截断账本与告警 |
+| 交互可见态（Q4） | 默认 `visible`（不自动展开/不模拟 hover、focus、JS click；关闭 `<details>` 记 `INTERACTION_LIMIT_DOC`）；菜单 `expand-all` 仅静态展开 `<details>` 并恢复 DOM | JS click 驱动 Tab/手风琴、hover/focus 态不模拟（L2 非目标，显式声明） |
+| 隔离与不可读区域（T3） | 跨域与同源 iframe、object/embed 均记 `OPAQUE_REGION`（M1+bbox）且内文不伪造；自定义元素 closed-shadow 宿主启发式记 `OPAQUE_REGION`；Canvas 记 `OPAQUE_TEXT`；局部空白/近黑 fallback 拒绝并记 `FALLBACK_BLANK_REJECTED` | 普通 `<div>` 上 closed shadow 在纯页面 JS 中无宿主标记（不伪造其内文，属 L2）；**真实 EME/DRM 保护平面 `NOT_RUN`**（基准仅用显式标注的 simulated 黑遮罩示意） |
+| 颜色与透明（Q7/M9） | 默认 sRGB：oklch / color-mix / display-p3 文本正确归一 sRGB hex、元素 `#AARRGGBB` alpha 保留、组 opacity 进 `opacity` 字段；广色域记 `WIDE_GAMUT_L2`（M9） | ICC/广色域捕获未开放（`colorSpace != "srgb"` 原生拒绝），须待真机+目标阅读器验证 |
+| PDF 交互（Q5） | 文本可搜（含 `underlayText`）、http/https 链接与内部 GoTo 注解（桌面 harness 只写 URI 注解，GoTo 由 App `PdfLinkPostProcessor` 在 JVM 测试覆盖）、标题书签；AcroForm `text`/`checkbox`/`dropdown` | 表单无 JS 动作（无 `/A`、`/AA`）；表单真实点击/编辑与链接真实阅读器跳转在真机阅读器上 `NOT_RUN`；跨阅读器矩阵 G5 `NOT_RUN` |
+| 本地桥与 LNA（W17） | 默认关闭、只绑 `127.0.0.1`、token 常量时间比较；Origin 分级（无 `*`；扩展 Origin 精确回显；普通网页 Origin 无 ACAO 且预检 403；`null` 预检 403）；方法/路径/ID 白名单；固定错误文案与本地脱敏审计 | 不开放局域网，不承诺 HTTPS 页面普通 `fetch` 跨域可读（普通网页 Origin 无 ACAO 是有意安全收敛；油猴请使用 `GM_xmlhttpRequest`/`GM.xmlHttpRequest`）；无 GM 的页面内 `fetch` 在普通 Origin 下受新 CORS 限制，这是 W17 安全取舍 |
+
+---
+
+### 历史 v0.3.4 支持矩阵（原文保留，不适用于 v0.4.0-rc.1）
 
 | 项目 | v0.3.4 支持 | 边界 |
 |---|---|---|
