@@ -890,9 +890,11 @@ export function collectStructuredLinks(
           if (!Number.isFinite(targetRect.top)) { noteSkip("invalid or invisible internal link destination", anchor); continue; }
           destination = `dest-${destinationTargets.size}`;
           destinationTargets.set(target, destination);
+          // #143/#144: keep true document-space destination y (never clamp to current frame/page
+          // sourceHeight here — callers filter destinations above their captured range explicitly).
           destinations.push({
             id: destination,
-            y: rounded(Math.max(0, Math.min(sourceHeight, targetRect.top + view.scrollY))),
+            y: rounded(Math.max(0, targetRect.top + view.scrollY)),
           });
         }
         action = { type: "goto", destination };
@@ -999,6 +1001,8 @@ export function collectLayoutFormFields(
   unsupported: Array<{ bbox: SourceRect; reason: string }>;
   /** HTML elements corresponding 1:1 (same order) with items whose fieldType is "text". */
   textFieldElements: HTMLElement[];
+  /** DOM element parallel to items (non-null for every text field, null otherwise). */
+  itemElements: Array<HTMLElement | null>;
   /** Visible eligible controls omitted after reaching the 2,000-item quota (exact count). */
   quotaOmittedControls: number;
 } {
@@ -1006,8 +1010,9 @@ export function collectLayoutFormFields(
   const items: Array<{ field: LayoutFormField; docY: number; heightCss: number }> = [];
   const unsupported: Array<{ bbox: SourceRect; reason: string }> = [];
   const textFieldElements: HTMLElement[] = [];
+  const itemElements: Array<HTMLElement | null> = [];
   let quotaOmittedControls = 0;
-  if (!view) return { items, unsupported, textFieldElements, quotaOmittedControls };
+  if (!view) return { items, unsupported, textFieldElements, itemElements, quotaOmittedControls };
   const cleanVal = (raw: string): string => String(raw || "")
     .replace(/[\r\n\t]+/g, " ")
     .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "")
@@ -1016,6 +1021,7 @@ export function collectLayoutFormFields(
     // #135: quota counts produced items only, after visibility/hidden/disabled filtering.
     if (items.length >= 2_000) { quotaOmittedControls++; return; }
     items.push(entry);
+    itemElements.push(textEl || null);
     if (textEl) textFieldElements.push(textEl);
   };
   const radioGroups = new Map<string, { bbox: SourceRect; count: number }>();
@@ -1102,7 +1108,7 @@ export function collectLayoutFormFields(
       reason: `Radio group ${cleanSingleLine(key, 60)} (${group.count} options) requires multi-widget shared /V and mutual-exclusion appearance sync; v0.4.0 implements text/checkbox/dropdown AcroForm subset and retains radio visual appearance with explicit UNSUPPORTED_INTERACTION`,
     });
   }
-  return { items, unsupported, textFieldElements, quotaOmittedControls };
+  return { items, unsupported, textFieldElements, itemElements, quotaOmittedControls };
 }
 
 /** Parse computed CSS colors into Android's #RRGGBB or #AARRGGBB notation. */
@@ -3153,6 +3159,15 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       }, element);
     }
   };
+  // #147: index each control's static value text elements so any element whose AcroForm field is
+  // actually emitted can drop its static value text (mutual exclusion), while dropped fields keep it.
+  const controlStaticTextOwners: Element[] = [];
+  const controlStaticTextIndex = new Map<Element, number>();
+  const ctlOwnerIdx = (el: Element): number => {
+    let idx = controlStaticTextIndex.get(el);
+    if (idx === undefined) { idx = controlStaticTextOwners.length; controlStaticTextIndex.set(el, idx); controlStaticTextOwners.push(el); }
+    return idx;
+  };
   const addControlText = (element: Element, tag: string, style: CSSStyleDeclaration, rect: DOMRect, textVisible: boolean): void => {
     if (!textVisible || rect.width < 2 || rect.height < 2) return;
     let raw = "";
@@ -3249,7 +3264,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         x: rounded(x + view.scrollX), y: rounded(y + view.scrollY),
         width: rounded(Math.min(width, right - x)), height: rounded(Math.min(lineHeight, bottom - y)),
         fontSize, bold, italic, color, clipX: true,
-      }, element);
+        __ctlIdx: ctlOwnerIdx(element),
+      } as unknown as StructuredElement, element);
     }
   };
 
@@ -4004,7 +4020,14 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // so meter their UTF-8 JSON bytes into MAX_STRUCTURED_JSON_BYTES and total Bridge request budget.
   const pageJsonEncoder = new TextEncoder();
   const pageJsonBytes = (v: unknown): number => pageJsonEncoder.encode(JSON.stringify(v)).length;
-  const elementsJsonBytes = laidOut.pages.reduce((sum, els) => sum + pageJsonBytes(els), 0);
+  // Strip internal tracking tag from contract JSON (and meter bytes on clean output objects).
+  const stripCtlTag = (el: StructuredElement): StructuredElement => {
+    if (!("__ctlIdx" in el)) return el;
+    const copy = { ...(el as unknown as Record<string, unknown>) };
+    delete copy.__ctlIdx;
+    return copy as unknown as StructuredElement;
+  };
+  const elementsJsonBytes = laidOut.pages.reduce((sum, els) => sum + pageJsonBytes(els.map(stripCtlTag)), 0);
   let linksDestsBytes = 0;
   for (let i = 0; i < laidOut.pages.length; i++) {
     linksDestsBytes += pageJsonBytes(linkLayout.links[i] || []) + pageJsonBytes(linkLayout.destinations[i] || []) + 96;
@@ -4021,7 +4044,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   let outOfBoundsFormFields = 0;
   // #84: unified half-open page ownership [slice.top, nextSlice.top) for every docY (no 0.5px overlap).
   const ownerSliceIndex = (docY: number): number => ownerSliceIndexInSlices(plan.slices, docY);
-  const pageBlocks = laidOut.pages.map((elements, index) => {
+  const pageBlocks = laidOut.pages.map((rawElements, index) => {
     const slice = plan.slices[index];
     const sliceTop = slice.top, sliceH = slice.height;
     const candidateHeadings: LayoutHeading[] = [];
@@ -4031,24 +4054,31 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       candidateHeadings.push({ level: h.level, text: h.text, y: rounded(Math.max(0, Math.min(sliceH, h.y - sliceTop))) });
     }
     const candidateForms: LayoutFormField[] = [];
+    const candidateFormEls: Array<HTMLElement | null> = [];
     const namesInSlice = new Set<string>();
-    for (const item of formData.items) {
+    for (let itemIdx = 0; itemIdx < formData.items.length; itemIdx++) {
+      const item = formData.items[itemIdx];
       if (ownerSliceIndex(item.docY) !== index) continue;
       const rawX = item.field.rect.x;
       const rawW = item.field.rect.width;
       const ix0 = Math.max(0, rawX);
       const ix1 = Math.min(width, rawX + rawW);
-      if (ix1 <= ix0) { outOfBoundsFormFields++; continue; }
+      // #146: intersect raw vertical interval [docY, docY+heightCss) with slice [sliceTop, sliceTop+sliceH)
+      // so off-top/bottom controls never create phantom hit areas clamped to page top/bottom.
+      const vTop = Math.max(sliceTop, item.docY);
+      const vBot = Math.min(sliceTop + sliceH, item.docY + item.heightCss);
+      if (ix1 <= ix0 || vBot <= vTop + 1e-6) { outOfBoundsFormFields++; continue; }
       if (candidateForms.length >= 200) { cappedHeadingForms++; continue; }
       let fname = item.field.name;
       let suffix = 2;
       while (namesInSlice.has(fname)) fname = `${item.field.name.slice(0, 110)}__${suffix++}`;
       namesInSlice.add(fname);
-      const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - sliceTop));
-      const localH = Math.max(0.5, Math.min(item.field.rect.height, sliceH - localY));
+      const localY = Math.max(0, Math.min(sliceH - 0.5, vTop - sliceTop));
+      const localH = Math.max(0.5, Math.min(vBot - vTop, sliceH - localY));
       const fx = Math.max(0, Math.min(rounded(ix0), Math.max(0, Math.round((width - 0.5) * 1000) / 1000)));
       const fw = Math.min(Math.max(0.5, width - fx), Math.max(0.5, rounded(ix1 - ix0)));
       candidateForms.push({ ...item.field, name: fname, rect: { x: rounded(fx), y: rounded(localY), width: rounded(fw), height: rounded(localH) } });
+      candidateFormEls.push(formData.itemElements[itemIdx] || null);
     }
     const pageHeadings: LayoutHeading[] = [];
     for (const h of candidateHeadings) {
@@ -4058,14 +4088,26 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       pageHeadings.push(h);
     }
     const pageForms: LayoutFormField[] = [];
-    for (const f of candidateForms) {
-      const entryBytes = pageJsonBytes(f) + 1;
+    const emittedFieldEls = new Set<Element>();
+    for (let ci = 0; ci < candidateForms.length; ci++) {
+      const entryBytes = pageJsonBytes(candidateForms[ci]) + 1;
       if (extrasBudgetLeft < entryBytes) { budgetDroppedForms++; continue; }
       extrasBudgetLeft -= entryBytes;
-      pageForms.push(f);
+      pageForms.push(candidateForms[ci]);
+      const el = candidateFormEls[ci];
+      if (el) emittedFieldEls.add(el);
+    }
+    // #147: mutual exclusion — static control value text is omitted only when this control's field
+    // was actually emitted on this page; dropped fields retain their static text on the page.
+    const cleanElements: StructuredElement[] = [];
+    for (const rawEl of rawElements) {
+      const ctlIdx = (rawEl as unknown as { __ctlIdx?: number }).__ctlIdx;
+      const ownerEl = typeof ctlIdx === "number" ? controlStaticTextOwners[ctlIdx] : undefined;
+      if (ownerEl && emittedFieldEls.has(ownerEl)) continue;
+      cleanElements.push(stripCtlTag(rawEl));
     }
     return { blocks: [{
-      type: "layout" as const, sourceWidth: width, sourceHeight: slice.height, elements,
+      type: "layout" as const, sourceWidth: width, sourceHeight: slice.height, elements: cleanElements,
       links: linkLayout.links[index], destinations: linkLayout.destinations[index],
       headings: pageHeadings, formFields: pageForms,
     }] };
@@ -4089,7 +4131,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   if (outOfBoundsFormFields > 0) {
     pushLoss({
       code: "PAGE_BUDGET_REACHED", count: outOfBoundsFormFields, bbox: null, mechanism: "M5", severity: "warn",
-      reason: `${outOfBoundsFormFields} form fields outside page horizontal bounds [0, ${rounded(width)}) omitted (empty horizontal intersection)`,
+      reason: `${outOfBoundsFormFields} form fields outside page horizontal bounds [0, ${rounded(width)}) or vertical slice bounds omitted (empty horizontal or vertical intersection)`,
     });
     warnings.push(`超出页面水平边界的表单字段已省略 ${outOfBoundsFormFields} 项（PAGE_BUDGET_REACHED）`);
   }
@@ -4112,7 +4154,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   });
   const eligibleLinks = keptCapturedLinks.length + totalSkippedLinks;
   const linkCoverage = eligibleLinks > 0 ? keptCapturedLinks.length / eligibleLinks : null;
-  const emptyPages = laidOut.pages.filter(els => els.length === 0).length;
+  const emptyPages = pageBlocks.reduce((n, pg) => n + (pg.blocks[0].type === "layout" && pg.blocks[0].elements.length === 0 ? 1 : 0), 0);
   const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 ? "PASS" : "PARTIAL";
 
   return {

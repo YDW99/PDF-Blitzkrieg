@@ -40,6 +40,19 @@ gradle.rootProject { root ->
                 cfgNames.each { cname ->
                     def cfg = p.configurations.findByName(cname)
                     if (cfg == null) return
+                    // #150/#153: fail closed on ANY UnresolvedDependencyResult so an incomplete cache or
+                    // offline resolution failure never produces an apparently complete runtime-gavs.json.
+                    def unresolved = []
+                    cfg.incoming.resolutionResult.allDependencies.each { depRes ->
+                        if (depRes instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult) {
+                            def reqStr = String.valueOf(depRes.requested)
+                            def failMsg = depRes.failure?.message ?: 'unresolved'
+                            unresolved.add("${reqStr} [${failMsg}]".toString())
+                        }
+                    }
+                    if (!unresolved.isEmpty()) {
+                        throw new GradleException("Unresolved runtime dependencies in ${ppath}:${cname} (${unresolved.size()}): " + unresolved.take(25).join('; '))
+                    }
                     cfg.incoming.resolutionResult.allComponents.each { comp ->
                         def mv = comp.moduleVersion
                         if (mv != null && mv.group != null && mv.name != null && mv.version != null) {

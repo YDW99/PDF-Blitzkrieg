@@ -76,6 +76,21 @@ def check_node_modules_lock_consistency(repo: Path) -> dict:
             })
         elif meta.get("integrity") and hmeta.get("integrity") and hmeta.get("integrity") != meta.get("integrity"):
             mismatches.append({"path": rel, "reason": "integrity-mismatch"})
+        # #151: also verify the actual installed package directory and its package.json version,
+        # not just the two lock metadata files (catches deleted package dirs or swapped package contents' version).
+        pkg_json_path = repo / "userscript" / rel / "package.json"
+        if not pkg_json_path.is_file():
+            mismatches.append({"path": rel, "reason": "package-json-missing"})
+        else:
+            try:
+                pkg_meta = json.loads(pkg_json_path.read_text(encoding="utf-8"))
+                if pkg_meta.get("version") != meta.get("version"):
+                    mismatches.append({
+                        "path": rel, "reason": "installed-package-version-mismatch",
+                        "expected": meta.get("version"), "actual": pkg_meta.get("version"),
+                    })
+            except Exception:
+                mismatches.append({"path": rel, "reason": "package-json-unreadable"})
     return {
         "checked": not mismatches,
         "packagesChecked": checked,

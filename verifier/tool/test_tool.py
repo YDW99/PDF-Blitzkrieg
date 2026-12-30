@@ -196,11 +196,12 @@ class FingerprintTests(unittest.TestCase):
                 "lockfileVersion": 3,
                 "packages": {"node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"}},
             }
-            (repo / "userscript/node_modules").mkdir(parents=True)
+            (repo / "userscript/node_modules/a").mkdir(parents=True)
             (repo / "userscript/package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
             (repo / "userscript/node_modules/.package-lock.json").write_text(json.dumps(hidden), encoding="utf-8")
+            (repo / "userscript/node_modules/a/package.json").write_text(json.dumps({"name": "a", "version": "1.0.0"}), encoding="utf-8")
             ok = check_node_modules_lock_consistency(repo)
-            self.assertTrue(ok["checked"])
+            self.assertTrue(ok["checked"], ok)
             self.assertEqual(ok["packagesChecked"], 1)
 
             hidden["packages"]["node_modules/a"]["version"] = "1.0.1"
@@ -208,6 +209,61 @@ class FingerprintTests(unittest.TestCase):
             bad = check_node_modules_lock_consistency(repo)
             self.assertFalse(bad["checked"])
             self.assertEqual(bad["mismatches"][0]["reason"], "version-mismatch")
+
+            # #151: locks stay consistent with each other but package dir missing or version differs -> must FAIL.
+            hidden["packages"]["node_modules/a"]["version"] = "1.0.0"
+            (repo / "userscript/node_modules/.package-lock.json").write_text(json.dumps(hidden), encoding="utf-8")
+            pkg_json = repo / "userscript/node_modules/a/package.json"
+            saved_pkg = pkg_json.read_bytes()
+            pkg_json.unlink()
+            missing_pkg = check_node_modules_lock_consistency(repo)
+            self.assertFalse(missing_pkg["checked"])
+            self.assertIn("package-json-missing", [m["reason"] for m in missing_pkg["mismatches"]])
+
+            pkg_json.write_text(json.dumps({"name": "a", "version": "9.9.9"}), encoding="utf-8")
+            wrong_ver = check_node_modules_lock_consistency(repo)
+            self.assertFalse(wrong_ver["checked"])
+            self.assertIn("installed-package-version-mismatch", [m["reason"] for m in wrong_ver["mismatches"]])
+            pkg_json.write_bytes(saved_pkg)
+            self.assertTrue(check_node_modules_lock_consistency(repo)["checked"])
+
+        # #150: offline test of Python fail-closed wrapper using a stub gradle binary (no real Gradle run).
+        from export_runtime_gavs import export_runtime_gavs
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            out_file = tdp / "runtime-gavs.json"
+            sentinel = b'["KEEP:ME:1.0"]\n'
+            out_file.write_bytes(sentinel)
+
+            stub = tdp / "fake_gradle.py"
+            stub.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "raw = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('-PexportGavsOut='))\n"
+                "open(raw, 'w').write(json.dumps(['g:a:1.0']))\n"
+                "sys.exit(1)\n",
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            with self.assertRaises(RuntimeError):
+                export_runtime_gavs(Path(td), out_file, gradle_bin=str(stub))
+            self.assertEqual(out_file.read_bytes(), sentinel, "#150 failed Gradle export must never write/overwrite out file")
+
+            stub.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "raw = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('-PexportGavsOut='))\n"
+                "open(raw, 'w').write(json.dumps(['g:a:1.0', 'g:b:2.0']))\n"
+                "sys.exit(0)\n",
+                encoding="utf-8",
+            )
+            info = export_runtime_gavs(Path(td), out_file, gradle_bin=str(stub))
+            self.assertEqual(json.loads(out_file.read_text(encoding="utf-8")), ["g:a:1.0", "g:b:2.0"])
+            self.assertEqual(info["count"], 2)
+
+        script_text = (Path(__file__).resolve().parent / "export_runtime_gavs.py").read_text(encoding="utf-8")
+        self.assertIn("UnresolvedDependencyResult", script_text)
+        self.assertIn("GradleException", script_text)
 
         script = repo_root / "verifier/tool/export_runtime_gavs.py"
         self.assertTrue(script.is_file())

@@ -209,7 +209,8 @@ class JobStoreTest {
             releaseBlocker.await(2, TimeUnit.SECONDS)
         }
         assertTrue(blockerStarted.await(1, TimeUnit.SECONDS))
-        val store = JobStore(RecordingOutput(), executor = exec, jobTimeoutMs = 5_000, auditStore = audit)
+        // #138: non-firing scheduler so 5s watchdog cannot cancel queued job before explicit test release.
+        val store = JobStore(RecordingOutput(), executor = exec, jobTimeoutMs = 5_000, scheduler = nonFiringScheduler(), auditStore = audit)
         stores += store
         try {
             val id = store.submit(contract())

@@ -313,15 +313,39 @@ function sampleBlankRows(canvas: HTMLCanvasElement): Uint8Array {
 
 type OverlayText = StructuredText & { __docTop: number };
 
-export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view: Window, options: RasterCaptureOptions, texts: OverlayText[], counter: { n: number }, depth: number): void {
+export interface RasterUnderlaySourceStats {
+  nodeBudgetOmitted: number;
+  incompleteLayoutCount: number;
+  charTruncatedLines: number;
+  charTruncatedChars: number;
+}
+
+export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view: Window, options: RasterCaptureOptions, texts: OverlayText[], counter: { n: number } & Partial<RasterUnderlaySourceStats>, depth: number): void {
   if (depth > 6) return;
   const walker = docOwner.createTreeWalker(rootNode, 4);
   let node = walker.nextNode();
   while (node) {
     if (options.shouldCancel?.()) throw new Error("CANCELLED");
-    if (++counter.n > 20_000) return;
+    counter.n++;
     const textNode = node as Text;
-    const parent = textNode.parentElement;
+    // #140: after the 20,000 text-node budget keep counting non-empty omitted nodes (exact ledger) without pushing more.
+    if (counter.n > 20_000) {
+      if ((textNode.textContent || "").trim()) counter.nodeBudgetOmitted = (counter.nodeBudgetOmitted || 0) + 1;
+      node = walker.nextNode();
+      continue;
+    }
+    // #139: direct ShadowRoot text children have parentElement === null -> use shadow host as context element.
+    let parent: Element | null = textNode.parentElement;
+    if (!parent) {
+      let host: Element | null = rootNode.nodeType === 11 ? ((rootNode as ShadowRoot).host || null) : null;
+      if (!host) {
+        try {
+          const rn = typeof textNode.getRootNode === "function" ? textNode.getRootNode() : null;
+          if (rn && rn.nodeType === 11) host = (rn as ShadowRoot).host || null;
+        } catch { /* ignore */ }
+      }
+      parent = host;
+    }
     if (parent && (textNode.textContent || "").trim() && visibleTextParent(parent, view) &&
       !parent.closest(`script,style,noscript,svg,canvas,iframe,object,embed,${OWN_UI_SELECTOR}`)) {
       const cs = view.getComputedStyle(parent);
@@ -332,11 +356,16 @@ export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view:
       }
       const lsRaw = cs.letterSpacing === "normal" ? 0 : Number.parseFloat(cs.letterSpacing);
       const ls = Number.isFinite(lsRaw) ? Math.max(-100, Math.min(100, lsRaw)) : 0;
-      const laidOut = textNodeLines(docOwner, textNode, options);
+      const laidOut = textNodeLines(docOwner, textNode, { ...options, contextElement: parent });
+      if (!laidOut.complete) counter.incompleteLayoutCount = (counter.incompleteLayoutCount || 0) + 1;
       for (const line of laidOut.lines) {
         const r = line.rect;
         const t = rasterLineTrimEnd(line.text);
         if (t === null) continue;
+        if (t.length > 2_000) {
+          counter.charTruncatedLines = (counter.charTruncatedLines || 0) + 1;
+          counter.charTruncatedChars = (counter.charTruncatedChars || 0) + (t.length - 2_000);
+        }
         texts.push({
           type: "text", text: t.slice(0, 2_000),
           x: Math.max(0, Math.round(r.left + view.scrollX)),
@@ -362,11 +391,34 @@ export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view:
   }
 }
 
-function collectOverlayTexts(document: Document, options: RasterCaptureOptions): OverlayText[] {
+function collectOverlayTexts(document: Document, options: RasterCaptureOptions): { texts: OverlayText[]; stats: RasterUnderlaySourceStats } {
   const view = document.defaultView!;
   const texts: OverlayText[] = [];
-  appendShadowOrNodeText(document, document.body, view, options, texts, { n: 0 }, 0);
-  return texts;
+  const counter: { n: number } & RasterUnderlaySourceStats = { n: 0, nodeBudgetOmitted: 0, incompleteLayoutCount: 0, charTruncatedLines: 0, charTruncatedChars: 0 };
+  appendShadowOrNodeText(document, document.body, view, options, texts, counter, 0);
+  return {
+    texts,
+    stats: {
+      nodeBudgetOmitted: counter.nodeBudgetOmitted,
+      incompleteLayoutCount: counter.incompleteLayoutCount,
+      charTruncatedLines: counter.charTruncatedLines,
+      charTruncatedChars: counter.charTruncatedChars,
+    },
+  };
+}
+
+interface TextMaskCandidate {
+  el: HTMLElement;
+  value: string;
+  docX: number;
+  docY: number;
+  vpTop: number;
+  w: number;
+  h: number;
+  color: string;
+  fontSize: number;
+  fontWeight: string;
+  isFixed: boolean;
 }
 
 /**
@@ -407,12 +459,13 @@ export async function captureVisualCompleteDocument(document: Document, options:
   const uiHideStyle = document.createElement("style");
   uiHideStyle.setAttribute("data-pdf-blitzkrieg-hide-ui", "1");
   uiHideStyle.textContent = `${OWN_UI_SELECTOR}{display:none!important}`;
-  const TEXT_INPUT_TYPES = new Set(["text", "search", "email", "url", "tel", "number"]);
+  // #141/#127: mask candidates are pre-planned from collectLayoutFormFields text items (enabled,
+  // supported type, visible, >=6px, horizontal bounds, <=2,000 quota) inside the captured vertical
+  // envelope with non-empty value. Any candidate that later fails to emit a formField on a page gets
+  // its original value statically drawn back into that page's raster (zero disappearing values).
+  const maskCandidates: TextMaskCandidate[] = [];
   const withOwnUiHidden = async <T>(run: () => Promise<T>): Promise<T> => {
     const saved: Array<{ el: HTMLElement; display: string; priority: string }> = [];
-    // #127: mask ONLY the text glyph colour of editable text controls during the screenshot window so
-    // the old input value is never painted into the page raster behind the AcroForm widget. Control
-    // chrome (background/border/radius) and DOM value stay intact and are fully restored afterwards.
     const savedTextColor: Array<{ el: HTMLElement; color: string; colorPri: string; fill: string; fillPri: string }> = [];
     (document.head || document.documentElement).appendChild(uiHideStyle);
     for (const el of Array.from(document.querySelectorAll(OWN_UI_SELECTOR))) {
@@ -421,13 +474,9 @@ export async function captureVisualCompleteDocument(document: Document, options:
       saved.push({ el: htmlEl, display: htmlEl.style.getPropertyValue("display"), priority: htmlEl.style.getPropertyPriority("display") });
       htmlEl.style.setProperty("display", "none", "important");
     }
-    for (const el of Array.from(document.querySelectorAll("input,textarea"))) {
-      const htmlEl = el as HTMLElement;
-      if (!htmlEl.style || (htmlEl.closest && htmlEl.closest(OWN_UI_SELECTOR))) continue;
-      if (el.tagName !== "TEXTAREA") {
-        const type = ((el as HTMLInputElement).type || "text").toLowerCase();
-        if (!TEXT_INPUT_TYPES.has(type)) continue;
-      }
+    for (const m of maskCandidates) {
+      const htmlEl = m.el;
+      if (!htmlEl.style) continue;
       savedTextColor.push({
         el: htmlEl,
         color: htmlEl.style.getPropertyValue("color"), colorPri: htmlEl.style.getPropertyPriority("color"),
@@ -677,6 +726,39 @@ export async function captureVisualCompleteDocument(document: Document, options:
     const contentWidthPt = options.contentWidth && options.contentWidth > 0 ? options.contentWidth : 499;
     const idealSliceCssHeight = cssWidth * (contentHeightPt / Math.max(1, contentWidthPt));
 
+    // #141: collect form fields BEFORE screenshots (after lazy-load settle) so the mask set is derived
+    // strictly from collectLayoutFormFields text items — never blanket querySelectorAll("input,textarea").
+    const overlayForms = collectLayoutFormFields(document, options);
+    for (const item of overlayForms.unsupported) {
+      loss({ code: "UNSUPPORTED_INTERACTION", count: 1, bbox: item.bbox, mechanism: "M3", severity: "warn", reason: item.reason, category: "F5" });
+    }
+    if (overlayForms.quotaOmittedControls > 0) {
+      loss({
+        code: "PAGE_BUDGET_REACHED", count: overlayForms.quotaOmittedControls, bbox: null, mechanism: "M5", severity: "warn",
+        reason: `${overlayForms.quotaOmittedControls} visible form controls omitted after reaching the 2,000-item form collection quota`,
+      });
+      warnings.push(`栅格叠加表单控件超出 2,000 项收集配额，已省略 ${overlayForms.quotaOmittedControls} 项（PAGE_BUDGET_REACHED）`);
+    }
+    for (let fi = 0; fi < overlayForms.items.length; fi++) {
+      const item = overlayForms.items[fi];
+      const el = overlayForms.itemElements[fi];
+      if (!el || item.field.fieldType !== "text") continue;
+      const value = String(item.field.value || "");
+      if (!value.trim()) continue; // empty value paints no old glyphs in the raster anyway
+      const r = el.getBoundingClientRect();
+      const docX = r.left + view.scrollX;
+      const docY = item.docY;
+      if (docY + r.height <= 0 || docY >= capturedCssHeight) continue; // outside captured pages
+      if (Math.min(cssWidth, docX + r.width) - Math.max(0, docX) < 0.5) continue;
+      const cs = view.getComputedStyle(el);
+      const fsParsed = Number.parseFloat(cs.fontSize);
+      maskCandidates.push({
+        el, value: value.slice(0, 2_000), docX, docY, vpTop: r.top, w: r.width, h: r.height,
+        color: cs.color || "#000000", fontSize: Number.isFinite(fsParsed) && fsParsed > 0 ? fsParsed : 12,
+        fontWeight: cs.fontWeight || "400", isFixed: Boolean(cs.position === "fixed"),
+      });
+    }
+
     const frames: CapturedRasterFrame[] = [];
     const fixedLinksByFrame: Array<ReturnType<typeof collectStructuredLinks>> = [];
     const decoded: HTMLImageElement[] = [];
@@ -719,6 +801,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
       if (documentFrameStalled) throw new Error("TRUSTED_FRAME_STALLED");
     } else {
       const vpH = vpCssH;
+      let vpSeqCoveredEnd = 0;
       for (let y = 0; y < capturedCssHeight - 0.5; y += vpH) {
         if (frames.length >= pCap) { vpSeqStoppedByPCap = true; break; }
         if (options.shouldCancel?.()) throw new Error("CANCELLED");
@@ -730,9 +813,14 @@ export async function captureVisualCompleteDocument(document: Document, options:
         const origVpH = frame.viewportHeight || frame.height / (frame.width / (frame.viewportWidth || cssWidth)) || vpH;
         const effHeight = Math.min(origVpH, capturedCssHeight - actualSy);
         if (effHeight <= 0) break;
+        // #142: fail closed on coverage holes (provider jump forward beyond covered end). Overlapping
+        // frames remain allowed by design; gaps never become "complete" pages with white holes.
+        if (actualSy > vpSeqCoveredEnd + 0.5) throw new Error("TRUSTED_FRAME_STALLED");
+        vpSeqCoveredEnd = Math.max(vpSeqCoveredEnd, actualSy + effHeight);
         frames.push({ ...frame, scrollY: actualSy, viewportHeight: origVpH, __coveredCss: effHeight });
         // #114: while the DOM is still at THIS frame's scroll offset, collect the visible fixed-layer
         // anchors in document coordinates so page i can expose them at that frame's local position.
+        // sourceHeight bounds link fragments to this frame while destination docY stays unclamped (#144).
         fixedLinksByFrame.push(collectStructuredLinks(document, view, cssWidth, Math.max(view.scrollY, actualSy) + vpH, { ...options, linkFilter: isFixedAnchor }));
         decoded.push(await decodeFn(frame.dataUrl));
       }
@@ -844,55 +932,111 @@ export async function captureVisualCompleteDocument(document: Document, options:
       loss({ code: "WIDE_GAMUT_L2", count: 1, bbox: null, mechanism: "M9", severity: "warn", category: "F5", reason: "Page uses display-p3/rec2020 wide-gamut colours; captured under default sRGB reference with gamut mapping/clipping (L2). Wide-gamut ICC capture remains gated on device+viewer verification." });
     }
 
-    const overlayTexts = collectOverlayTexts(document, options);
-    const overlayForms = collectLayoutFormFields(document, options);
-    for (const item of overlayForms.unsupported) {
-      loss({ code: "UNSUPPORTED_INTERACTION", count: 1, bbox: item.bbox, mechanism: "M3", severity: "warn", reason: item.reason, category: "F5" });
-    }
-    if (overlayForms.quotaOmittedControls > 0) {
-      loss({
-        code: "PAGE_BUDGET_REACHED", count: overlayForms.quotaOmittedControls, bbox: null, mechanism: "M5", severity: "warn",
-        reason: `${overlayForms.quotaOmittedControls} visible form controls omitted after reaching the 2,000-item form collection quota`,
-      });
-      warnings.push(`栅格叠加表单控件超出 2,000 项收集配额，已省略 ${overlayForms.quotaOmittedControls} 项（PAGE_BUDGET_REACHED）`);
-    }
+    const overlayTextCollection = collectOverlayTexts(document, options);
+    const overlayTexts = overlayTextCollection.texts;
+    const underlaySourceStats = overlayTextCollection.stats;
+    const underlaySourceOmissions =
+      underlaySourceStats.nodeBudgetOmitted + underlaySourceStats.incompleteLayoutCount + underlaySourceStats.charTruncatedLines;
 
-    // #114: in viewport-sequence, fixed anchors are collected per frame (per page) below; flow anchors
-    // use the normal document-space pass so each flow link appears on exactly ONE owning page.
-    const linkCollectOptions = strategy === "viewport-sequence" ? { ...options, linkFilter: (a: HTMLAnchorElement) => !isFixedAnchor(a) } : options;
-    const collectedLinks = collectStructuredLinks(document, view, cssWidth, effectiveHeightCss, linkCollectOptions);
-    const pseudoSlices = slicesPlan.map(s => ({ top: s.top, height: s.height }));
-    const linkLayout = layoutStructuredLinks(collectedLinks.links, collectedLinks.destinations, pseudoSlices, cssWidth, options);
-    if (strategy === "viewport-sequence") {
-      const usedDestIds = new Set<string>();
-      for (const d of linkLayout.destinations.flat()) usedDestIds.add(d.id);
-      let fixedDestSeq = 0;
-      for (let i = 0; i < slicesPlan.length; i++) {
-        const fi = sliceFrameMap[i];
-        if (fi === null || fi === undefined) continue;
-        const fc = fixedLinksByFrame[fi];
-        if (!fc || !fc.links.length) continue;
-        const s = slicesPlan[i];
-        const sub = layoutStructuredLinks(fc.links, fc.destinations, [{ top: s.top, height: s.height }], cssWidth, options);
-        const subLinks = sub.links[0] || [];
-        const subDests = sub.destinations[0] || [];
-        const rename = new Map<string, string>();
-        for (const d of subDests) {
-          let id = d.id;
-          while (usedDestIds.has(id)) id = `fixed-dest-${i}-${fixedDestSeq++}`;
-          usedDestIds.add(id);
-          rename.set(d.id, id);
-          linkLayout.destinations[i].push({ ...d, id });
-        }
-        for (const l of subLinks) {
-          if (l.action.type === "goto") {
-            const mapped = rename.get(l.action.destination);
-            if (mapped) linkLayout.links[i].push({ ...l, action: { type: "goto", destination: mapped } });
-          } else {
-            linkLayout.links[i].push(l);
-          }
+    // #143/#144/#145/#S-1: links and document-level destinations.
+    // 1) One document-level destination table with true docY and globally unique IDs (never clamped to
+    //    effectiveHeightCss or a frame bottom). Destinations beyond effectiveHeightCss are filtered out.
+    // 2) Flow links (non-fixed in viewport-sequence) map goto IDs via targetY onto that document table.
+    // 3) Per-frame fixed links contribute only their click rectangles (mapped onto THIS frame's slice)
+    //    and bind goto to the same document-level destination IDs; merged with Android Contract.kt caps.
+    const linkSourceHeight = Math.max(docHeight, finalDocHeight, effectiveHeightCss);
+    const allLinkPass = collectStructuredLinks(document, view, cssWidth, linkSourceHeight, options);
+    const docDests = allLinkPass.destinations.filter(d => d.y <= effectiveHeightCss);
+    const docDestIdByY = new Map<number, string>();
+    for (const d of allLinkPass.destinations) {
+      if (!docDestIdByY.has(d.y)) docDestIdByY.set(d.y, d.id);
+    }
+    const docDestIds = new Set(docDests.map(d => d.id));
+
+    const outOfRangeBoxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+    const remapLinksToDocDests = (rawLinks: Parameters<typeof layoutStructuredLinks>[0], destsById: Map<string, number>) => {
+      const kept: Parameters<typeof layoutStructuredLinks>[0] = [];
+      for (const l of rawLinks) {
+        if (l.action.type !== "goto") { kept.push(l); continue; }
+        const targetY = destsById.get(l.action.destination);
+        const docId = targetY !== undefined ? docDestIdByY.get(targetY) : undefined;
+        if (docId && targetY !== undefined && targetY <= effectiveHeightCss && docDestIds.has(docId)) {
+          kept.push({ ...l, action: { type: "goto", destination: docId } });
+        } else {
+          const frag = l.fragments[0];
+          outOfRangeBoxes.push(frag && frag.width > 0 && frag.height > 0
+            ? { x: Math.max(0, frag.x), y: Math.max(0, frag.y), width: frag.width, height: frag.height }
+            : { x: 0, y: 0, width: Math.max(1, cssWidth), height: 1 });
         }
       }
+      return kept;
+    };
+
+    const linkCollectOptions = strategy === "viewport-sequence" ? { ...options, linkFilter: (a: HTMLAnchorElement) => !isFixedAnchor(a) } : options;
+    const flowCollected = collectStructuredLinks(document, view, cssWidth, linkSourceHeight, linkCollectOptions);
+    const flowDestY = new Map(flowCollected.destinations.map(d => [d.id, d.y]));
+    const flowKeptLinks = remapLinksToDocDests(flowCollected.links, flowDestY);
+    const pseudoSlices = slicesPlan.map(s => ({ top: s.top, height: s.height }));
+    const linkLayout = layoutStructuredLinks(flowKeptLinks, docDests, pseudoSlices, cssWidth, options);
+
+    let fixedLinkCapSkipped = 0;
+    const fixedCapBoxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+    if (strategy === "viewport-sequence") {
+      // Match Contract.kt Limits: per-page <= 1,000 links, total <= 10,000 links and <= 30,000 fragments.
+      const RASTER_MAX_LINKS_PER_PAGE = 1_000;
+      const RASTER_MAX_LINKS_TOTAL = 10_000;
+      const RASTER_MAX_FRAGMENTS_TOTAL = 30_000;
+      // Layout all per-frame fixed links over the FULL document slice list with FULL docDests so cross-page
+      // goto links (e.g. page-0 fixed nav -> section on page 3) are never dropped by single-slice filtering.
+      const allMappedFixed: Parameters<typeof layoutStructuredLinks>[0] = [];
+      for (let fi = 0; fi < fixedLinksByFrame.length; fi++) {
+        const fc = fixedLinksByFrame[fi];
+        if (!fc.links.length) continue;
+        const fcDestY = new Map(fc.destinations.map(d => [d.id, d.y]));
+        for (const l of remapLinksToDocDests(fc.links, fcDestY)) allMappedFixed.push(l);
+      }
+      const fixedGlobal = layoutStructuredLinks(allMappedFixed, docDests, pseudoSlices, cssWidth, options);
+
+      let totalLinks = linkLayout.links.reduce((sum, arr) => sum + arr.length, 0);
+      let totalFragments = linkLayout.links.reduce((sum, arr) => sum + arr.reduce((s, l) => s + l.fragments.length, 0), 0);
+      for (let i = 0; i < slicesPlan.length; i++) {
+        const existingKeys = new Set((linkLayout.links[i] || []).map(l => `${JSON.stringify(l.action)}\n${JSON.stringify(l.fragments)}`));
+        for (const l of fixedGlobal.links[i] || []) {
+          const key = `${JSON.stringify(l.action)}\n${JSON.stringify(l.fragments)}`;
+          if (existingKeys.has(key)) continue;
+          const fragCount = l.fragments.length;
+          if ((linkLayout.links[i] || []).length >= RASTER_MAX_LINKS_PER_PAGE ||
+              totalLinks >= RASTER_MAX_LINKS_TOTAL ||
+              totalFragments + fragCount > RASTER_MAX_FRAGMENTS_TOTAL || fragCount < 1) {
+            fixedLinkCapSkipped++;
+            const f0 = l.fragments[0];
+            if (fixedCapBoxes.length < 20 && f0) fixedCapBoxes.push({ x: Math.max(0, f0.x), y: Math.max(0, f0.y), width: Math.max(1, f0.width), height: Math.max(1, f0.height) });
+            continue;
+          }
+          existingKeys.add(key);
+          linkLayout.links[i].push(l);
+          totalLinks++;
+          totalFragments += fragCount;
+        }
+      }
+    }
+    if (outOfRangeBoxes.length > 0) {
+      loss({
+        code: "LINK_SKIPPED", count: outOfRangeBoxes.length,
+        bbox: outOfRangeBoxes[0],
+        mechanism: "M12", severity: "warn",
+        reason: `${outOfRangeBoxes.length} goto link(s) omitted because their target is outside final captured height ${Math.round(effectiveHeightCss)}px (no boundary-clamped substitute destination created)`,
+      });
+      warnings.push(`${outOfRangeBoxes.length} 个内部链接因目标超出最终捕获范围已省略（LINK_SKIPPED）`);
+    }
+    if (fixedLinkCapSkipped > 0) {
+      loss({
+        code: "LINK_SKIPPED", count: fixedLinkCapSkipped,
+        bbox: fixedCapBoxes[0] || { x: 0, y: 0, width: Math.max(1, cssWidth), height: 1 },
+        mechanism: "M12", severity: "warn",
+        reason: `${fixedLinkCapSkipped} fixed-layer link(s) omitted when merging per-page fixed links exceeded Android Contract limits (1,000/page, 10,000 total links, 30,000 fragments) or had no fragment`,
+      });
+      warnings.push(`固定层链接合并超出链接/片段上限，已省略 ${fixedLinkCapSkipped} 条并记 LINK_SKIPPED（契约仍保持闭合）`);
     }
 
     const headings: Array<{ level: number; text: string; docY: number }> = [];
@@ -915,6 +1059,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
     let omittedUnderlayBudget = 0;
     let rasterElementBudgetOmitted = 0;
     let outOfBoundsFormFields = 0;
+    let rasterStaticFallbackFields = 0;
     let laidOutElementTotal = 0;
     let laidOutTextCharTotal = 0;
     const jsonEncoder = new TextEncoder();
@@ -983,6 +1128,69 @@ export async function captureVisualCompleteDocument(document: Document, options:
         } catch { /* unmeasured */ }
         const isBlankUniform = sliceStd < 1.0;
 
+        let pageCappedHere = 0;
+        const formFields: LayoutFormField[] = [];
+        const usedFormNames = new Set<string>();
+        const emittedTextElsOnPage = new Set<HTMLElement>();
+        for (let fi = 0; fi < overlayForms.items.length; fi++) {
+          if (formOwnerSlice[fi] !== i) continue;
+          const item = overlayForms.items[fi];
+          const rawX = item.field.rect.x;
+          const rawW = item.field.rect.width;
+          const ix0 = Math.max(0, rawX);
+          const ix1 = Math.min(cssWidth, rawX + rawW);
+          // #146: raw vertical interval intersected with [s.top, s.top + sliceH) before localY clamp.
+          const vTop = Math.max(s.top, item.docY);
+          const vBot = Math.min(s.top + sliceH, item.docY + item.heightCss);
+          if (ix1 <= ix0 || vBot <= vTop + 1e-6) { outOfBoundsFormFields++; continue; }
+          if (formFields.length >= 200) { pageCappedHere++; continue; }
+          let name = item.field.name;
+          let suffix = 2;
+          while (usedFormNames.has(name)) name = `${item.field.name.slice(0, 110)}__${suffix++}`;
+          usedFormNames.add(name);
+          const localY = Math.max(0, Math.min(sliceH - 0.5, vTop - s.top));
+          const fx = Math.max(0, Math.min(Math.round(ix0 * 1000) / 1000, Math.max(0, Math.round((cssWidth - 0.5) * 1000) / 1000)));
+          const fw = Math.min(Math.max(0.5, cssWidth - fx), Math.max(0.5, Math.round((ix1 - ix0) * 1000) / 1000));
+          formFields.push({
+            ...item.field,
+            name,
+            rect: {
+              x: Math.round(fx * 1000) / 1000,
+              y: Math.round(localY * 1000) / 1000,
+              width: Math.round(fw * 1000) / 1000,
+              height: Math.round(Math.max(0.5, Math.min(vBot - vTop, sliceH - localY)) * 1000) / 1000,
+            },
+          });
+          const itemEl = overlayForms.itemElements[fi];
+          if (itemEl) emittedTextElsOnPage.add(itemEl);
+        }
+
+        // #141: any text control whose value was masked in screenshots but has no formField on this
+        // emitted page gets its original value statically drawn back into this slice's raster before
+        // encoding (no disappearing values under caps/bounds/non-owner pages).
+        for (const m of maskCandidates) {
+          if (emittedTextElsOnPage.has(m.el)) continue;
+          const topDoc = m.isFixed && strategy === "viewport-sequence" ? (s.top + m.vpTop) : m.docY;
+          const botDoc = topDoc + m.h;
+          const visTop = Math.max(s.top, topDoc);
+          const visBot = Math.min(s.top + sliceH, botDoc);
+          const visL = Math.max(0, m.docX);
+          const visR = Math.min(cssWidth, m.docX + m.w);
+          if (visBot - visTop < 0.5 || visR - visL < 0.5) continue;
+          try {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(visL * firstScale, (visTop - s.top) * firstScale, (visR - visL) * firstScale, (visBot - visTop) * firstScale);
+            ctx.clip();
+            ctx.fillStyle = m.color;
+            ctx.font = `${m.fontWeight} ${m.fontSize}px sans-serif`;
+            const baseline = (topDoc - s.top + Math.max(2, m.h * 0.72)) * firstScale;
+            ctx.fillText(m.value, (m.docX + 2) * firstScale, baseline, Math.max(1, (visR - visL) * firstScale));
+            ctx.restore();
+            rasterStaticFallbackFields++;
+          } catch { /* canvas text fallback best-effort */ }
+        }
+
         // #20: never place a >5 MiB decoded image into contract.resources.
         const encoded = encodeSliceImageWithinBudget(sliceCanvas, encodeCanvas, imageFormat, options.jpegQuality || 0.85);
         const ref = `img://raster-${i}`;
@@ -1014,42 +1222,11 @@ export async function captureVisualCompleteDocument(document: Document, options:
         const emitRaster = Boolean(encoded.resource) && underlayBudget.emitRaster;
 
         const pageHeadings: LayoutHeading[] = [];
-        let pageCappedHere = 0;
         for (let hi = 0; hi < headings.length; hi++) {
           if (headingOwnerSlice[hi] !== i) continue;
           const h = headings[hi];
           if (pageHeadings.length >= 200) { pageCappedHere++; continue; }
           pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1000) / 1000 });
-        }
-
-        const formFields: LayoutFormField[] = [];
-        const usedFormNames = new Set<string>();
-        for (let fi = 0; fi < overlayForms.items.length; fi++) {
-          if (formOwnerSlice[fi] !== i) continue;
-          const item = overlayForms.items[fi];
-          const rawX = item.field.rect.x;
-          const rawW = item.field.rect.width;
-          const ix0 = Math.max(0, rawX);
-          const ix1 = Math.min(cssWidth, rawX + rawW);
-          if (ix1 <= ix0) { outOfBoundsFormFields++; continue; }
-          if (formFields.length >= 200) { pageCappedHere++; continue; }
-          let name = item.field.name;
-          let suffix = 2;
-          while (usedFormNames.has(name)) name = `${item.field.name.slice(0, 110)}__${suffix++}`;
-          usedFormNames.add(name);
-          const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - s.top));
-          const fx = Math.max(0, Math.min(Math.round(ix0 * 1000) / 1000, Math.max(0, Math.round((cssWidth - 0.5) * 1000) / 1000)));
-          const fw = Math.min(Math.max(0.5, cssWidth - fx), Math.max(0.5, Math.round((ix1 - ix0) * 1000) / 1000));
-          formFields.push({
-            ...item.field,
-            name,
-            rect: {
-              x: Math.round(fx * 1000) / 1000,
-              y: Math.round(localY * 1000) / 1000,
-              width: Math.round(fw * 1000) / 1000,
-              height: Math.round(Math.max(0.5, Math.min(item.heightCss, sliceH - localY)) * 1000) / 1000,
-            },
-          });
         }
 
         const candidatePage: ExtractionResult["contract"]["pages"][number] = { blocks: [{
@@ -1181,9 +1358,39 @@ export async function captureVisualCompleteDocument(document: Document, options:
     if (outOfBoundsFormFields > 0) {
       loss({
         code: "PAGE_BUDGET_REACHED", count: outOfBoundsFormFields, bbox: null, mechanism: "M5", severity: "warn",
-        reason: `${outOfBoundsFormFields} raster form fields outside page horizontal bounds [0, ${cssWidth}) omitted (empty horizontal intersection)`,
+        reason: `${outOfBoundsFormFields} raster form fields outside page horizontal bounds [0, ${cssWidth}) or vertical slice bounds omitted (empty horizontal or vertical intersection)`,
       });
-      warnings.push(`超出页面水平边界的表单字段已省略 ${outOfBoundsFormFields} 项（PAGE_BUDGET_REACHED）`);
+      warnings.push(`超出页面水平或垂直边界的表单字段已省略 ${outOfBoundsFormFields} 项（PAGE_BUDGET_REACHED）`);
+    }
+    if (rasterStaticFallbackFields > 0) {
+      warnings.push(`#141 字段未在某页输出的场景已将 ${rasterStaticFallbackFields} 处原值以静态文字回填该页栅格，避免控件文字凭空消失`);
+    }
+    // #140: underlay source-side truncations (2,000 char line slice, 20,000 node budget, incomplete layout) ledgered.
+    if (underlaySourceStats.charTruncatedLines > 0) {
+      loss({
+        code: "UNSUPPORTED_TEXT", count: underlaySourceStats.charTruncatedLines,
+        bbox: { x: 0, y: 0, width: Math.max(1, cssWidth), height: 1 },
+        mechanism: "M8", severity: "warn", category: "F6",
+        reason: `${underlaySourceStats.charTruncatedLines} raster underlay text line(s) truncated to 2,000 characters (${underlaySourceStats.charTruncatedChars} UTF-16 code units omitted)`,
+      });
+      warnings.push(`${underlaySourceStats.charTruncatedLines} 条栅格底层文本超长截断至 2,000 字符（省略 ${underlaySourceStats.charTruncatedChars} 码元，UNSUPPORTED_TEXT）`);
+    }
+    if (underlaySourceStats.nodeBudgetOmitted > 0) {
+      loss({
+        code: "PAGE_BUDGET_REACHED", count: underlaySourceStats.nodeBudgetOmitted,
+        bbox: null, mechanism: "M5", severity: "warn",
+        reason: `${underlaySourceStats.nodeBudgetOmitted} non-empty raster underlay text nodes omitted after reaching the 20,000 text-node collection budget`,
+      });
+      warnings.push(`栅格底层文本超出 20,000 节点采集预算，已省略 ${underlaySourceStats.nodeBudgetOmitted} 个非空文本节点（PAGE_BUDGET_REACHED）`);
+    }
+    if (underlaySourceStats.incompleteLayoutCount > 0) {
+      loss({
+        code: "UNSUPPORTED_TEXT", count: underlaySourceStats.incompleteLayoutCount,
+        bbox: { x: 0, y: 0, width: Math.max(1, cssWidth), height: 1 },
+        mechanism: "M8", severity: "warn", category: "F6",
+        reason: `${underlaySourceStats.incompleteLayoutCount} raster underlay text node(s) had incomplete browser line layout; emitted text layer may be partial`,
+      });
+      warnings.push(`${underlaySourceStats.incompleteLayoutCount} 个栅格底层文本节点行布局不完整（UNSUPPORTED_TEXT，attestation=PARTIAL）`);
     }
     if (!pages.length) throw new Error("EMPTY_PAGE");
     // #71: budget/page cap can omit later slices after linkLayout planned all pseudoSlices. Remove
@@ -1248,7 +1455,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
     const finalLosses = finalizeLosses(losses);
     const attestation = {
-      status: budgetOmittedSlices > 0 || omittedUnderlayBudget > 0 || rasterElementBudgetOmitted > 0 ? ("PARTIAL" as const) : ("NOT_RUN" as const),
+      status: budgetOmittedSlices > 0 || omittedUnderlayBudget > 0 || rasterElementBudgetOmitted > 0 || underlaySourceOmissions > 0 ? ("PARTIAL" as const) : ("NOT_RUN" as const),
       scope: "reference-raster" as const,
       referenceRasterizer: "",
       dpi: 0,

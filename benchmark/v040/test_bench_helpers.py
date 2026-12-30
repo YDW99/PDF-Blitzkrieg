@@ -611,5 +611,89 @@ class ValidateContractV4RulesTests(unittest.TestCase):
         self.assertTrue(any("exceeds 5 MiB" in e and "img://too-big" in e for e in errs), errs)
 
 
+class CdpSessionReconnectTests(unittest.TestCase):
+    """Round-7 #137: closed CDP session between samples rebuilds cleanly without cascading failures."""
+
+    def test_rebuild_between_samples_and_factory_failure_not_caught_by_sample_except(self):
+        class FakeBrowser:
+            def __init__(self, name, closed=False):
+                self.name = name
+                self._closed = closed
+                self.close_calls = 0
+
+            @property
+            def is_closed(self):
+                return self._closed
+
+            def close(self):
+                self.close_calls += 1
+                self._closed = True
+
+            def step(self):
+                if self.is_closed:
+                    raise RuntimeError("CDP WebSocket is closed")
+                return "ok"
+
+        b1 = FakeBrowser("b1")
+        factory_calls = []
+
+        def factory():
+            factory_calls.append(1)
+            return FakeBrowser(f"b{len(factory_calls) + 1}")
+
+        # Sample 1 succeeds on b1; socket timeout closes b1 afterwards.
+        self.assertEqual(b1.step(), "ok")
+        b1._closed = True
+
+        # Between sample 1 and sample 2: reconnect helper closes b1 and builds fresh b2 -> sample 2 succeeds (no cascade).
+        cur, rebuilt = rb.rebuild_cdp_browser_if_closed(b1, factory)
+        self.assertTrue(rebuilt)
+        self.assertEqual(cur.name, "b2")
+        self.assertEqual(b1.close_calls, 1)
+        self.assertEqual(cur.step(), "ok")
+        self.assertEqual(len(factory_calls), 1)
+
+        # Still healthy before sample 3 -> no unnecessary rebuild.
+        cur2, rebuilt2 = rb.rebuild_cdp_browser_if_closed(cur, factory)
+        self.assertFalse(rebuilt2)
+        self.assertIs(cur2, cur)
+        self.assertEqual(cur2.step(), "ok")
+
+        # When rebuild factory fails, raises CdpSessionRebuildError (BaseException, not Exception) so sample
+        # `except Exception` handlers cannot swallow it into cascading per-sample failures.
+        self.assertFalse(issubclass(rb.CdpSessionRebuildError, Exception))
+        self.assertTrue(issubclass(rb.CdpSessionRebuildError, BaseException))
+        cur._closed = True
+
+        def bad_factory():
+            raise RuntimeError("simulated chrome launch failure")
+
+        with self.assertRaises(rb.CdpSessionRebuildError):
+            try:
+                rb.rebuild_cdp_browser_if_closed(cur, bad_factory)
+            except Exception:
+                self.fail("CdpSessionRebuildError must bypass sample-level except Exception")
+
+    def test_cdp_chrome_is_closed_property(self):
+        from types import SimpleNamespace
+
+        obj = CdpChrome.__new__(CdpChrome)
+        obj.cdp = SimpleNamespace(is_closed=False)
+        obj.cdp_shot = SimpleNamespace(is_closed=False)
+        obj.proc = SimpleNamespace(poll=lambda: None)
+        self.assertFalse(obj.is_closed)
+
+        obj.cdp.is_closed = True
+        self.assertTrue(obj.is_closed)
+
+        obj.cdp.is_closed = False
+        obj.cdp_shot.is_closed = True
+        self.assertTrue(obj.is_closed, "shot socket timeout close also marks browser session needing rebuild")
+
+        obj.cdp_shot.is_closed = False
+        obj.proc = SimpleNamespace(poll=lambda: 0)
+        self.assertTrue(obj.is_closed)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -696,6 +696,17 @@ class CdpChrome:
         ms = (__import__("time").perf_counter() - t0) * 1000.0
         return base64.b64decode(res["data"]), ms
 
+    @property
+    def is_closed(self) -> bool:
+        if self.cdp is None or getattr(self.cdp, "is_closed", False):
+            return True
+        if self.cdp_shot is not None and getattr(self.cdp_shot, "is_closed", False):
+            return True
+        proc = getattr(self, "proc", None)
+        if proc is not None and proc.poll() is not None:
+            return True
+        return False
+
     def close(self):
         for sock in (getattr(self, "cdp", None), getattr(self, "cdp_shot", None)):
             if sock:

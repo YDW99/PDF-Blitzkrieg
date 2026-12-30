@@ -371,6 +371,33 @@ def host_doc_rects(browser: CdpChrome, ids: list[str]) -> dict:
     return browser.evaluate("(" + js + ")") or {}
 
 
+class CdpSessionRebuildError(BaseException):
+    """Fatal CDP session rebuild failure: intentionally not caught by sample-level `except Exception`."""
+
+
+def rebuild_cdp_browser_if_closed(current, factory):
+    """#137: between samples return a live CDP browser, closing and recreating a closed session.
+
+    Returns (browser, rebuilt_bool). Factory failure raises CdpSessionRebuildError (BaseException)
+    so infrastructure failure aborts the run cleanly instead of cascading across later samples.
+    """
+    closed = current is None or bool(getattr(current, "is_closed", True))
+    if not closed:
+        return current, False
+    if current is not None:
+        try:
+            current.close()
+        except Exception:
+            pass
+    try:
+        fresh = factory()
+    except Exception as exc:
+        raise CdpSessionRebuildError(
+            f"CDP browser session closed and rebuild failed (aborting benchmark run, not recording cascading sample failures): {exc}"
+        ) from exc
+    return fresh, True
+
+
 def main() -> int:
     os.environ.setdefault("NO_PROXY", "127.0.0.1,localhost")
     os.environ.setdefault("no_proxy", "127.0.0.1,localhost")
@@ -398,9 +425,33 @@ def main() -> int:
         browser = CdpChrome(bundle, viewport=(390, 844))
         browser.attach_http_server_shot(servers)
         chrome_version = browser.version_info.get("Browser", "unknown")
+        rebuild_counter = {"count": 0}
+
+        def ensure_browser_open():
+            nonlocal browser
+
+            def _factory():
+                b = CdpChrome(bundle, viewport=(390, 844))
+                b.attach_http_server_shot(servers)
+                return b
+
+            try:
+                browser, rebuilt = rebuild_cdp_browser_if_closed(browser, _factory)
+            except CdpSessionRebuildError as exc:
+                fail_payload = {
+                    "status": "FAILED", "localVerificationAllPassed": False,
+                    "fatalError": str(exc), "cdpSessionRebuildsBeforeFailure": rebuild_counter["count"],
+                    "releaseGateConclusion": FIXED_RELEASE_CONCLUSION,
+                }
+                (RESULTS_DIR / "benchmark-v2.json").write_text(json.dumps(fail_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+                raise
+            if rebuilt:
+                rebuild_counter["count"] += 1
+            return browser
         chrome_ws = browser.browser_ws_url
 
         def capture_sem(page_url: str, **opts):
+            ensure_browser_open()
             browser.navigate(page_url)
             if opts.get("afterLoadJs"):
                 browser.evaluate(opts["afterLoadJs"])
@@ -412,6 +463,7 @@ def main() -> int:
             }, timeout_s=120)
 
         def capture_vis(page_url: str, **opts):
+            ensure_browser_open()
             browser.navigate(page_url)
             if opts.get("afterLoadJs"):
                 browser.evaluate(opts["afterLoadJs"])
@@ -426,6 +478,7 @@ def main() -> int:
 
         # ---------------- Probe: probe-color (sRGB 6/6 + stack + bbox) ----------------
         try:
+            ensure_browser_open()
             res = capture_sem(f"{base_a}/probe-color.html")
             if not res.get("ok"):
                 samples.append(make_sample("probe-color", "probe", "U_sem", {}, {"captureError": res.get("error")}, {"captureOk": False}))
@@ -502,6 +555,7 @@ def main() -> int:
         # ---------------- B1 semantic fixture (E_text/E_link/bookmarks/forms + PDF text) ----------------
         b1_sem_contract = None
         try:
+            ensure_browser_open()
             res = capture_sem(f"{base_a}/b1-semantic.html")
             assert res.get("ok"), f"capture failed: {res.get('error')}"
             b1_sem_contract = res["contract"]
@@ -591,6 +645,7 @@ def main() -> int:
 
         # ---------------- A1 adv-isolated ----------------
         try:
+            ensure_browser_open()
             sem_r = capture_sem(f"{base_a}/adv-isolated.html")
             assert sem_r.get("ok"), sem_r.get("error")
             cs = sem_r["contract"]
@@ -641,6 +696,7 @@ def main() -> int:
 
         # ---------------- A2 adv-modern-css ----------------
         try:
+            ensure_browser_open()
             sem_r = capture_sem(f"{base_a}/adv-modern-css.html", afterLoadJs="")
             assert sem_r.get("ok"), sem_r.get("error")
             cs = sem_r["contract"]
@@ -670,6 +726,7 @@ def main() -> int:
 
         # ---------------- A3 adv-webgl ----------------
         try:
+            ensure_browser_open()
             sem_r = capture_sem(f"{base_a}/adv-webgl.html", afterLoadJs="")
             # Capture while animation is running / default preserveDrawingBuffer=false state
             assert sem_r.get("ok"), sem_r.get("error")
@@ -701,6 +758,7 @@ def main() -> int:
 
         # ---------------- A4 adv-taint ----------------
         try:
+            ensure_browser_open()
             browser.navigate(f"{base_a}/adv-taint.html")
             import time as _t
             deadline = _t.time() + 6
@@ -738,6 +796,7 @@ def main() -> int:
 
         # ---------------- A5 adv-chaos (non-deterministic vs frozen repeatability) ----------------
         try:
+            ensure_browser_open()
             browser.navigate(f"{base_a}/adv-chaos.html")
             import time as _t
             r1 = browser.call_fn(J.CAPTURE_SEMANTIC_BODY, {"hCap": 20000, "maxPages": 200}, timeout_s=90)
@@ -769,6 +828,7 @@ def main() -> int:
         # ---------------- A6 adv-infinite (H_cap=20000 default truncation ledger + pCap entry) ----------------
         a6_metrics_for_neg = None
         try:
+            ensure_browser_open()
             browser.navigate(f"{base_a}/adv-infinite.html")
             initial_stats = browser.evaluate("window.__feedStats()")
             vis_r = browser.call_fn(J.CAPTURE_VISUAL_BODY, {"shotBase": base_a, "imageFormat": "png", "hCap": 20000, "maxPages": 200}, timeout_s=150)
@@ -817,6 +877,7 @@ def main() -> int:
 
         # ---------------- A7 adv-tall (13999.5pt forced split + FORCED_SPLIT ledger + stitch MAD) ----------------
         try:
+            ensure_browser_open()
             # Strategy 1: large-page forced split with non-uniform horizontal gradient (no blank rows).
             vis_big = capture_vis(f"{base_a}/adv-tall.html", contentHeightPt=12500, maxPageHeightPt=13999.5)
             assert vis_big.get("ok"), vis_big.get("error")
@@ -909,6 +970,7 @@ def main() -> int:
         # ---------------- Negative set ----------------
         # N1: Simulated DRM/protected plane (explicitly NOT real EME)
         try:
+            ensure_browser_open()
             browser.navigate(f"{base_a}/neg-protected-sim.html")
             sem_n = browser.call_fn(J.CAPTURE_SEMANTIC_BODY, {"hCap": 20000, "maxPages": 200}, timeout_s=90)
             assert sem_n.get("ok"), sem_n.get("error")
@@ -939,6 +1001,7 @@ def main() -> int:
 
         # N2: Cross-origin iframe unreadable semantic boundary
         try:
+            ensure_browser_open()
             sem_n = capture_sem(f"{base_a}/adv-isolated.html")
             c = sem_n["contract"]
             hr = host_doc_rects(browser, ["crossFrame"])["crossFrame"]
@@ -977,6 +1040,7 @@ def main() -> int:
 
         # N4: Dangerous URL schemes, userinfo, overlong URI and over-H_cap page
         try:
+            ensure_browser_open()
             browser.navigate(f"{base_a}/neg-budget.html")
             sem_n = browser.call_fn(J.CAPTURE_SEMANTIC_BODY, {"hCap": 20000, "maxPages": 200}, timeout_s=120)
             assert sem_n.get("ok"), sem_n.get("error")
@@ -1008,6 +1072,7 @@ def main() -> int:
         # Q1 / trusted-surface fail-closed and mode-policy check on clean vs risky pages
         mode_surface_error = None
         try:
+            ensure_browser_open()
             browser.navigate(f"{base_a}/b1-semantic.html")
             mode_surface_checks["noTrustedSurfaceFailsClosedWithCode"] = browser.call_fn(J.NO_PROVIDER_REFUSAL_BODY, {}).get("code") == "TRUSTED_SURFACE_UNAVAILABLE"
             mode_surface_checks["cleanPageNoFalseRiskPrompt"] = (browser.evaluate("window.__bk.detectCaptureRisks(document).risky") is False)
@@ -1022,6 +1087,7 @@ def main() -> int:
         # ---------------- Batch PDF packaging & rendering audit ----------------
         pdf_batch_error = None
         try:
+            ensure_browser_open()
             pdf_results = run_pdf_pack_and_render(pdf_jobs) if pdf_jobs else {}
         except Exception as exc:
             pdf_batch_error = str(exc)[:2000]
@@ -1049,6 +1115,7 @@ def main() -> int:
             "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "evidenceBasis": EVIDENCE_BASIS,
             "chromeVersion": chrome_version,
+            "cdpSessionRebuilds": rebuild_counter["count"],
             "chromeBrowserWs": chrome_ws,
             "driverNote": "Pure Chrome DevTools Protocol (stdlib WebSocket, dual sessions) + product userscript bundle captureStructuredDocument / captureVisualCompleteDocument with TrustedRasterProvider backed by native CDP Page.captureScreenshot (scrollbar-free viewport client box). Independent reference frame sequence F is re-photographed from Python via real scrolled viewports (captureBeyondViewport=False) after product capture restored DOM, because a single giant captureBeyondViewport=True clip (>8k px) was measured to omit composited absolute-positioned labels in Chromium.",
             "pdfAuditBoundary": "Raster/semantic page PDFs packaged by desktop Java PDFBox 2.0.31 and overlaid with PyMuPDF text (invisible render_mode=3 for visual underlay, visible for semantic). Harness text layer wraps strings by measured china-s font advance width with non-overlapping sequential flow per page (china-s uses 1em advance for ASCII; unwrapped lines would overflow page width and be truncated). Android Skia PdfDocument bytes and on-device PDFForge generation are NOT_RUN on this host (tested separately in JVM for link/semantic PDFBox post-processors).",

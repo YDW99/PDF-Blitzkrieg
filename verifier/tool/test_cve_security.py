@@ -751,5 +751,115 @@ class CveScanRound5BindingTests(unittest.TestCase):
             self.assertEqual(sorted(str(p.relative_to(repo)) for p in gf), sorted(rep["lockFileSha256"].keys() | {"app/gradle.lockfile"}))
 
 
+class CveScanGateExitCodeTests(unittest.TestCase):
+    """Round-7 #152: offline gate tests for --fail-on-executable-vuln exit code 4 vs 0 by scope."""
+
+    def test_152_executable_gate_exit_codes_and_clean_flags_by_scope(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "repo"
+            (repo / "core").mkdir(parents=True)
+            (repo / "userscript").mkdir()
+            (repo / "core/gradle.lockfile").write_text(
+                "# lockfile\n"
+                "com.example:rtlib:1.0.0=debugRuntimeClasspath,releaseRuntimeClasspath\n"
+                "com.example:buildlib:1.0.0=debugCompileClasspath,releaseCompileClasspath\n"
+                "com.example:internalonly:1.0.0=_internal-unified-test-platform-android-test-plugin\n",
+                encoding="utf-8",
+            )
+            (repo / "userscript/package-lock.json").write_text(json.dumps({
+                "lockfileVersion": 3,
+                "packages": {
+                    "node_modules/devtool": {"version": "2.0.0", "integrity": "sha512-" + "B" * 40, "dev": True},
+                },
+            }), encoding="utf-8")
+            rg_path = repo / "runtime-gavs.json"
+            rg_path.write_text(json.dumps(["com.example:rtlib:1.0.0"]), encoding="utf-8")
+
+            def fake_post(opener, url, payload, timeout, retries=4):
+                results = []
+                for q in payload.get("queries", []):
+                    name = q.get("package", {}).get("name", "")
+                    vulns = []
+                    if name == "com.example:rtlib" and "rt" in fake_post.vuln_mode:
+                        vulns.append({"id": "GHSA-RT01"})
+                    if name == "com.example:buildlib" and "build" in fake_post.vuln_mode:
+                        vulns.append({"id": "GHSA-BLD01"})
+                    if name == "com.example:internalonly" and "res" in fake_post.vuln_mode:
+                        vulns.append({"id": "GHSA-INT01"})
+                    if name == "devtool" and "npm" in fake_post.vuln_mode:
+                        vulns.append({"id": "GHSA-NPM01"})
+                    results.append({"vulns": vulns})
+                return json.dumps({"results": results}).encode("utf-8")
+
+            def fake_get(*args, **kwargs):
+                vid = str(args[0]).rsplit("/", 1)[-1]
+                return json.dumps({"id": vid, "summary": "offline simulated vuln", "affected": []}).encode("utf-8")
+
+            fake_post.vuln_mode = ""
+
+            def run_scan(mode: str, enforce: bool):
+                fake_post.vuln_mode = mode
+                out = root / f"cve-{mode}-{'on' if enforce else 'off'}.json"
+                argv = [
+                    "cve_scan.py", "--repo", str(repo), "--out", str(out),
+                    "--runtime-gavs", "runtime-gavs.json",
+                ]
+                if enforce:
+                    argv.append("--fail-on-executable-vuln")
+                exit_code = 0
+                with mock.patch.object(sys, "argv", argv), \
+                        mock.patch.object(cve_scan, "post_json_with_retry", side_effect=fake_post), \
+                        mock.patch.object(cve_scan, "get_json_with_retry", side_effect=fake_get):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        try:
+                            cve_scan.main()
+                        except SystemExit as e:
+                            exit_code = int(e.code or 0)
+                rep = json.loads(out.read_text(encoding="utf-8"))
+                return exit_code, rep
+
+            # 1) runtime vulnerability: gate ON -> exit 4, gate OFF -> exit 0 (report flags identical).
+            ec_on, rep_on = run_scan("rt", True)
+            ec_off, rep_off = run_scan("rt", False)
+            self.assertEqual(ec_on, 4)
+            self.assertEqual(ec_off, 0)
+            self.assertEqual(rep_on["status"], "COMPLETED")
+            self.assertFalse(rep_on["cleanRuntime"])
+            self.assertFalse(rep_on["cleanExecutableScopes"])
+            self.assertEqual(rep_on["runtimeFindingCount"], 1)
+            self.assertEqual(rep_on["executableFindingCount"], 1)
+            self.assertEqual(rep_off["cleanRuntime"], False)
+
+            # 2) npm dev=true build-or-test vulnerability: gate ON -> exit 4, cleanRuntime stays true.
+            ec_npm, rep_npm = run_scan("npm", True)
+            self.assertEqual(ec_npm, 4)
+            self.assertTrue(rep_npm["cleanRuntime"])
+            self.assertFalse(rep_npm["cleanExecutableScopes"])
+            self.assertEqual(rep_npm["findingsByScope"].get("build-or-test"), 1)
+
+            # Also Maven non-runtime build-or-test vulnerability triggers gate.
+            ec_bld, _ = run_scan("build", True)
+            self.assertEqual(ec_bld, 4)
+
+            # 3) Excluded metadata-or-internal-tooling residual vulnerability: gate ON -> exit 0, cleanExecutableScopes true.
+            ec_res, rep_res = run_scan("res", True)
+            self.assertEqual(ec_res, 0)
+            self.assertTrue(rep_res["cleanExecutableScopes"])
+            self.assertTrue(rep_res["cleanRuntime"])
+            self.assertFalse(rep_res["cleanAllScopes"])
+            self.assertEqual(rep_res["excludedResidualRisk"]["residualFindingCount"], 1)
+            self.assertIs(rep_res["excludedResidualRisk"]["includedInExecutableGate"], False)
+
+            # 4) Zero vulnerabilities: gate ON -> exit 0 and all clean flags true.
+            ec_clean, rep_clean = run_scan("clean", True)
+            self.assertEqual(ec_clean, 0)
+            self.assertTrue(rep_clean["cleanRuntime"] and rep_clean["cleanExecutableScopes"] and rep_clean["cleanAllScopes"])
+
+
 if __name__ == "__main__":
     unittest.main()
