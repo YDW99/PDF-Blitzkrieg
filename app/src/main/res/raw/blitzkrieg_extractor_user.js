@@ -1270,7 +1270,7 @@
     }
     return revealed;
   }
-  var OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+  var OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
   async function preparePage(document2, overrides = {}) {
     const options = __spreadValues(__spreadValues({}, defaults), overrides);
     const view = document2.defaultView;
@@ -1366,7 +1366,7 @@
   var XHTML_NS = "http://www.w3.org/1999/xhtml";
   var SVG_NS = "http://www.w3.org/2000/svg";
   var TRANSPARENT_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
-  var OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+  var OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
   var HIDDEN_SELECTOR = "[hidden],[inert],script,style,noscript,iframe,object,embed";
   function normalizedText(value) {
     return value.replace(/\s+/g, " ").trim();
@@ -3355,7 +3355,7 @@
   var MAX_STRUCTURED_DESTINATIONS_PER_PAGE = 500;
   var MAX_LINK_URI_CHARS = 8192;
   var MAX_STRUCTURED_TEXT_LINE_CHARS = 2e3;
-  var OWN_UI2 = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+  var OWN_UI2 = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
   function truncateUtf162(value, max) {
     if (value.length <= max) return value;
     const sliced = value.slice(0, max);
@@ -3584,7 +3584,7 @@
         }
         if (retreat !== null && retreat > top + 1 && !cutsTextLine(retreat)) {
           end = retreat;
-          forced = false;
+          forced = softCut(retreat).cuts;
         }
       }
       end = Math.min(end, top + idealHeight, sourceHeight);
@@ -3615,6 +3615,20 @@
   }
   function rounded2(value) {
     return Math.round(value * 1e3) / 1e3;
+  }
+  function ownerSliceIndexInSlices(slices, docY) {
+    if (!slices.length) return -1;
+    let lo = 0, hi = slices.length - 1, ans = -1;
+    while (lo <= hi) {
+      const mid = lo + hi >> 1;
+      if (slices[mid].top <= docY) {
+        ans = mid;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    if (ans < 0) return 0;
+    const upper = ans + 1 < slices.length ? slices[ans + 1].top : slices[ans].top + slices[ans].height;
+    return docY < upper ? ans : -1;
   }
   function clampStructuredRect(rect, clip) {
     const left = Math.max(rect.x, clip.x);
@@ -4136,6 +4150,10 @@ ${JSON.stringify(items)}`;
       const docY = r.top + view.scrollY;
       if (el.tagName === "SELECT") {
         const sel = el;
+        if (sel.multiple) {
+          unsupported.push({ bbox, reason: "Multi-select dropdown can hold multiple selected values; visual appearance retained, not exported as single-value dropdown field" });
+          continue;
+        }
         const opts = [];
         for (const o of Array.from(sel.options || [])) {
           const val = cleanVal(o.value || o.textContent || "").trim().slice(0, 500);
@@ -6729,6 +6747,9 @@ ${JSON.stringify(items)}`;
       }
     };
     await Promise.all(Array.from({ length: Math.min(4, fallbackTasks.length) }, worker));
+    if (budgetStopped) {
+      for (let i = cursor; i < fallbackTasks.length; i++) failedRefs.add(fallbackTasks[i].ref);
+    }
     const budgetSkippedTotal = budgetStopped ? budgetRejectedInFlight + Math.max(0, fallbackTasks.length - cursor) : 0;
     const compareAnchors = (a, b) => {
       const ta = a ? a.tier : 1;
@@ -6762,7 +6783,8 @@ ${JSON.stringify(items)}`;
       const smaller = Math.min(a.width * a.height, b.width * b.height);
       return smaller > 0 ? w * h / smaller : 0;
     };
-    const domOrdered = records.filter((item) => !(item.element.type === "image" && failedRefs.has(item.element.ref))).sort((a, b) => a.order - b.order);
+    const pendingImageRefs = new Set(images.map((im) => im.ref));
+    const domOrdered = records.filter((item) => !(item.element.type === "image" && (failedRefs.has(item.element.ref) || !(item.element.ref in resources) && !pendingImageRefs.has(item.element.ref)))).sort((a, b) => a.order - b.order);
     const paintOrdered = [];
     for (let i = domOrdered.length - 1; i >= 0; i--) {
       const item = domOrdered[i];
@@ -6957,12 +6979,14 @@ ${JSON.stringify(items)}`;
     let extrasBudgetLeft = Math.max(0, Math.min(MAX_STRUCTURED_JSON_BYTES - elementsJsonBytes, remainingBridgeRoom));
     let budgetDroppedForms = 0;
     let budgetDroppedHeadings = 0;
+    let outOfBoundsFormFields = 0;
+    const ownerSliceIndex = (docY) => ownerSliceIndexInSlices(plan.slices, docY);
     const pageBlocks = laidOut.pages.map((elements, index) => {
       const slice = plan.slices[index];
       const sliceTop = slice.top, sliceH = slice.height;
       const candidateHeadings = [];
       for (const h of docHeadings) {
-        if (h.y < sliceTop - 0.5 || h.y >= sliceTop + sliceH) continue;
+        if (ownerSliceIndex(h.y) !== index) continue;
         if (candidateHeadings.length >= 200) {
           cappedHeadingForms++;
           continue;
@@ -6972,7 +6996,15 @@ ${JSON.stringify(items)}`;
       const candidateForms = [];
       const namesInSlice = /* @__PURE__ */ new Set();
       for (const item of formData.items) {
-        if (item.docY < sliceTop - 0.5 || item.docY >= sliceTop + sliceH) continue;
+        if (ownerSliceIndex(item.docY) !== index) continue;
+        const rawX = item.field.rect.x;
+        const rawW = item.field.rect.width;
+        const ix0 = Math.max(0, rawX);
+        const ix1 = Math.min(width, rawX + rawW);
+        if (ix1 <= ix0) {
+          outOfBoundsFormFields++;
+          continue;
+        }
         if (candidateForms.length >= 200) {
           cappedHeadingForms++;
           continue;
@@ -6983,8 +7015,8 @@ ${JSON.stringify(items)}`;
         namesInSlice.add(fname);
         const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - sliceTop));
         const localH = Math.max(0.5, Math.min(item.field.rect.height, sliceH - localY));
-        const fx = Math.max(0, Math.min(Math.max(0, width - 1), item.field.rect.x));
-        const fw = Math.max(0.5, Math.min(item.field.rect.width, width - fx));
+        const fx = Math.max(0, Math.min(rounded2(ix0), Math.max(0, Math.round((width - 0.5) * 1e3) / 1e3)));
+        const fw = Math.min(Math.max(0.5, width - fx), Math.max(0.5, rounded2(ix1 - ix0)));
         candidateForms.push(__spreadProps(__spreadValues({}, item.field), { name: fname, rect: { x: rounded2(fx), y: rounded2(localY), width: rounded2(fw), height: rounded2(localH) } }));
       }
       const pageHeadings = [];
@@ -7041,6 +7073,17 @@ ${JSON.stringify(items)}`;
         severity: "warn",
         reason: `${budgetDroppedHeadings} headings omitted because headings/formFields JSON exceeded the structured request budget`
       });
+    }
+    if (outOfBoundsFormFields > 0) {
+      pushLoss({
+        code: "PAGE_BUDGET_REACHED",
+        count: outOfBoundsFormFields,
+        bbox: null,
+        mechanism: "M5",
+        severity: "warn",
+        reason: `${outOfBoundsFormFields} form fields outside page horizontal bounds [0, ${rounded2(width)}) omitted (empty horizontal intersection)`
+      });
+      warnings.push(`\u8D85\u51FA\u9875\u9762\u6C34\u5E73\u8FB9\u754C\u7684\u8868\u5355\u5B57\u6BB5\u5DF2\u7701\u7565 ${outOfBoundsFormFields} \u9879\uFF08PAGE_BUDGET_REACHED\uFF09`);
     }
     if (budgetDroppedForms > 0 || budgetDroppedHeadings > 0) {
       warnings.push(`\u8868\u5355/\u6807\u9898 JSON \u8D85\u51FA\u7ED3\u6784\u5316\u8BF7\u6C42\u9884\u7B97\uFF0C\u5DF2\u6309\u786E\u5B9A\u987A\u5E8F\u88C1\u526A\u7701\u7565\uFF08\u8868\u5355\u5B57\u6BB5 ${budgetDroppedForms} \u9879\u3001\u6807\u9898 ${budgetDroppedHeadings} \u9879\uFF0CPAGE_BUDGET_REACHED\uFF0Cattestation \u975E PASS\uFF09`);
@@ -7300,14 +7343,38 @@ ${JSON.stringify(items)}`;
   var BRIDGE_REQUEST_BYTES_LIMIT = 50 * 1024 * 1024;
   var MAX_RASTER_TOTAL_RESOURCE_BASE64_CHARS = 44 * 1024 * 1024;
   var MAX_RASTER_REQUEST_JSON_BYTES = 46 * 1024 * 1024;
-  var OWN_UI_SELECTOR2 = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+  var OWN_UI_SELECTOR2 = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
+  var MAX_RASTER_LAYOUT_ELEMENTS_PER_PAGE = 4e3;
+  var MAX_RASTER_LAYOUT_ELEMENTS_TOTAL = 3e4;
+  var MAX_RASTER_LAYOUT_TEXT_CHARS = 6e5;
+  function applyRasterUnderlayBudget(candidates, hasRasterImage, laidOutElements = 0, laidOutTextChars = 0) {
+    const reserved = hasRasterImage ? 1 : 0;
+    const pageRoom = MAX_RASTER_LAYOUT_ELEMENTS_PER_PAGE - reserved;
+    const totalRoom = Math.max(0, MAX_RASTER_LAYOUT_ELEMENTS_TOTAL - laidOutElements - reserved);
+    const pageLimit = Math.max(0, Math.min(pageRoom, totalRoom));
+    let textRoomLeft = Math.max(0, MAX_RASTER_LAYOUT_TEXT_CHARS - laidOutTextChars);
+    const kept = [];
+    let omitted = 0;
+    let textChars = 0;
+    for (const item of candidates) {
+      if (kept.length >= pageLimit || item.text.length > textRoomLeft) {
+        omitted++;
+        continue;
+      }
+      kept.push(item);
+      textChars += item.text.length;
+      textRoomLeft -= item.text.length;
+    }
+    return { kept, omitted, textChars };
+  }
   var MAX_DOCUMENT_FRAMES = 400;
   var MAX_DETAILS_EXPAND = 500;
   function base64DecodedByteLength(base642) {
+    var _a;
     let effective = 0;
     let padding = 0;
     for (let i = 0; i < base642.length; i++) {
-      const code = base642.charCodeAt(i);
+      const code = (_a = base642.codePointAt(i)) != null ? _a : 0;
       if (code === 32 || code === 9 || code === 10 || code === 13) continue;
       effective++;
       if (code === 61) padding++;
@@ -7468,7 +7535,7 @@ ${JSON.stringify(items)}`;
       if (++counter.n > 2e4) return;
       const textNode = node;
       const parent = textNode.parentElement;
-      if (parent && (textNode.textContent || "").trim() && visibleTextParent(parent, view) && !parent.closest("script,style,noscript,svg,canvas,iframe,object,embed,#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style")) {
+      if (parent && (textNode.textContent || "").trim() && visibleTextParent(parent, view) && !parent.closest(`script,style,noscript,svg,canvas,iframe,object,embed,${OWN_UI_SELECTOR2}`)) {
         const cs = view.getComputedStyle(parent);
         const fontSize = Number.parseFloat(cs.fontSize);
         if (!(fontSize >= 1 && fontSize <= 512)) {
@@ -7519,7 +7586,7 @@ ${JSON.stringify(items)}`;
     return texts;
   }
   async function captureVisualCompleteDocument(document2, options = {}) {
-    var _a, _b, _c, _d, _e, _f, _g;
+    var _a, _b, _c, _d, _e, _f, _g, _h;
     const provider = options.trustedRasterProvider || getGlobalProvider();
     if (!provider || typeof provider.captureViewport !== "function") {
       throw new Error("TRUSTED_SURFACE_UNAVAILABLE");
@@ -7563,7 +7630,9 @@ ${JSON.stringify(items)}`;
     const detailsRestores = [];
     try {
       if (strategy === "document") {
-        for (const el of Array.from(document2.querySelectorAll("*")).slice(0, 3e3)) {
+        let scanned = 0;
+        for (const el of document2.querySelectorAll("*")) {
+          if ((scanned++ & 63) === 0 && ((_a = options.shouldCancel) == null ? void 0 : _a.call(options))) throw new Error("CANCELLED");
           const htmlEl = el;
           if (typeof htmlEl.matches === "function" && (htmlEl.matches(OWN_UI_SELECTOR2) || htmlEl.closest && htmlEl.closest(OWN_UI_SELECTOR2))) continue;
           let cs;
@@ -7624,7 +7693,7 @@ ${JSON.stringify(items)}`;
         let lastDocHeight = Math.max(document2.documentElement.scrollHeight, document2.body.scrollHeight);
         let stableBottomHits = 0;
         for (let s = 1; s <= maxSteps; s++) {
-          if ((_a = options.shouldCancel) == null ? void 0 : _a.call(options)) throw new Error("CANCELLED");
+          if ((_b = options.shouldCancel) == null ? void 0 : _b.call(options)) throw new Error("CANCELLED");
           const goalY = Math.min(hCap, s * step);
           view.scrollTo(0, goalY);
           await wait(20);
@@ -7665,7 +7734,7 @@ ${JSON.stringify(items)}`;
             documentFrameCapHit = true;
             break;
           }
-          if ((_b = options.shouldCancel) == null ? void 0 : _b.call(options)) throw new Error("CANCELLED");
+          if ((_c = options.shouldCancel) == null ? void 0 : _c.call(options)) throw new Error("CANCELLED");
           const targetScroll = Math.max(0, Math.min(y, capturedCssHeight - vpCssH));
           view.scrollTo(0, targetScroll);
           await wait(30);
@@ -7698,7 +7767,7 @@ ${JSON.stringify(items)}`;
             vpSeqStoppedByPCap = true;
             break;
           }
-          if ((_c = options.shouldCancel) == null ? void 0 : _c.call(options)) throw new Error("CANCELLED");
+          if ((_d = options.shouldCancel) == null ? void 0 : _d.call(options)) throw new Error("CANCELLED");
           view.scrollTo(0, y);
           await wait(30);
           const frame = await provider.captureViewport({ scrollX: 0, scrollY: y, width: cssWidth, height: Math.ceil(vpH) });
@@ -7803,7 +7872,7 @@ ${JSON.stringify(items)}`;
           reason: `document envelope converted ${fixedRestores.length} fixed elements to in-flow absolute positions (retained once) and ${stickyRestores.length} sticky elements to in-flow relative positions (top:auto, not repeated per viewport)`
         });
       }
-      let wideGamutDetected = Boolean(((_d = options.riskRecord) == null ? void 0 : _d.riskFeatures) && options.riskRecord.riskFeatures.includes("wide-gamut-color"));
+      let wideGamutDetected = Boolean(((_e = options.riskRecord) == null ? void 0 : _e.riskFeatures) && options.riskRecord.riskFeatures.includes("wide-gamut-color"));
       if (!wideGamutDetected) {
         try {
           wideGamutDetected = detectCaptureRisks(document2).wideGamutDetected;
@@ -7835,6 +7904,10 @@ ${JSON.stringify(items)}`;
       let blankUniformSlices = 0;
       let budgetOmittedSlices = 0;
       let cappedHeadingsForms = 0;
+      let omittedUnderlayBudget = 0;
+      let outOfBoundsFormFields = 0;
+      let laidOutElementTotal = 0;
+      let laidOutTextCharTotal = 0;
       const jsonEncoder = new TextEncoder();
       const NON_RESOURCE_JSON_RESERVE_BYTES = 2 * 1024 * 1024;
       let acceptedResourceBase64Chars = 0;
@@ -7847,7 +7920,7 @@ ${JSON.stringify(items)}`;
       const encodeCanvas = document2.createElement("canvas");
       try {
         for (let i = 0; i < slicesPlan.length; i++) {
-          if ((_e = options.shouldCancel) == null ? void 0 : _e.call(options)) throw new Error("CANCELLED");
+          if ((_f = options.shouldCancel) == null ? void 0 : _f.call(options)) throw new Error("CANCELLED");
           const s = slicesPlan[i];
           if (s.top >= effectiveHeightCss - 0.01) break;
           const sliceH = Math.round(Math.min(s.height, effectiveHeightCss - s.top) * 1e3) / 1e3;
@@ -7899,7 +7972,7 @@ ${JSON.stringify(items)}`;
           const isBlankUniform = sliceStd < 1;
           const encoded = encodeSliceImageWithinBudget(sliceCanvas, encodeCanvas, imageFormat, options.jpegQuality || 0.85);
           const ref = `img://raster-${i}`;
-          const underlay = [];
+          const underlayCandidates = [];
           for (const t of overlayTexts) {
             const docY = t.__docTop;
             if (docY < s.top - 0.5 || docY >= s.top + sliceH - 0.5) continue;
@@ -7912,8 +7985,15 @@ ${JSON.stringify(items)}`;
             copy.y = Math.round(localY * 1e3) / 1e3;
             copy.height = Math.round(localH * 1e3) / 1e3;
             copy.width = Math.max(1, Math.round(Math.min(t.width, cssWidth - t.x) * 1e3) / 1e3);
-            underlay.push(copy);
+            underlayCandidates.push(copy);
           }
+          const underlayBudget = applyRasterUnderlayBudget(
+            underlayCandidates,
+            Boolean(encoded.resource),
+            laidOutElementTotal,
+            laidOutTextCharTotal
+          );
+          const underlay = underlayBudget.kept;
           const pageHeadings = [];
           let pageCappedHere = 0;
           for (const h of headings) {
@@ -7928,6 +8008,14 @@ ${JSON.stringify(items)}`;
           const usedFormNames = /* @__PURE__ */ new Set();
           for (const item of overlayForms.items) {
             if (item.docY < s.top - 0.5 || item.docY >= s.top + sliceH) continue;
+            const rawX = item.field.rect.x;
+            const rawW = item.field.rect.width;
+            const ix0 = Math.max(0, rawX);
+            const ix1 = Math.min(cssWidth, rawX + rawW);
+            if (ix1 <= ix0) {
+              outOfBoundsFormFields++;
+              continue;
+            }
             if (formFields.length >= 200) {
               pageCappedHere++;
               continue;
@@ -7937,8 +8025,8 @@ ${JSON.stringify(items)}`;
             while (usedFormNames.has(name)) name = `${item.field.name.slice(0, 110)}__${suffix++}`;
             usedFormNames.add(name);
             const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - s.top));
-            const fx = Math.max(0, Math.min(Math.max(0, cssWidth - 1), item.field.rect.x));
-            const fw = Math.max(0.5, Math.min(item.field.rect.width, cssWidth - fx));
+            const fx = Math.max(0, Math.min(Math.round(ix0 * 1e3) / 1e3, Math.max(0, Math.round((cssWidth - 0.5) * 1e3) / 1e3)));
+            const fw = Math.min(Math.max(0.5, cssWidth - fx), Math.max(0.5, Math.round((ix1 - ix0) * 1e3) / 1e3));
             formFields.push(__spreadProps(__spreadValues({}, item.field), {
               name,
               rect: {
@@ -7994,6 +8082,9 @@ ${JSON.stringify(items)}`;
           }
           if (isBlankUniform) blankUniformSlices++;
           cappedHeadingsForms += pageCappedHere;
+          omittedUnderlayBudget += underlayBudget.omitted;
+          laidOutElementTotal += underlay.length + (encoded.resource ? 1 : 0);
+          laidOutTextCharTotal += underlayBudget.textChars;
           if (encoded.resource) {
             resources[ref] = encoded.resource;
             acceptedResourceBase64Chars += encoded.resource.data.length;
@@ -8038,7 +8129,7 @@ ${JSON.stringify(items)}`;
           pages.push(candidatePage);
           pagesJsonBytes = nextPagesJsonBytes;
           lastEmittedEndCss = Math.max(lastEmittedEndCss, s.top + sliceH);
-          (_f = options.onProgress) == null ? void 0 : _f.call(options, i + 1, slicesPlan.length, "pages");
+          (_g = options.onProgress) == null ? void 0 : _g.call(options, i + 1, slicesPlan.length, "pages");
         }
       } finally {
         sliceCanvas.width = 1;
@@ -8048,6 +8139,28 @@ ${JSON.stringify(items)}`;
       }
       if (cappedHeadingsForms > 0) {
         loss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingsForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingsForms} raster overlay headings/form fields exceeded 200-per-page limit and were omitted` });
+      }
+      if (omittedUnderlayBudget > 0) {
+        loss({
+          code: "PAGE_BUDGET_REACHED",
+          count: omittedUnderlayBudget,
+          bbox: null,
+          mechanism: "M5",
+          severity: "warn",
+          reason: `${omittedUnderlayBudget} raster underlay text items omitted to enforce layout budgets (4000 elements/page incl. raster image, 30000 total elements, 600000 UTF-16 text chars)`
+        });
+        warnings.push(`\u6805\u683C\u5E95\u5C42\u6587\u672C\u8D85\u51FA\u5143\u7D20/\u5B57\u7B26\u9884\u7B97\uFF0C\u5DF2\u7701\u7565 ${omittedUnderlayBudget} \u6761\u5E76\u8BB0 PAGE_BUDGET_REACHED\uFF08attestation \u975E PASS\uFF09`);
+      }
+      if (outOfBoundsFormFields > 0) {
+        loss({
+          code: "PAGE_BUDGET_REACHED",
+          count: outOfBoundsFormFields,
+          bbox: null,
+          mechanism: "M5",
+          severity: "warn",
+          reason: `${outOfBoundsFormFields} raster form fields outside page horizontal bounds [0, ${cssWidth}) omitted (empty horizontal intersection)`
+        });
+        warnings.push(`\u8D85\u51FA\u9875\u9762\u6C34\u5E73\u8FB9\u754C\u7684\u8868\u5355\u5B57\u6BB5\u5DF2\u7701\u7565 ${outOfBoundsFormFields} \u9879\uFF08PAGE_BUDGET_REACHED\uFF09`);
       }
       if (!pages.length) throw new Error("EMPTY_PAGE");
       const retainedDestIds = /* @__PURE__ */ new Set();
@@ -8112,7 +8225,7 @@ ${JSON.stringify(items)}`;
       });
       const finalLosses = finalizeLosses(losses);
       const attestation = {
-        status: budgetOmittedSlices > 0 ? "PARTIAL" : "NOT_RUN",
+        status: budgetOmittedSlices > 0 || omittedUnderlayBudget > 0 ? "PARTIAL" : "NOT_RUN",
         scope: "reference-raster",
         referenceRasterizer: "",
         dpi: 0,
@@ -8132,7 +8245,7 @@ ${JSON.stringify(items)}`;
           version: 4,
           meta: {
             title: document2.title.trim().slice(0, 300) || "Untitled",
-            sourceUrl: ((_g = document2.location) == null ? void 0 : _g.href) || "",
+            sourceUrl: ((_h = document2.location) == null ? void 0 : _h.href) || "",
             createdAt: (/* @__PURE__ */ new Date()).toISOString(),
             layout: "visual-complete",
             captureMode: "visual-complete",
@@ -8336,6 +8449,7 @@ ${JSON.stringify(items)}`;
   var BUTTON_ID = "pdf-blitzkrieg-generate";
   var STYLE_ID = "pdf-blitzkrieg-style";
   var IMAGE_CONCURRENCY = 4;
+  var FINAL_REQUEST_SAFE_BYTES = 48 * 1024 * 1024;
   var PAGE_BUDGET_MS = 18e4;
   var IMAGE_BUDGET_MS = 9e4;
   var TOTAL_BUDGET_MS = 8 * 6e4;
@@ -8393,7 +8507,10 @@ ${JSON.stringify(items)}`;
     }
     if (d && d.documentElement) {
       try {
+        const prior = d.getElementById("pdf-blitzkrieg-limitations");
+        if (prior && prior.parentNode) prior.parentNode.removeChild(prior);
         const panel = d.createElement("div");
+        panel.id = "pdf-blitzkrieg-limitations";
         panel.setAttribute("role", "status");
         panel.setAttribute("data-blitzkrieg-limitations", "1");
         panel.style.cssText = "position:fixed;left:12px;bottom:64px;max-width:min(90vw,520px);max-height:35vh;overflow:auto;z-index:2147483646;background:#17243b;color:#fff;padding:12px 14px;border-radius:10px;font:13px/1.5 system-ui;white-space:pre-wrap";
@@ -8411,6 +8528,81 @@ ${JSON.stringify(items)}`;
       }
     }
     return shown;
+  }
+  function enforceFinalRequestBudget(extracted, maxBytes = FINAL_REQUEST_SAFE_BYTES) {
+    const encoder = new TextEncoder();
+    const byteLen = (value) => encoder.encode(JSON.stringify(value)).length;
+    const bytesBefore = byteLen(extracted.contract);
+    let estimatedBytes = bytesBefore;
+    if (estimatedBytes < maxBytes) {
+      return { removedForms: 0, removedHeadings: 0, bytesBefore, bytesAfter: bytesBefore };
+    }
+    const formArrays = [];
+    const headingArrays = [];
+    for (let pi = extracted.contract.pages.length - 1; pi >= 0; pi--) {
+      const blocks = extracted.contract.pages[pi].blocks;
+      for (let bi = blocks.length - 1; bi >= 0; bi--) {
+        const block = blocks[bi];
+        if (block.type !== "layout") continue;
+        if (Array.isArray(block.formFields)) formArrays.push(block.formFields);
+        if (Array.isArray(block.headings)) headingArrays.push(block.headings);
+      }
+    }
+    const drainPool = (pool) => {
+      let removed = 0;
+      for (const arr of pool) {
+        while (arr.length > 0 && estimatedBytes >= maxBytes) {
+          const item = arr[arr.length - 1];
+          arr.pop();
+          estimatedBytes -= byteLen(item) + (arr.length > 0 ? 1 : 0);
+          removed++;
+        }
+        if (estimatedBytes < maxBytes) break;
+      }
+      return removed;
+    };
+    let removedForms = 0;
+    let removedHeadings = 0;
+    while (estimatedBytes >= maxBytes) {
+      const prevTotal = removedForms + removedHeadings;
+      removedForms += drainPool(formArrays);
+      estimatedBytes = byteLen(extracted.contract);
+      if (estimatedBytes >= maxBytes) {
+        removedHeadings += drainPool(headingArrays);
+        estimatedBytes = byteLen(extracted.contract);
+      }
+      const allEmpty = formArrays.every((a) => a.length === 0) && headingArrays.every((a) => a.length === 0);
+      if (allEmpty || removedForms + removedHeadings === prevTotal) break;
+    }
+    const bytesAfter = byteLen(extracted.contract);
+    if (removedForms > 0 || removedHeadings > 0) {
+      const added = [];
+      if (removedForms > 0) {
+        added.push({
+          code: "PAGE_BUDGET_REACHED",
+          count: removedForms,
+          bbox: null,
+          mechanism: "M5",
+          severity: "warn",
+          reason: `Final request budget exceeded after loading images; omitted ${removedForms} form field(s) deterministically (last page backward) to keep POST body under ${maxBytes} bytes`
+        });
+      }
+      if (removedHeadings > 0) {
+        added.push({
+          code: "PAGE_BUDGET_REACHED",
+          count: removedHeadings,
+          bbox: null,
+          mechanism: "M5",
+          severity: "warn",
+          reason: `Final request budget exceeded after loading images; omitted ${removedHeadings} heading(s) deterministically (last page backward) to keep POST body under ${maxBytes} bytes`
+        });
+      }
+      extracted.contract.losses = finalizeLosses([...extracted.contract.losses || [], ...added]);
+      if (extracted.contract.attestation) extracted.contract.attestation.status = "PARTIAL";
+      else extracted.contract.attestation = { status: "PARTIAL", scope: "contract-geometry", referenceRasterizer: "", dpi: 0, mad: null, deltaGt8Ratio: null };
+      extracted.warnings.push(`\u6700\u7EC8\u8BF7\u6C42\u4F53\u9884\u7B97\uFF08\u542B\u5DF2\u52A0\u8F7D\u56FE\u7247\uFF09\u8D85\u51FA\u5B89\u5168\u9608\u503C\uFF0C\u5DF2\u4ECE\u540E\u5F80\u524D\u786E\u5B9A\u6027\u88C1\u526A\u8868\u5355\u5B57\u6BB5 ${removedForms} \u9879\u3001\u6807\u9898 ${removedHeadings} \u9879\uFF08PAGE_BUDGET_REACHED\uFF0Cattestation=PARTIAL\uFF09`);
+    }
+    return { removedForms, removedHeadings, bytesBefore, bytesAfter };
   }
   function pushContractLoss(extracted, entry) {
     extracted.contract.losses = finalizeLosses([...extracted.contract.losses || [], entry]);
@@ -9023,6 +9215,7 @@ ${JSON.stringify(items)}`;
     }
     async generate(extracted) {
       var _a;
+      enforceFinalRequestBudget(extracted);
       this.status("\u6B63\u5728\u63D0\u4EA4\u751F\u6210\u4EFB\u52A1\u2026");
       let job = null;
       const submittedAt = this.now();

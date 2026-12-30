@@ -26,7 +26,44 @@ export const BRIDGE_REQUEST_BYTES_LIMIT = 50 * 1024 * 1024;
 export const MAX_RASTER_TOTAL_RESOURCE_BASE64_CHARS = 44 * 1024 * 1024;
 /** Serialized contract JSON ceiling, keeping >4 MiB headroom below Bridge's 50 MiB Content-Length limit. */
 export const MAX_RASTER_REQUEST_JSON_BYTES = 46 * 1024 * 1024;
-const OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+const OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
+/** Kotlin Limits.MAX_LAYOUT_ELEMENTS_PER_PAGE (4000): raster image element + underlay texts share this cap. */
+export const MAX_RASTER_LAYOUT_ELEMENTS_PER_PAGE = 4_000;
+/** Kotlin Limits.MAX_LAYOUT_ELEMENTS (30000): cumulative layout elements including raster image elements. */
+export const MAX_RASTER_LAYOUT_ELEMENTS_TOTAL = 30_000;
+/** Kotlin Limits.MAX_LAYOUT_TEXT_CHARS (600000): cumulative UTF-16 code units of layout text elements. */
+export const MAX_RASTER_LAYOUT_TEXT_CHARS = 600_000;
+
+/**
+ * #77: Deterministically apply layout element/text budgets to one slice's raster underlay texts,
+ * reserving one element slot for the raster image element when present. Cross-slice counters
+ * (laidOutElements / laidOutTextChars) only include already-admitted slices.
+ */
+export function applyRasterUnderlayBudget(
+  candidates: StructuredText[],
+  hasRasterImage: boolean,
+  laidOutElements = 0,
+  laidOutTextChars = 0,
+): { kept: StructuredText[]; omitted: number; textChars: number } {
+  const reserved = hasRasterImage ? 1 : 0;
+  const pageRoom = MAX_RASTER_LAYOUT_ELEMENTS_PER_PAGE - reserved;
+  const totalRoom = Math.max(0, MAX_RASTER_LAYOUT_ELEMENTS_TOTAL - laidOutElements - reserved);
+  const pageLimit = Math.max(0, Math.min(pageRoom, totalRoom));
+  let textRoomLeft = Math.max(0, MAX_RASTER_LAYOUT_TEXT_CHARS - laidOutTextChars);
+  const kept: StructuredText[] = [];
+  let omitted = 0;
+  let textChars = 0;
+  for (const item of candidates) {
+    if (kept.length >= pageLimit || item.text.length > textRoomLeft) {
+      omitted++;
+      continue;
+    }
+    kept.push(item);
+    textChars += item.text.length;
+    textRoomLeft -= item.text.length;
+  }
+  return { kept, omitted, textChars };
+}
 const MAX_DOCUMENT_FRAMES = 400;
 const MAX_DETAILS_EXPAND = 500;
 
@@ -40,7 +77,7 @@ export function base64DecodedByteLength(base64: string): number {
   let effective = 0;
   let padding = 0;
   for (let i = 0; i < base64.length; i++) {
-    const code = base64.charCodeAt(i);
+    const code = base64.codePointAt(i) ?? 0;
     if (code === 32 || code === 9 || code === 10 || code === 13) continue;
     effective++;
     if (code === 61) padding++;
@@ -261,7 +298,7 @@ export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view:
     const textNode = node as Text;
     const parent = textNode.parentElement;
     if (parent && (textNode.textContent || "").trim() && visibleTextParent(parent, view) &&
-      !parent.closest("script,style,noscript,svg,canvas,iframe,object,embed,#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style")) {
+      !parent.closest(`script,style,noscript,svg,canvas,iframe,object,embed,${OWN_UI_SELECTOR}`)) {
       const cs = view.getComputedStyle(parent);
       const fontSize = Number.parseFloat(cs.fontSize);
       if (!(fontSize >= 1 && fontSize <= 512)) {
@@ -362,7 +399,10 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
   try {
     if (strategy === "document") {
-      for (const el of Array.from(document.querySelectorAll("*")).slice(0, 3000)) {
+      // #79: scan every element (no 3000 cap) so fixed/sticky layers late in the DOM are never skipped.
+      let scanned = 0;
+      for (const el of document.querySelectorAll("*")) {
+        if ((scanned++ & 63) === 0 && options.shouldCancel?.()) throw new Error("CANCELLED");
         const htmlEl = el as HTMLElement;
         if (typeof htmlEl.matches === "function" && (htmlEl.matches(OWN_UI_SELECTOR) || (htmlEl.closest && htmlEl.closest(OWN_UI_SELECTOR)))) continue;
         let cs: CSSStyleDeclaration;
@@ -637,6 +677,10 @@ export async function captureVisualCompleteDocument(document: Document, options:
     let blankUniformSlices = 0;
     let budgetOmittedSlices = 0;
     let cappedHeadingsForms = 0;
+    let omittedUnderlayBudget = 0;
+    let outOfBoundsFormFields = 0;
+    let laidOutElementTotal = 0;
+    let laidOutTextCharTotal = 0;
     const jsonEncoder = new TextEncoder();
     // Non-resource JSON (meta, losses, attestation) stays well under 2 MiB; page and resource entries are metered exactly.
     const NON_RESOURCE_JSON_RESERVE_BYTES = 2 * 1024 * 1024;
@@ -707,7 +751,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
         const encoded = encodeSliceImageWithinBudget(sliceCanvas, encodeCanvas, imageFormat, options.jpegQuality || 0.85);
         const ref = `img://raster-${i}`;
 
-        const underlay: StructuredText[] = [];
+        const underlayCandidates: StructuredText[] = [];
         for (const t of overlayTexts) {
           const docY = t.__docTop;
           if (docY < s.top - 0.5 || docY >= s.top + sliceH - 0.5) continue;
@@ -720,8 +764,15 @@ export async function captureVisualCompleteDocument(document: Document, options:
           copy.y = Math.round(localY * 1000) / 1000;
           copy.height = Math.round(localH * 1000) / 1000;
           copy.width = Math.max(1, Math.round(Math.min(t.width, cssWidth - t.x) * 1000) / 1000);
-          underlay.push(copy as unknown as StructuredText);
+          underlayCandidates.push(copy as unknown as StructuredText);
         }
+        const underlayBudget = applyRasterUnderlayBudget(
+          underlayCandidates,
+          Boolean(encoded.resource),
+          laidOutElementTotal,
+          laidOutTextCharTotal,
+        );
+        const underlay = underlayBudget.kept;
 
         const pageHeadings: LayoutHeading[] = [];
         let pageCappedHere = 0;
@@ -735,14 +786,19 @@ export async function captureVisualCompleteDocument(document: Document, options:
         const usedFormNames = new Set<string>();
         for (const item of overlayForms.items) {
           if (item.docY < s.top - 0.5 || item.docY >= s.top + sliceH) continue;
+          const rawX = item.field.rect.x;
+          const rawW = item.field.rect.width;
+          const ix0 = Math.max(0, rawX);
+          const ix1 = Math.min(cssWidth, rawX + rawW);
+          if (ix1 <= ix0) { outOfBoundsFormFields++; continue; }
           if (formFields.length >= 200) { pageCappedHere++; continue; }
           let name = item.field.name;
           let suffix = 2;
           while (usedFormNames.has(name)) name = `${item.field.name.slice(0, 110)}__${suffix++}`;
           usedFormNames.add(name);
           const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - s.top));
-          const fx = Math.max(0, Math.min(Math.max(0, cssWidth - 1), item.field.rect.x));
-          const fw = Math.max(0.5, Math.min(item.field.rect.width, cssWidth - fx));
+          const fx = Math.max(0, Math.min(Math.round(ix0 * 1000) / 1000, Math.max(0, Math.round((cssWidth - 0.5) * 1000) / 1000)));
+          const fw = Math.min(Math.max(0.5, cssWidth - fx), Math.max(0.5, Math.round((ix1 - ix0) * 1000) / 1000));
           formFields.push({
             ...item.field,
             name,
@@ -801,6 +857,9 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
         if (isBlankUniform) blankUniformSlices++;
         cappedHeadingsForms += pageCappedHere;
+        omittedUnderlayBudget += underlayBudget.omitted;
+        laidOutElementTotal += underlay.length + (encoded.resource ? 1 : 0);
+        laidOutTextCharTotal += underlayBudget.textChars;
         if (encoded.resource) {
           resources[ref] = encoded.resource;
           acceptedResourceBase64Chars += encoded.resource.data.length;
@@ -850,6 +909,20 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
     if (cappedHeadingsForms > 0) {
       loss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingsForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingsForms} raster overlay headings/form fields exceeded 200-per-page limit and were omitted` });
+    }
+    if (omittedUnderlayBudget > 0) {
+      loss({
+        code: "PAGE_BUDGET_REACHED", count: omittedUnderlayBudget, bbox: null, mechanism: "M5", severity: "warn",
+        reason: `${omittedUnderlayBudget} raster underlay text items omitted to enforce layout budgets (4000 elements/page incl. raster image, 30000 total elements, 600000 UTF-16 text chars)`,
+      });
+      warnings.push(`栅格底层文本超出元素/字符预算，已省略 ${omittedUnderlayBudget} 条并记 PAGE_BUDGET_REACHED（attestation 非 PASS）`);
+    }
+    if (outOfBoundsFormFields > 0) {
+      loss({
+        code: "PAGE_BUDGET_REACHED", count: outOfBoundsFormFields, bbox: null, mechanism: "M5", severity: "warn",
+        reason: `${outOfBoundsFormFields} raster form fields outside page horizontal bounds [0, ${cssWidth}) omitted (empty horizontal intersection)`,
+      });
+      warnings.push(`超出页面水平边界的表单字段已省略 ${outOfBoundsFormFields} 项（PAGE_BUDGET_REACHED）`);
     }
     if (!pages.length) throw new Error("EMPTY_PAGE");
     // #71: budget/page cap can omit later slices after linkLayout planned all pseudoSlices. Remove
@@ -914,7 +987,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
     const finalLosses = finalizeLosses(losses);
     const attestation = {
-      status: budgetOmittedSlices > 0 ? ("PARTIAL" as const) : ("NOT_RUN" as const),
+      status: budgetOmittedSlices > 0 || omittedUnderlayBudget > 0 ? ("PARTIAL" as const) : ("NOT_RUN" as const),
       scope: "reference-raster" as const,
       referenceRasterizer: "",
       dpi: 0,

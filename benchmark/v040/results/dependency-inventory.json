@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T00:19:48.359112+00:00",
+  "generatedAt": "2026-12-30T01:34:06.600177+00:00",
   "npmLockIntegrityChecked": true,
   "gradleLockFiles": [
     "app/gradle.lockfile",
@@ -8,6 +8,21 @@
     "bridge/gradle.lockfile",
     "core/gradle.lockfile"
   ],
+  "npmLockFiles": [
+    "benchmark/package-lock.json",
+    "userscript/package-lock.json"
+  ],
+  "lockFileSha256": {
+    "app/gradle.lockfile": "9f42c469c9ff7086686bdf6fccc4d374f72d3d27914adf90ff26ebab46095655",
+    "benchmark/inspector/gradle.lockfile": "5384c7074188e0df86e702aa2a1736d9cb20d0359ba0ae144bcb96589a595be3",
+    "benchmark/runner/gradle.lockfile": "b1fdb54f9b5e5dc13cc5e016fe87059da49cd728d73422f3202354bc434080e0",
+    "bridge/gradle.lockfile": "809cc9a08367501b8461d8b8564685c2bda60b94fd3bd7eea57439d38b07aa1d",
+    "core/gradle.lockfile": "51b6dde2e84a51620529b634498ee434a015fad4feb0ca86c1d0908e834824e5"
+  },
+  "npmLockFileSha256": {
+    "userscript/package-lock.json": "99bc5e70eb4e9ea5aebd55d8112404bedda6a1a17644511b164f5f36425c2bde",
+    "benchmark/package-lock.json": "534917242b2c1a786b0c777095a070c69a55aab8f7fab603da49f20824d9b77e"
+  },
   "dependencies": [
     {
       "ecosystem": "Maven",

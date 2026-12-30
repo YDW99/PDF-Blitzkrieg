@@ -26,7 +26,7 @@ const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const SVG_NS = "http://www.w3.org/2000/svg";
 // Valid, independently decoded 1×1 transparent PNG.
 export const TRANSPARENT_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
-const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
 const HIDDEN_SELECTOR = "[hidden],[inert],script,style,noscript,iframe,object,embed";
 
 export interface VisualSlice { top: number; height: number }

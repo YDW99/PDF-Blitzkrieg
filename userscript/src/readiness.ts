@@ -299,7 +299,7 @@ export function revealAnimatedContent(document: Document): number {
   return revealed;
 }
 
-const OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+const OWN_UI_SELECTOR = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
 
 /**
  * Bounded DOM stabilization and lazy-load expansion. It never clicks "load more" and always

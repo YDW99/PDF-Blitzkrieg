@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.1",
-    "sha256": "9294ed76bf43e4e2851aa6d6002a813193d53642fdc97c1a737f358d116f2f95",
-    "bytes": 448018,
-    "gitBlob": "d72ed8769cd0aaa962a0bb4d9fb3059a69c80220",
+    "sha256": "8a89f57ce5952e017a699337e57c2f10cfc97d950a99b5b989a9eca06968237f",
+    "bytes": 457398,
+    "gitBlob": "27522c8242edd483dc6385bf356760a11ebe73a0",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,9 +29,9 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "aeaa46ac75ad328d03d043456abc268a502094ab6f95d2ebbabdaad4983fd9f9",
-    "bytes": 20551970,
-    "certSha256": "0b1d321cbde64e033fb29cb0dfb49001cc6d29c38bffadadf783cca2b634704e",
+    "sha256": "a9860b495aaf3da6e5c7c2ef854c904e797dcafb0014ace0d4bf91718335ab58",
+    "bytes": 20554146,
+    "certSha256": "fac8f86d026479de05aea78182a9855fff3f55f9a8edda3ffb0357b3ce57913c",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "44",
     "appVersion": "0.4.0-rc.1",
@@ -39,8 +39,8 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/373-v040-clean-build-result.json",
-    "apk": "/tmp/pdfb-v040-clean-ws-r3-373/app/build/outputs/apk/debug/app-debug.apk",
+    "buildResult": "/workspace/verifier/runs/376-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-r4-376/app/build/outputs/apk/debug/app-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
@@ -62,13 +62,13 @@
   "unitTests": {
     "modules": {
       "core": {
-        "tests": 128,
+        "tests": 129,
         "failures": 0,
         "errors": 0,
         "skipped": 1
       },
       "bridge": {
-        "tests": 42,
+        "tests": 43,
         "failures": 0,
         "errors": 0,
         "skipped": 0
@@ -124,6 +124,7 @@
       "dev.pdfblitzkrieg.bridge.JobStoreTest#aSecondSubmissionIsRejectedInsteadOfQueuedForever",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#cancellationAbortsUncommittedOutput",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#completedOutputCannotBeDeletedByLateCancellation",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#concurrentRunStartAndCancelInterleavingSettlesCancelledOnceWithMatchingAudit",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#failedGenerationRollsBackAndReleasesContract",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#queuedJobCancelledBeforeRunStillWritesOneSettledEventAndCountsDownOnce",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#rejectedExecutionAfterConcurrentCancelKeepsCancelledAndAuditsSettledOnce",
@@ -237,6 +238,7 @@
       "dev.pdfblitzkrieg.core.PdfReviewFixesTest#pdfForgeGateAndWriterPipelineDefaultOptionsHeadingsOnlyWritesOutline",
       "dev.pdfblitzkrieg.core.PdfReviewFixesTest#pdfForgeGateAndWriterPipelineDefaultOptionsLinksFormsAndOutlineAllRun",
       "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#chainedLinkAndSemanticPostProcessorsVerifiedByIndependentDesktopPdfBox",
+      "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#formFieldLabelOver200AndEmojiBoundarySurviveWithoutTruncation",
       "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#rejectsOutputOutsideWorkDirectory",
       "dev.pdfblitzkrieg.core.RenderTaskRegistryTest#productionLifecycleClearsRegistryWithoutTestFinishOnAllExitPaths",
       "dev.pdfblitzkrieg.core.RenderTaskRegistryTest#registryStronglyOwnsUnreferencedTaskAcrossForcedGc",
@@ -261,8 +263,8 @@
     ]
   },
   "scriptTests": {
-    "tests": 297,
-    "pass": 297,
+    "tests": 309,
+    "pass": 309,
     "fail": 0,
     "skipped": 0
   },
@@ -271,8 +273,8 @@
     "bytes": 13253900
   },
   "toolSelfTests": {
-    "minTests": 38,
-    "expectedRan": 38
+    "minTests": 41,
+    "expectedRan": 41
   },
   "protectedEvidence": {
     "in117Path": "verifier/runs/117-v016-portal-contract.json",
@@ -283,5 +285,5 @@
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
   "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
-  "containerRebuildNote": "Round-3 review fixes local clean build in current container (clean_build prefix 373-v040, ws=/tmp/pdfb-v040-clean-ws-r3-373, localOk=true; official verify_release run 374-v040). Local clean-build APK and script are on round-3 branch head; NOT uploaded to any GitHub prerelease, and no tags/releases or the distribution repo were modified (v0.4.0-rc.1 and v0.4.0-rc.2 remain prior published snapshots)."
+  "containerRebuildNote": "Round-4 review fixes local clean build in current container (clean_build prefix 376-v040, ws=/tmp/pdfb-v040-clean-ws-r4-376, localOk=true; benchmark 375-v040-run-benchmark-v2; official verify_release run 377-v040). Local clean-build APK and script are on round-4 branch head; NOT uploaded to any GitHub prerelease, and no tags/releases or the distribution repo were modified (v0.4.0-rc.1 and v0.4.0-rc.2 remain prior published snapshots)"
 }

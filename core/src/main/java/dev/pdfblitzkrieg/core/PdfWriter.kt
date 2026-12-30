@@ -93,10 +93,10 @@ internal fun cleanupPostProcessWorkDirectory(workDirectory: File?) {
         if (!canonical.isDirectory || !canonical.name.startsWith("pdf-blitzkrieg-work-")) return
         canonical.listFiles()?.forEach { child ->
             try {
-                if (!java.nio.file.Files.isSymbolicLink(child.toPath())) child.delete()
+                if (!java.nio.file.Files.isSymbolicLink(child.toPath())) java.nio.file.Files.delete(child.toPath())
             } catch (_: Throwable) { }
         }
-        canonical.delete()
+        java.nio.file.Files.delete(canonical.toPath())
     } catch (_: Throwable) { }
 }
 

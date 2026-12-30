@@ -130,12 +130,14 @@ class JobStore(
     }
 
     private fun run(job: Job) {
-        if (job.terminal) return
-        if (job.renderTask.cancellation.isCancelled) {
-            settleCancelled(job, "PDF generation cancelled")
-            return
+        synchronized(job) {
+            if (job.terminal) return
+            if (job.renderTask.cancellation.isCancelled) {
+                settleCancelled(job, "PDF generation cancelled")
+                return
+            }
+            job.state = State.RUNNING
         }
-        job.state = State.RUNNING
         var transaction: OutputTransaction? = null
         var committed = false
         try {

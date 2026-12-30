@@ -99,11 +99,13 @@ def compute_inventory_sha256(dependencies: list) -> str:
     return hashlib.sha256(json.dumps(dependencies, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def check_sbom_inventory(path: Path, lock_file_hashes: dict | None = None) -> bool:
-    """Validate dependency-inventory.json content, hashes and (optionally) lockfile hash map.
+def check_sbom_inventory(path: Path, lock_file_hashes: dict | None = None, npm_lock_file_hashes: dict | None = None) -> bool:
+    """Validate dependency-inventory.json content, hashes and (optionally) generation-time lockfile hashes.
 
     Mirrors cve_scan.py inventory generation: `inventorySha256` is the lowercase hex SHA-256 of
-    `json.dumps(dependencies, sort_keys=True).encode("utf-8")`.
+    `json.dumps(dependencies, sort_keys=True).encode("utf-8")`. When lock_file_hashes /
+    npm_lock_file_hashes are passed, the inventory's recorded generation-time lock hashes must
+    match them item-for-item (same file names AND identical hashes, not just same names).
     """
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -140,7 +142,34 @@ def check_sbom_inventory(path: Path, lock_file_hashes: dict | None = None) -> bo
             return False
         if set(gradle_locks) != set(lock_file_hashes.keys()):
             return False
+        inv_lock_hashes = data.get("lockFileSha256")
+        if not isinstance(inv_lock_hashes, dict) or inv_lock_hashes != lock_file_hashes:
+            return False
+    if npm_lock_file_hashes is not None:
+        if not isinstance(npm_lock_file_hashes, dict):
+            return False
+        if not all(isinstance(k, str) and k and isinstance(v, str) and HEX64_RE.match(v) for k, v in npm_lock_file_hashes.items()):
+            return False
+        inv_npm_hashes = data.get("npmLockFileSha256")
+        if not isinstance(inv_npm_hashes, dict) or inv_npm_hashes != npm_lock_file_hashes:
+            return False
+        inv_npm_locks = data.get("npmLockFiles")
+        if not isinstance(inv_npm_locks, list) or inv_npm_locks != sorted(npm_lock_file_hashes.keys()):
+            return False
     return True
+
+
+def lock_hashes_match_now(repo: Path, cve: dict) -> bool:
+    """True iff recorded Gradle AND npm lockfile hashes in cve-scan.json all match current disk files."""
+    cve_lock_hashes = cve.get("lockFileSha256") or {}
+    cve_npm_lock_hashes = cve.get("npmLockFileSha256") or {}
+    gradle_ok = bool(cve_lock_hashes) and all(
+        (repo / rel).is_file() and sha256_file(repo / rel) == h for rel, h in cve_lock_hashes.items()
+    )
+    npm_ok = bool(cve_npm_lock_hashes) and all(
+        (repo / rel).is_file() and sha256_file(repo / rel) == h for rel, h in cve_npm_lock_hashes.items()
+    )
+    return gradle_ok and npm_ok
 
 
 def check_runtime_gavs_source_hash(repo: Path, cve: dict) -> bool:
@@ -224,10 +253,11 @@ def main() -> int:
     cve_path = repo / "benchmark/v040/results/cve-scan.json"
     cve = json.loads(cve_path.read_text(encoding="utf-8")) if cve_path.is_file() else {}
     cve_lock_hashes = cve.get("lockFileSha256") or {}
-    lock_hashes_match_now = bool(cve_lock_hashes) and all(
-        (repo / rel).is_file() and sha256_file(repo / rel) == h for rel, h in cve_lock_hashes.items()
+    cve_npm_lock_hashes = cve.get("npmLockFileSha256") or {}
+    locks_match_now = lock_hashes_match_now(repo, cve)
+    npm_integrity_ok = (cve.get("npmLockIntegrity") or {}).get("missingIntegrity") == [] and bool(cve_npm_lock_hashes) and all(
+        (repo / rel).is_file() and sha256_file(repo / rel) == h for rel, h in cve_npm_lock_hashes.items()
     )
-    npm_integrity_ok = (cve.get("npmLockIntegrity") or {}).get("missingIntegrity") == []
 
     no_webview_jsbridge = ("addJavascriptInterface" not in main_src_all) and ("android.webkit.WebView" not in main_src_all) and ("WebView(" not in main_src_all)
     import re as _re
@@ -343,7 +373,7 @@ def main() -> int:
              "npmIntegrityComplete": npm_integrity_ok,
              "osvScanCompletedCleanRuntime": cve.get("status") == "COMPLETED" and cve.get("cleanRuntime") is True,
              "osvCleanExecutableScopes": cve.get("cleanExecutableScopes") is True,
-             "scanMatchesCurrentLockfileHashes": lock_hashes_match_now,
+             "scanMatchesCurrentLockfileHashes": locks_match_now,
              "cveScanToolCommitted": (repo / "verifier/tool/cve_scan.py").is_file(),
          }, False, {},
          ["build.gradle.kts", "core/gradle.lockfile", "bridge/gradle.lockfile", "app/gradle.lockfile", "verifier/tool/cve_scan.py", "benchmark/v040/results/cve-scan.json"],
@@ -417,7 +447,7 @@ def main() -> int:
              "runtimeCveZeroFromRealOsv": cve.get("cleanRuntime") is True and cve.get("status") == "COMPLETED",
              "executableScopeCveZero": cve.get("cleanExecutableScopes") is True,
              "bcBumpedFrom172To185": "bcprov-jdk18on:1.85" in read(repo / "core/build.gradle.kts") and all("jdk15to18" not in ln for ln in read(repo / "core/gradle.lockfile").splitlines() if ln and not ln.startswith("#") and any(c in ln.split("=", 1)[1].split(",") for c in ("debugRuntimeClasspath", "releaseRuntimeClasspath"))),
-             "runtimeClasspathsCleanProvenByResolvedSet": check_runtime_gavs_source_hash(repo, cve) and lock_hashes_match_now,
+             "runtimeClasspathsCleanProvenByResolvedSet": check_runtime_gavs_source_hash(repo, cve) and locks_match_now,
          }, False, {},
          ["core/build.gradle.kts", "benchmark/v040/results/cve-scan.json", "verifier/tool/cve_scan.py"],
          "首扫真发现并修复了打进 APK 的 BouncyCastle 1.72（13 个 CVE）与测试 guava/org.json、构建工具链 npm 漏洞；最终 runtime 与可执行类路径 OSV 0 命中（核验 runtimeGavsSha256 与当前 runtime-gavs 文件原始字节哈希一致且 lockFileSha256 匹配）。元数据与 Gradle _internal 内部配置的残余记录全量披露于 cve-scan.json 与 SPEC §9.3（不进 APK、不加载执行）。"),
@@ -433,7 +463,7 @@ def main() -> int:
         ("A08", "软件/数据完整性", "partial",
          {
              "dependencyLockfilesAndNpmIntegrity": locks_ok and npm_integrity_ok and "lockAllConfigurations()" in root_gradle,
-             "sbomInventoryPresentWithHash": check_sbom_inventory(repo / "benchmark/v040/results/dependency-inventory.json", lock_file_hashes=cve_lock_hashes),
+             "sbomInventoryPresentWithHash": locks_match_now and check_sbom_inventory(repo / "benchmark/v040/results/dependency-inventory.json", lock_file_hashes=cve_lock_hashes, npm_lock_file_hashes=cve_npm_lock_hashes),
              "fontSha256EnforcedAtBuild": "verifyVisualTextFont" in read(repo / "core/build.gradle.kts") and "SHA-256" in read(repo / "core/build.gradle.kts"),
              "snapshotAndContentFingerprint": "snapshotId" in contract_v4 and "computeContentFingerprint" in read(repo / "userscript/src/contract-v4.ts"),
              "specReleaseHashPlan": "SHA-256" in spec_md and "scriptCommit" in spec_md,

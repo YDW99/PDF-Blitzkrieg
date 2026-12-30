@@ -138,7 +138,7 @@ internal object PdfSemanticPostProcessor {
                             else -> throw ContractException("Unsupported form field type")
                         }
                         field.partialName = partialName
-                        if (f.label.isNotBlank()) field.alternateFieldName = f.label.take(200)
+                        if (f.label.isNotBlank()) field.alternateFieldName = f.label
 
                         val widget = field.widget
                         val dict = widget.cosObject

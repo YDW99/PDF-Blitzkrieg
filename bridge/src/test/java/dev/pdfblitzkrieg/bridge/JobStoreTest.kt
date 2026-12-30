@@ -241,7 +241,7 @@ class JobStoreTest {
             override fun execute(r: Runnable) {
                 if (calls.getAndIncrement() == 0) {
                     enteredExecute.countDown()
-                    try { allowReject.await(3, TimeUnit.SECONDS) } catch (_: InterruptedException) { }
+                    try { allowReject.await() } catch (_: InterruptedException) { }
                     throw RejectedExecutionException("simulated rejection after concurrent cancel")
                 }
                 r.run()
@@ -286,6 +286,49 @@ class JobStoreTest {
         } finally {
             allowReject.countDown()
             t.join(1_000)
+        }
+    }
+
+    @Test fun concurrentRunStartAndCancelInterleavingSettlesCancelledOnceWithMatchingAudit() {
+        val audit = AuditRecordStore(folder.newFolder("audit-run-cancel-interleave"))
+        val tasks = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+        val manualExecutor = object : AbstractExecutorService() {
+            @Volatile private var shutdown = false
+            override fun execute(command: Runnable) { tasks.put(command) }
+            override fun shutdown() { shutdown = true }
+            override fun shutdownNow(): MutableList<Runnable> { shutdown = true; return mutableListOf() }
+            override fun isShutdown() = shutdown
+            override fun isTerminated() = shutdown
+            override fun awaitTermination(timeout: Long, unit: TimeUnit) = shutdown
+        }
+        val store = JobStore(RecordingOutput(), executor = manualExecutor, jobTimeoutMs = 10_000, auditStore = audit)
+        stores += store
+        store.generator = { _, _, _, task ->
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (!task.cancellation.isCancelled && System.nanoTime() < deadline) Thread.yield()
+            throw CancellationException("cancelled by interleaved cancel()")
+        }
+        for (round in 0 until 30) {
+            val id = store.submit(contract())
+            val task = tasks.poll(2, TimeUnit.SECONDS) ?: throw AssertionError("task not queued on round $round")
+            val gate = CountDownLatch(1)
+            val runThread = Thread({ gate.await(); task.run() }, "run-$round").apply { isDaemon = true; start() }
+            val cancelThread = Thread({ gate.await(); store.cancel(id, "concurrent start/cancel") }, "cancel-$round").apply { isDaemon = true; start() }
+            gate.countDown()
+            runThread.join(5_000)
+            cancelThread.join(5_000)
+            assertTrue("run thread finished round $round", !runThread.isAlive)
+            assertTrue("cancel thread finished round $round", !cancelThread.isAlive)
+            val job = store.get(id)!!
+            assertTrue(job.settled.await(1, TimeUnit.SECONDS))
+            assertEquals(JobStore.State.CANCELLED, job.state)
+            assertEquals("concurrent start/cancel", job.reason)
+            val settled = audit.readAll().filter {
+                it.getString("event") == "job_settled" && it.getString("jobId") == id
+            }
+            assertEquals("round $round must emit exactly one job_settled", 1, settled.size)
+            assertEquals("round $round audit state must equal final CANCELLED state", job.state.name, settled[0].getString("state"))
+            assertEquals("CANCELLED", settled[0].getString("state"))
         }
     }
 

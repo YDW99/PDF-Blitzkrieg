@@ -154,6 +154,69 @@ class PdfSemanticPostProcessorTest {
         }
     }
 
+    @Test fun formFieldLabelOver200AndEmojiBoundarySurviveWithoutTruncation() {
+        val context = RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        val workDir = File(folder.root, "label-work").apply { check(mkdirs()) }
+        val geometry = PageGeometry.DEFAULT
+        val nativePdf = File(workDir, "native.pdf")
+        val semanticPdf = File(workDir, "semantic.pdf")
+
+        PDDocument().use { document ->
+            val page = PDPage(PDRectangle(geometry.pageWidth.toFloat(), geometry.pageHeight.toFloat()))
+            document.addPage(page)
+            PDPageContentStream(document, page).use { content ->
+                content.beginText()
+                content.setFont(PDType1Font.HELVETICA, 12f)
+                content.newLineAtOffset(40f, geometry.pageHeight - 50f)
+                content.showText("Label length test")
+                content.endText()
+            }
+            document.save(nativePdf)
+        }
+
+        val labels = mapOf(
+            "l350" to "a".repeat(350),
+            "l498" to "a".repeat(498),
+            "l201emoji" to ("a".repeat(199) + "😀"),
+            "l500emoji" to ("a".repeat(199) + "😀" + "b".repeat(299)),
+        )
+        assertEquals(201, labels["l201emoji"]!!.length)
+        assertEquals(500, labels["l500emoji"]!!.length)
+
+        val fields = labels.keys.sorted().mapIndexed { idx, name ->
+            PreparedFormField(name, "text", "v$idx", emptyList(), labels[name]!!, RectF(40f, 80f + idx * 40f, 300f, 104f + idx * 40f))
+        }
+        val writtenPages = listOf(WrittenPage(links = emptyList(), destinations = emptyList(), outlines = emptyList(), formFields = fields))
+        val result = PdfSemanticPostProcessor.process(
+            nativePdf, semanticPdf, writtenPages, context, workDir, CancellationToken(), geometry,
+        )
+        assertEquals(labels.size, result.formFields)
+
+        DesktopPDDocument.load(semanticPdf).use { doc ->
+            val acro = doc.documentCatalog.acroForm
+            assertNotNull(acro)
+            val byName = acro!!.fields.associateBy { it.partialName }
+            assertEquals(labels.keys, byName.keys)
+            for ((name, expected) in labels) {
+                val actual = byName[name]!!.alternateFieldName
+                assertEquals(expected, actual)
+                assertEquals(expected, byName[name]!!.cosObject.getString(DesktopCOSName.getPDFName("TU")))
+                var i = 0
+                while (i < actual.length) {
+                    val c = actual[i]
+                    if (Character.isHighSurrogate(c)) {
+                        assertTrue("high surrogate at $i must be followed by low surrogate", i + 1 < actual.length && Character.isLowSurrogate(actual[i + 1]))
+                        i += 2
+                    } else {
+                        assertFalse("unpaired low surrogate at $i", Character.isLowSurrogate(c))
+                        i++
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun rejectsOutputOutsideWorkDirectory() {
         val context = RuntimeEnvironment.getApplication()
         val workDir = File(folder.root, "work2").apply { mkdirs() }

@@ -43,7 +43,7 @@ const MAX_STRUCTURED_DESTINATIONS = 5_000;
 export const MAX_STRUCTURED_DESTINATIONS_PER_PAGE = 500;
 const MAX_LINK_URI_CHARS = 8_192;
 const MAX_STRUCTURED_TEXT_LINE_CHARS = 2_000;
-const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
 
 /**
  * Structured-mode pagination: never exceed the A4-ideal slice height, keep at least a
@@ -313,7 +313,7 @@ export function planStructuredSlices(
           if (retreat === null || span.top > retreat) retreat = span.top;
         }
       }
-      if (retreat !== null && retreat > top + 1 && !cutsTextLine(retreat)) { end = retreat; forced = false; }
+      if (retreat !== null && retreat > top + 1 && !cutsTextLine(retreat)) { end = retreat; forced = softCut(retreat).cuts; }
     }
     end = Math.min(end, top + idealHeight, sourceHeight);
     if (end - top <= 1e-6) end = Math.min(sourceHeight, top + idealHeight);
@@ -442,6 +442,19 @@ interface FallbackTask {
 }
 
 function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
+
+/** Unified half-open slice ownership [slice.top, nextSlice.top): every docY maps to at most one slice index. */
+export function ownerSliceIndexInSlices(slices: Array<{ top: number; height: number }>, docY: number): number {
+  if (!slices.length) return -1;
+  let lo = 0, hi = slices.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (slices[mid].top <= docY) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (ans < 0) return 0;
+  const upper = ans + 1 < slices.length ? slices[ans + 1].top : slices[ans].top + slices[ans].height;
+  return docY < upper ? ans : -1;
+}
 
 interface VisibleBox { x: number; y: number; right: number; bottom: number }
 
@@ -989,6 +1002,10 @@ export function collectLayoutFormFields(
     const docY = r.top + view.scrollY;
     if (el.tagName === "SELECT") {
       const sel = el as HTMLSelectElement;
+      if (sel.multiple) {
+        unsupported.push({ bbox, reason: "Multi-select dropdown can hold multiple selected values; visual appearance retained, not exported as single-value dropdown field" });
+        continue;
+      }
       const opts: string[] = [];
       for (const o of Array.from(sel.options || [])) {
         const val = cleanVal(o.value || o.textContent || "").trim().slice(0, 500);
@@ -3658,6 +3675,11 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   };
   await Promise.all(Array.from({ length: Math.min(4, fallbackTasks.length) }, worker));
   // cursor counts tasks pulled by workers; unstarted tasks remain only because budgetStopped halted workers.
+  // #82: every unstarted fallback task must also mark its ref failed so its layout image element is removed
+  // (otherwise it dangles and Android Contract.kt rejects the whole contract with Missing image resource).
+  if (budgetStopped) {
+    for (let i = cursor; i < fallbackTasks.length; i++) failedRefs.add(fallbackTasks[i].ref);
+  }
   const budgetSkippedTotal = budgetStopped ? budgetRejectedInFlight + Math.max(0, fallbackTasks.length - cursor) : 0;
   const compareAnchors = (a: PaintAnchor | null, b: PaintAnchor | null): number => {
     // A missing anchor is plain in-flow content of the shared anchor (block/inline tier 1).
@@ -3697,7 +3719,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     const smaller = Math.min(a.width * a.height, b.width * b.height);
     return smaller > 0 ? (w * h) / smaller : 0;
   };
-  const domOrdered = records.filter(item => !(item.element.type === "image" && failedRefs.has(item.element.ref)))
+  // Defensive closure: an image element is only kept when its ref is backed by an already-committed
+  // fallback/pseudo resource or by a pending image in `images` (loaded later by loadImages()).
+  const pendingImageRefs = new Set(images.map(im => im.ref));
+  const domOrdered = records.filter(item => !(item.element.type === "image" && (failedRefs.has(item.element.ref) || (!(item.element.ref in resources) && !pendingImageRefs.has(item.element.ref)))))
     .sort((a, b) => a.order - b.order);
   const paintOrdered: OrderedElement[] = [];
   for (let i = domOrdered.length - 1; i >= 0; i--) {
@@ -3899,19 +3924,27 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   let extrasBudgetLeft = Math.max(0, Math.min(MAX_STRUCTURED_JSON_BYTES - elementsJsonBytes, remainingBridgeRoom));
   let budgetDroppedForms = 0;
   let budgetDroppedHeadings = 0;
+  let outOfBoundsFormFields = 0;
+  // #84: unified half-open page ownership [slice.top, nextSlice.top) for every docY (no 0.5px overlap).
+  const ownerSliceIndex = (docY: number): number => ownerSliceIndexInSlices(plan.slices, docY);
   const pageBlocks = laidOut.pages.map((elements, index) => {
     const slice = plan.slices[index];
     const sliceTop = slice.top, sliceH = slice.height;
     const candidateHeadings: LayoutHeading[] = [];
     for (const h of docHeadings) {
-      if (h.y < sliceTop - 0.5 || h.y >= sliceTop + sliceH) continue;
+      if (ownerSliceIndex(h.y) !== index) continue;
       if (candidateHeadings.length >= 200) { cappedHeadingForms++; continue; }
       candidateHeadings.push({ level: h.level, text: h.text, y: rounded(Math.max(0, Math.min(sliceH, h.y - sliceTop))) });
     }
     const candidateForms: LayoutFormField[] = [];
     const namesInSlice = new Set<string>();
     for (const item of formData.items) {
-      if (item.docY < sliceTop - 0.5 || item.docY >= sliceTop + sliceH) continue;
+      if (ownerSliceIndex(item.docY) !== index) continue;
+      const rawX = item.field.rect.x;
+      const rawW = item.field.rect.width;
+      const ix0 = Math.max(0, rawX);
+      const ix1 = Math.min(width, rawX + rawW);
+      if (ix1 <= ix0) { outOfBoundsFormFields++; continue; }
       if (candidateForms.length >= 200) { cappedHeadingForms++; continue; }
       let fname = item.field.name;
       let suffix = 2;
@@ -3919,8 +3952,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       namesInSlice.add(fname);
       const localY = Math.max(0, Math.min(sliceH - 0.5, item.docY - sliceTop));
       const localH = Math.max(0.5, Math.min(item.field.rect.height, sliceH - localY));
-      const fx = Math.max(0, Math.min(Math.max(0, width - 1), item.field.rect.x));
-      const fw = Math.max(0.5, Math.min(item.field.rect.width, width - fx));
+      const fx = Math.max(0, Math.min(rounded(ix0), Math.max(0, Math.round((width - 0.5) * 1000) / 1000)));
+      const fw = Math.min(Math.max(0.5, width - fx), Math.max(0.5, rounded(ix1 - ix0)));
       candidateForms.push({ ...item.field, name: fname, rect: { x: rounded(fx), y: rounded(localY), width: rounded(fw), height: rounded(localH) } });
     }
     const pageHeadings: LayoutHeading[] = [];
@@ -3958,6 +3991,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       code: "PAGE_BUDGET_REACHED", count: budgetDroppedHeadings, bbox: null, mechanism: "M5", severity: "warn",
       reason: `${budgetDroppedHeadings} headings omitted because headings/formFields JSON exceeded the structured request budget`,
     });
+  }
+  if (outOfBoundsFormFields > 0) {
+    pushLoss({
+      code: "PAGE_BUDGET_REACHED", count: outOfBoundsFormFields, bbox: null, mechanism: "M5", severity: "warn",
+      reason: `${outOfBoundsFormFields} form fields outside page horizontal bounds [0, ${rounded(width)}) omitted (empty horizontal intersection)`,
+    });
+    warnings.push(`超出页面水平边界的表单字段已省略 ${outOfBoundsFormFields} 项（PAGE_BUDGET_REACHED）`);
   }
   if (budgetDroppedForms > 0 || budgetDroppedHeadings > 0) {
     warnings.push(`表单/标题 JSON 超出结构化请求预算，已按确定顺序裁剪省略（表单字段 ${budgetDroppedForms} 项、标题 ${budgetDroppedHeadings} 项，PAGE_BUDGET_REACHED，attestation 非 PASS）`);

@@ -12,7 +12,7 @@ import type { RiskAssessment } from "./mode-policy";
 import { captureVisualCompleteDocument } from "./raster-capture";
 import type { RasterCaptureOptions, TrustedRasterProvider } from "./raster-capture";
 import { buildDefaultEnvelope, cleanSingleLine, finalizeLosses, safeSourceUrl } from "./contract-v4";
-import type { LossItem, ModeRiskRecord, SelectedMode } from "./contract-v4";
+import type { LayoutFormField, LayoutHeading, LossItem, ModeRiskRecord, SelectedMode } from "./contract-v4";
 import {
   computeContentGeometry,
   confirmPrintOptions,
@@ -28,6 +28,8 @@ export const SCRIPT_VERSION = "0.4.0-rc.1";
 const BUTTON_ID = "pdf-blitzkrieg-generate";
 const STYLE_ID = "pdf-blitzkrieg-style";
 const IMAGE_CONCURRENCY = 4;
+/** Safe serialized POST body ceiling (48 MiB) keeping margin below Bridge 50 MiB REQUEST_BYTES limit. */
+export const FINAL_REQUEST_SAFE_BYTES = 48 * 1024 * 1024;
 const PAGE_BUDGET_MS = 180_000;
 const IMAGE_BUDGET_MS = 90_000;
 const TOTAL_BUDGET_MS = 8 * 60_000;
@@ -112,7 +114,10 @@ export function defaultNotifyLimitations(assessment: RiskAssessment, doc?: Docum
   }
   if (d && d.documentElement) {
     try {
+      const prior = d.getElementById("pdf-blitzkrieg-limitations");
+      if (prior && prior.parentNode) prior.parentNode.removeChild(prior);
       const panel = d.createElement("div");
+      panel.id = "pdf-blitzkrieg-limitations";
       panel.setAttribute("role", "status");
       panel.setAttribute("data-blitzkrieg-limitations", "1");
       panel.style.cssText = "position:fixed;left:12px;bottom:64px;max-width:min(90vw,520px);max-height:35vh;overflow:auto;z-index:2147483646;background:#17243b;color:#fff;padding:12px 14px;border-radius:10px;font:13px/1.5 system-ui;white-space:pre-wrap";
@@ -124,6 +129,83 @@ export function defaultNotifyLimitations(assessment: RiskAssessment, doc?: Docum
     } catch { /* DOM unavailable */ }
   }
   return shown;
+}
+
+/**
+ * #83: After loadImages() adds normal images into contract.resources, re-check the actual serialized
+ * UTF-8 request size before POST. If it reaches maxBytes, deterministically remove formFields first
+ * (then headings), iterating from the last page/block backward and popping array tails, then ledger
+ * PAGE_BUDGET_REACHED with exact removed counts, mark attestation PARTIAL and add warnings.
+ */
+export function enforceFinalRequestBudget(
+  extracted: ExtractionResult,
+  maxBytes: number = FINAL_REQUEST_SAFE_BYTES,
+): { removedForms: number; removedHeadings: number; bytesBefore: number; bytesAfter: number } {
+  const encoder = new TextEncoder();
+  const byteLen = (value: unknown): number => encoder.encode(JSON.stringify(value)).length;
+  const bytesBefore = byteLen(extracted.contract);
+  let estimatedBytes = bytesBefore;
+  if (estimatedBytes < maxBytes) {
+    return { removedForms: 0, removedHeadings: 0, bytesBefore, bytesAfter: bytesBefore };
+  }
+  const formArrays: LayoutFormField[][] = [];
+  const headingArrays: LayoutHeading[][] = [];
+  for (let pi = extracted.contract.pages.length - 1; pi >= 0; pi--) {
+    const blocks = extracted.contract.pages[pi].blocks;
+    for (let bi = blocks.length - 1; bi >= 0; bi--) {
+      const block = blocks[bi];
+      if (block.type !== "layout") continue;
+      if (Array.isArray(block.formFields)) formArrays.push(block.formFields);
+      if (Array.isArray(block.headings)) headingArrays.push(block.headings);
+    }
+  }
+  const drainPool = (pool: unknown[][]): number => {
+    let removed = 0;
+    for (const arr of pool) {
+      while (arr.length > 0 && estimatedBytes >= maxBytes) {
+        const item = arr[arr.length - 1];
+        arr.pop();
+        estimatedBytes -= byteLen(item) + (arr.length > 0 ? 1 : 0);
+        removed++;
+      }
+      if (estimatedBytes < maxBytes) break;
+    }
+    return removed;
+  };
+  let removedForms = 0;
+  let removedHeadings = 0;
+  while (estimatedBytes >= maxBytes) {
+    const prevTotal = removedForms + removedHeadings;
+    removedForms += drainPool(formArrays);
+    estimatedBytes = byteLen(extracted.contract);
+    if (estimatedBytes >= maxBytes) {
+      removedHeadings += drainPool(headingArrays);
+      estimatedBytes = byteLen(extracted.contract);
+    }
+    const allEmpty = formArrays.every(a => a.length === 0) && headingArrays.every(a => a.length === 0);
+    if (allEmpty || removedForms + removedHeadings === prevTotal) break;
+  }
+  const bytesAfter = byteLen(extracted.contract);
+  if (removedForms > 0 || removedHeadings > 0) {
+    const added: LossItem[] = [];
+    if (removedForms > 0) {
+      added.push({
+        code: "PAGE_BUDGET_REACHED", count: removedForms, bbox: null, mechanism: "M5", severity: "warn",
+        reason: `Final request budget exceeded after loading images; omitted ${removedForms} form field(s) deterministically (last page backward) to keep POST body under ${maxBytes} bytes`,
+      });
+    }
+    if (removedHeadings > 0) {
+      added.push({
+        code: "PAGE_BUDGET_REACHED", count: removedHeadings, bbox: null, mechanism: "M5", severity: "warn",
+        reason: `Final request budget exceeded after loading images; omitted ${removedHeadings} heading(s) deterministically (last page backward) to keep POST body under ${maxBytes} bytes`,
+      });
+    }
+    extracted.contract.losses = finalizeLosses([...(extracted.contract.losses || []), ...added]);
+    if (extracted.contract.attestation) extracted.contract.attestation.status = "PARTIAL";
+    else extracted.contract.attestation = { status: "PARTIAL", scope: "contract-geometry", referenceRasterizer: "", dpi: 0, mad: null, deltaGt8Ratio: null };
+    extracted.warnings.push(`最终请求体预算（含已加载图片）超出安全阈值，已从后往前确定性裁剪表单字段 ${removedForms} 项、标题 ${removedHeadings} 项（PAGE_BUDGET_REACHED，attestation=PARTIAL）`);
+  }
+  return { removedForms, removedHeadings, bytesBefore, bytesAfter };
 }
 
 function pushContractLoss(extracted: ExtractionResult, entry: LossItem): void {
@@ -718,6 +800,7 @@ export class Workflow {
   }
 
   async generate(extracted: ExtractionResult): Promise<Job> {
+    enforceFinalRequestBudget(extracted);
     this.status("正在提交生成任务…");
     let job: Job | null = null;
     const submittedAt = this.now();

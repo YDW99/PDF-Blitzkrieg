@@ -204,8 +204,13 @@ def collect_dependencies(repo: Path):
 
     npm_integrity_missing = []
     npm_total_entries = 0
+    npm_lock_file_sha256 = {}
     for lock in npm_locks:
-        data = json.loads(lock.read_text(encoding="utf-8"))
+        rel_npm = str(lock.relative_to(repo))
+        # #86: read npm lockfile once so parsed packages and recorded hash come from identical bytes.
+        npm_bytes = lock.read_bytes()
+        npm_lock_file_sha256[rel_npm] = sha256_hex(npm_bytes)
+        data = json.loads(npm_bytes.decode("utf-8"))
         for key, entry in (data.get("packages") or {}).items():
             if not key or entry.get("link") or "node_modules/" not in key:
                 continue
@@ -221,9 +226,9 @@ def collect_dependencies(repo: Path):
                 "ecosystem": "npm", "name": name, "version": version,
                 "dev": bool(entry.get("dev", False)),
                 "integrity": integrity,
-                "sourceLock": str(lock.relative_to(repo)),
+                "sourceLock": rel_npm,
             })
-    return pkgs, rel_locks, {"npmLockEntriesChecked": npm_total_entries, "missingIntegrity": npm_integrity_missing}, lock_file_sha256
+    return pkgs, rel_locks, {"npmLockEntriesChecked": npm_total_entries, "missingIntegrity": npm_integrity_missing}, lock_file_sha256, npm_lock_file_sha256
 
 
 def make_opener(proxy: str):
@@ -282,7 +287,9 @@ def _base_report(args, gradle_locks=None) -> dict:
         "npmLockIntegrity": {"npmLockEntriesChecked": 0, "missingIntegrity": []},
         "gradleLockFiles": list(gradle_locks or []),
         "lockFileSha256": {},
-        "runtimeGavsSource": args.runtime_gavs or "unprovided",
+        "npmLockFiles": [],
+        "npmLockFileSha256": {},
+        "runtimeGavsSource": getattr(args, "runtime_gavs_source_value", None) or args.runtime_gavs or "unprovided",
         "runtimeGavsSha256": getattr(args, "runtime_gavs_sha256_value", ""),
         "batchResponseSha256": [],
         "vulnerabilityDetailSha256": [],
@@ -331,12 +338,18 @@ def main():
 
     runtime_gav_set = set()
     if args.runtime_gavs:
-        rg_path = Path(args.runtime_gavs)
-        if not rg_path.is_absolute() and not rg_path.is_file() and (repo / rg_path).is_file():
-            rg_path = repo / rg_path
+        # #87: relative --runtime-gavs always resolves against repo (same rule as security_audit.py),
+        # never against process cwd; recorded source is repo-relative when inside repo, else absolute.
+        rg_arg = Path(args.runtime_gavs)
+        rg_path = rg_arg if rg_arg.is_absolute() else (repo / rg_arg)
         try:
             if not rg_path.is_file():
-                raise ValueError(f"--runtime-gavs file does not exist: {args.runtime_gavs}")
+                raise ValueError(f"--runtime-gavs file does not exist: {rg_path}")
+            rg_resolved = rg_path.resolve()
+            try:
+                args.runtime_gavs_source_value = rg_resolved.relative_to(repo.resolve()).as_posix()
+            except ValueError:
+                args.runtime_gavs_source_value = str(rg_resolved)
             rg_bytes = rg_path.read_bytes()
             args.runtime_gavs_sha256_value = sha256_hex(rg_bytes)
             rg_text = rg_bytes.decode("utf-8")
@@ -348,9 +361,10 @@ def main():
             _fail_early(args, "RUNTIME_GAVS_INVALID", f"Invalid --runtime-gavs JSON content: {exc}")
 
     try:
-        pkgs, gradle_locks, npm_integrity, lock_file_sha256 = collect_dependencies(repo)
+        pkgs, gradle_locks, npm_integrity, lock_file_sha256, npm_lock_file_sha256 = collect_dependencies(repo)
     except Exception as exc:
         _fail_early(args, "LOCKFILE_INVALID", f"Failed to parse dependency lockfiles: {exc}")
+    npm_lock_files = sorted(npm_lock_file_sha256.keys())
 
     if not pkgs:
         _fail_early(
@@ -464,6 +478,8 @@ def main():
         },
         "npmLockIntegrity": npm_integrity,
         "lockFileSha256": lock_file_sha256,
+        "npmLockFiles": npm_lock_files,
+        "npmLockFileSha256": npm_lock_file_sha256,
         "batchResponseSha256": batch_hashes,
         "vulnerabilityDetailSha256": sorted(detail_hashes),
         "uniqueVulnerabilityCount": len(all_ids),
@@ -481,6 +497,9 @@ def main():
             "generatedAt": report["scannedAt"],
             "npmLockIntegrityChecked": True,
             "gradleLockFiles": gradle_locks,
+            "npmLockFiles": npm_lock_files,
+            "lockFileSha256": lock_file_sha256,
+            "npmLockFileSha256": npm_lock_file_sha256,
             "dependencies": inv_pkgs,
             "inventorySha256": inventory_sha256_hex(inv_pkgs),
         }
