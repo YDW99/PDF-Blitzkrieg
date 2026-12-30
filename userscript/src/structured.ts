@@ -335,7 +335,9 @@ export function planStructuredSlices(
   }
   let linesCut = 0;
   const forcedCuts: Array<{ sliceIndex: number; y: number }> = [];
-  for (let i = 0; i < slices.length - 1; i++) {
+  // #129: include the final slice's cut point too — when maxPages truncates output, the last emitted
+  // slice still ends at an interior forced cut (< sourceHeight - 0.5) that must emit FORCED_SPLIT/linesCut.
+  for (let i = 0; i < slices.length; i++) {
     const cutY = slices[i].top + slices[i].height;
     linesCut += countCutSpans(cutY);
     if (sliceForcedFlags[i] && cutY < sourceHeight - 0.5) forcedCuts.push({ sliceIndex: i, y: cutY });
@@ -863,6 +865,7 @@ export function collectStructuredLinks(
     checkpoint(options);
     const anchor = item as HTMLAnchorElement;
     if (options.omitElements?.has(anchor)) { noteSkip("anchor omitted with overlapping fixed overlay", anchor); continue; }
+    if (options.linkFilter && !options.linkFilter(anchor)) continue;
     if (!visibleTextParent(anchor, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
     const anchorStyle = view.getComputedStyle(anchor);
     if (anchorStyle.pointerEvents === "none" || anchor.getAttribute("aria-disabled") === "true") { noteSkip("anchor pointer-events disabled or aria-disabled", anchor); continue; }
@@ -994,30 +997,58 @@ export function collectLayoutFormFields(
 ): {
   items: Array<{ field: LayoutFormField; docY: number; heightCss: number }>;
   unsupported: Array<{ bbox: SourceRect; reason: string }>;
+  /** HTML elements corresponding 1:1 (same order) with items whose fieldType is "text". */
+  textFieldElements: HTMLElement[];
+  /** Visible eligible controls omitted after reaching the 2,000-item quota (exact count). */
+  quotaOmittedControls: number;
 } {
   const view = document.defaultView;
   const items: Array<{ field: LayoutFormField; docY: number; heightCss: number }> = [];
   const unsupported: Array<{ bbox: SourceRect; reason: string }> = [];
-  if (!view) return { items, unsupported };
+  const textFieldElements: HTMLElement[] = [];
+  let quotaOmittedControls = 0;
+  if (!view) return { items, unsupported, textFieldElements, quotaOmittedControls };
   const cleanVal = (raw: string): string => String(raw || "")
     .replace(/[\r\n\t]+/g, " ")
     .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "")
     .slice(0, 2_000);
+  const pushItem = (entry: { field: LayoutFormField; docY: number; heightCss: number }, textEl?: HTMLElement): void => {
+    // #135: quota counts produced items only, after visibility/hidden/disabled filtering.
+    if (items.length >= 2_000) { quotaOmittedControls++; return; }
+    items.push(entry);
+    if (textEl) textFieldElements.push(textEl);
+  };
   const radioGroups = new Map<string, { bbox: SourceRect; count: number }>();
-  const controls = Array.from(document.querySelectorAll("input,textarea,select")).slice(0, 2_000);
+  // #135: do NOT slice before visibility filtering — hidden controls must not consume the 2,000 quota.
+  const controls = Array.from(document.querySelectorAll("input,textarea,select"));
   const canvasWidth = Math.max(64, Math.ceil(Math.max(document.documentElement?.scrollWidth || 0, document.body?.scrollWidth || 0, view.innerWidth || 390)));
   let index = 0;
   for (const el of controls) {
     checkpoint(options);
     index++;
     if (el.closest(OWN_UI) || (el as HTMLInputElement).disabled) continue;
+    if (el.tagName === "INPUT" && ((el as HTMLInputElement).type || "text").toLowerCase() === "hidden") continue;
     if (!visibleTextParent(el, view, { ignoreAriaHidden: Boolean(options.ignoreAriaHidden) })) continue;
     const r = el.getBoundingClientRect();
     if (!(r.width >= 6 && r.height >= 6)) continue;
-    const left = Math.max(0, Math.min(Math.max(0, canvasWidth - 1), r.left + view.scrollX));
+    // #121: intersect original left/right with [0, canvasWidth) BEFORE clamping; an entirely off-canvas
+    // control must not be shifted to x=0 with its full width and emitted as an interactive field.
+    const rawLeft = r.left + view.scrollX;
+    const rawRight = rawLeft + r.width;
+    const ix0 = Math.max(0, rawLeft);
+    const ix1 = Math.min(canvasWidth, rawRight);
+    if (ix1 - ix0 < 0.5) {
+      const safeX = rounded(Math.max(0, Math.min(Math.max(0, canvasWidth - 1), rawLeft)));
+      unsupported.push({
+        bbox: { x: safeX, y: Math.max(0, rounded(r.top + view.scrollY)), width: 1, height: Math.max(1, rounded(r.height)) },
+        reason: "Form control outside horizontal page bounds; omitted",
+      });
+      continue;
+    }
+    const boxX = rounded(ix0);
     const bbox: SourceRect = {
-      x: rounded(left), y: Math.max(0, rounded(r.top + view.scrollY)),
-      width: Math.max(1, Math.min(canvasWidth - left, Math.round(r.width))),
+      x: boxX, y: Math.max(0, rounded(r.top + view.scrollY)),
+      width: Math.min(Math.max(0.5, canvasWidth - boxX), Math.max(0.5, rounded(ix1 - ix0))),
       height: Math.max(1, Math.round(r.height)),
     };
     const rawName = (el.getAttribute("name") || el.getAttribute("id") || "").replace(/[^A-Za-z0-9_.:-]/g, "_");
@@ -1038,24 +1069,24 @@ export function collectLayoutFormFields(
       }
       const current = cleanVal(sel.value || "");
       if (opts.length > 0 && current && opts.includes(current)) {
-        items.push({ field: { ...base, fieldType: "dropdown", value: current, options: opts }, docY, heightCss: r.height });
+        pushItem({ field: { ...base, fieldType: "dropdown", value: current, options: opts }, docY, heightCss: r.height });
       } else {
         unsupported.push({ bbox, reason: "Dropdown current value is not among safely exportable options; appearance kept, no partial form field emitted" });
       }
     } else if (el.tagName === "TEXTAREA") {
-      items.push({ field: { ...base, fieldType: "text", value: cleanVal((el as HTMLTextAreaElement).value || "") }, docY, heightCss: r.height });
+      pushItem({ field: { ...base, fieldType: "text", value: cleanVal((el as HTMLTextAreaElement).value || "") }, docY, heightCss: r.height }, el as HTMLElement);
     } else {
       const input = el as HTMLInputElement;
       const type = (input.type || "text").toLowerCase();
       if (type === "checkbox") {
-        items.push({ field: { ...base, fieldType: "checkbox", value: input.checked ? "true" : "false" }, docY, heightCss: r.height });
+        pushItem({ field: { ...base, fieldType: "checkbox", value: input.checked ? "true" : "false" }, docY, heightCss: r.height });
       } else if (type === "radio") {
         const key = input.name || name;
         const existing = radioGroups.get(key);
         if (existing) existing.count++;
         else radioGroups.set(key, { bbox, count: 1 });
       } else if (["text", "search", "email", "url", "tel", "number"].includes(type)) {
-        items.push({ field: { ...base, fieldType: "text", value: cleanVal(input.value || "") }, docY, heightCss: r.height });
+        pushItem({ field: { ...base, fieldType: "text", value: cleanVal(input.value || "") }, docY, heightCss: r.height }, el as HTMLElement);
       } else {
         const why = type === "password" ? "Password input value intentionally not exported (privacy)"
           : type === "file" ? "File picker cannot be reproduced inside PDF"
@@ -1071,7 +1102,7 @@ export function collectLayoutFormFields(
       reason: `Radio group ${cleanSingleLine(key, 60)} (${group.count} options) requires multi-widget shared /V and mutual-exclusion appearance sync; v0.4.0 implements text/checkbox/dropdown AcroForm subset and retains radio visual appearance with explicit UNSUPPORTED_INTERACTION`,
     });
   }
-  return { items, unsupported };
+  return { items, unsupported, textFieldElements, quotaOmittedControls };
 }
 
 /** Parse computed CSS colors into Android's #RRGGBB or #AARRGGBB notation. */
@@ -3319,34 +3350,52 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   let shadowTextNodeCapOmitted = 0;
   let shadowIncompleteLayoutCount = 0;
   let shadowCharTruncatedCount = 0;
-  const collectOpenShadowText = (shadowRoot: ShadowRoot, host: Element): void => {
-    const innerWalker = document.createTreeWalker(shadowRoot, 4 /* text */);
-    let tNode = innerWalker.nextNode();
+  // #122/#123: recurse into nested open shadow roots sharing shadowTextCollected dedup, per-root 2,000
+  // text-node budget and truncation ledgers. Include element nodes in the walker so nested shadow hosts
+  // are discovered, and handle direct ShadowRoot text children via their shadow host as context element.
+  const collectOpenShadowText = (shadowRoot: ShadowRoot, host: Element, depth = 0): void => {
+    if (depth > 32 || shadowTextCollected.has(shadowRoot)) return;
+    shadowTextCollected.add(shadowRoot);
+    const innerWalker = document.createTreeWalker(shadowRoot, 1 | 4 /* element and text */);
+    let current = innerWalker.nextNode();
     let localCount = 0;
     // #111: after the 2,000 text-node cap keep counting non-empty nodes so omitted count is exact and ledgered.
-    while (tNode) {
+    while (current) {
       checkpoint(options);
-      const tn = tNode as Text;
-      tNode = innerWalker.nextNode();
+      const nextNode = innerWalker.nextNode();
+      if (current.nodeType === view.Node.ELEMENT_NODE) {
+        const el = current as Element;
+        const nested = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+        if (nested) collectOpenShadowText(nested, el, depth + 1);
+        current = nextNode;
+        continue;
+      }
+      const tn = current as Text;
+      current = nextNode;
       if (localCount >= 2_000) {
         if ((tn.textContent || "").trim()) shadowTextNodeCapOmitted++;
         continue;
       }
       localCount++;
-      const p = tn.parentElement;
-      if (!p || !(tn.textContent || "").trim()) continue;
+      const p = tn.parentElement || host;
+      if (!(tn.textContent || "").trim()) continue;
       if (p.closest("script,style,noscript,svg,canvas") || !visibleTextParent(p, view, { ignoreAriaHidden })) continue;
       const st = view.getComputedStyle(p);
       const fs = Number.parseFloat(st.fontSize);
       if (!Number.isFinite(fs) || fs < 1 || fs > 512) continue;
-      const lsRaw = st.letterSpacing === "normal" ? 0 : Number.parseFloat(st.letterSpacing);
-      const ls = Number.isFinite(lsRaw) ? Math.max(-100, Math.min(100, lsRaw)) : 0;
+      const lsParsed = !st.letterSpacing || st.letterSpacing === "normal" ? 0 : Number.parseFloat(st.letterSpacing);
+      const lsValue = Number.isFinite(lsParsed) ? rounded(Math.max(-100, Math.min(100, lsParsed))) : 0;
       const tt = (st.textTransform || "").trim();
-      const laid = textNodeLines(document, tn, options);
+      const laid = textNodeLines(document, tn, { ...options, contextElement: p });
       if (!laid.complete) shadowIncompleteLayoutCount++;
       for (const ln of laid.lines) {
         const lr = ln.rect;
         if (lr.width <= 0 || lr.height <= 0) continue;
+        // #136: shadow DOM letter-spacing clamping is ledgered exactly like the main light-DOM path.
+        if (Number.isFinite(lsParsed) && Math.abs(lsParsed) > 100 && !trackLossHosts.has(p)) {
+          trackLossHosts.add(p);
+          pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: { x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY), width: Math.max(1, rounded(lr.width)), height: Math.max(1, rounded(lr.height)) }, mechanism: "M8", severity: "warn", category: "F6", reason: `letter-spacing ${lsParsed}px clamped to ${lsValue}px contract bound` });
+        }
         const transformedFull = applyCssTextTransform(ln.text, ["uppercase", "lowercase", "capitalize"].includes(tt) ? tt : "");
         const txt = truncateUtf16(transformedFull, MAX_STRUCTURED_TEXT_LINE_CHARS);
         if (txt.length !== transformedFull.length || ln.text.length > MAX_STRUCTURED_TEXT_LINE_CHARS) shadowCharTruncatedCount++;
@@ -3357,10 +3406,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           bold: /bold/.test(st.fontWeight) || Number.parseInt(st.fontWeight, 10) >= 600,
           italic: /italic|oblique/.test(st.fontStyle), color: androidColor(st.color) || "#111111",
           clipX: ln.clipX === true,
-          ...(ls !== 0 ? { letterSpacing: ls } : {}),
+          ...(lsValue !== 0 ? { letterSpacing: lsValue } : {}),
           ...(tt && ["uppercase", "lowercase", "capitalize"].includes(tt) ? { textTransform: tt } : {}),
         };
-        record(out, tn);
+        record(out, p);
       }
     }
   };
@@ -3530,10 +3579,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     // Custom elements may render their content inside an open shadow root (invisible to the
     // body-scoped TreeWalker). Extract shadow media before treating the host as a plain box.
     const shadow = (element as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
-    if (shadow && !shadowTextCollected.has(shadow)) {
-      shadowTextCollected.add(shadow);
-      collectOpenShadowText(shadow, element);
-    }
+    if (shadow) collectOpenShadowText(shadow, element);
     if (!shadow && tag.includes("-") && element.childElementCount === 0 && !(element.textContent || "").trim() && rect.width >= 8 && rect.height >= 8 && elementVisibleBox(element)) {
       pushLoss({ code: "OPAQUE_REGION", count: 1, bbox: sourceBbox(element), mechanism: "M1", severity: "opaque", category: "F1", reason: "Custom element without open shadow or child DOM may be a closed-shadow host: internal text is not enumerable" });
     }
@@ -3924,6 +3970,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const formData = collectLayoutFormFields(document, { ...options, ignoreAriaHidden });
   for (const item of formData.unsupported) {
     pushLoss({ code: "UNSUPPORTED_INTERACTION", count: 1, bbox: item.bbox, mechanism: "M3", severity: "warn", category: "F5", reason: item.reason });
+  }
+  if (formData.quotaOmittedControls > 0) {
+    pushLoss({
+      code: "PAGE_BUDGET_REACHED", count: formData.quotaOmittedControls, bbox: null, mechanism: "M5", severity: "warn",
+      reason: `${formData.quotaOmittedControls} visible form controls omitted after reaching the 2,000-item form collection quota`,
+    });
+    warnings.push(`可见表单控件超出 2,000 项收集配额，已省略 ${formData.quotaOmittedControls} 项（PAGE_BUDGET_REACHED）`);
   }
 
   const docHeadings: LayoutHeading[] = [];

@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from clean_build import collect_xml_manifest
-from fingerprint import collect_build_inputs, diff_manifests
+from fingerprint import check_node_modules_lock_consistency, collect_build_inputs, diff_manifests
 from fs_utils import (
     assert_not_symlink_root, atomic_replace_directory, atomic_write_text,
     compare_trees, io_with_deadline,
@@ -144,11 +144,15 @@ class FingerprintTests(unittest.TestCase):
             lock_rels = [
                 "app/gradle.lockfile", "core/gradle.lockfile", "bridge/gradle.lockfile",
                 "benchmark/runner/gradle.lockfile", "benchmark/inspector/gradle.lockfile",
+                "userscript/package-lock.json", "userscript/node_modules/.package-lock.json",
             ]
             for rel in lock_rels:
                 p = repo / rel
                 p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("g:a:1.0=debugCompileClasspath\n", encoding="utf-8")
+                if rel.endswith(".lockfile"):
+                    p.write_text("g:a:1.0=debugCompileClasspath\n", encoding="utf-8")
+                else:
+                    p.write_text('{"lockfileVersion":3,"packages":{}}\n', encoding="utf-8")
             import shutil
             shutil.copytree(repo, ws)
             m_repo = collect_build_inputs(repo)
@@ -157,10 +161,58 @@ class FingerprintTests(unittest.TestCase):
                 self.assertIn(rel, m_repo)
             self.assertTrue(diff_manifests(m_repo, m_ws)["equal"])
             # Only lockfile content changes (no source/build.gradle edit) -> must fail equivalence.
-            (ws / "core/gradle.lockfile").write_text("g:a:2.0=debugCompileClasspath\n", encoding="utf-8")
-            diff = diff_manifests(m_repo, collect_build_inputs(ws))
-            self.assertFalse(diff["equal"])
-            self.assertIn("core/gradle.lockfile", diff["hashMismatches"])
+            for changed_rel, payload in (
+                ("core/gradle.lockfile", "g:a:2.0=debugCompileClasspath\n"),
+                ("userscript/package-lock.json", '{"lockfileVersion":3,"packages":{"node_modules/a":{"version":"2.0.0"}}}\n'),
+                ("userscript/node_modules/.package-lock.json", '{"lockfileVersion":3,"packages":{"node_modules/a":{"version":"2.0.0"}}}\n'),
+            ):
+                target = ws / changed_rel
+                orig = target.read_bytes()
+                target.write_text(payload, encoding="utf-8")
+                diff = diff_manifests(m_repo, collect_build_inputs(ws))
+                self.assertFalse(diff["equal"])
+                self.assertIn(changed_rel, diff["hashMismatches"])
+                target.write_bytes(orig)
+
+    def test_npm_node_modules_lock_consistency_and_gavs_export_script(self):
+        import json
+        repo_root = Path(__file__).resolve().parents[2]
+        real = check_node_modules_lock_consistency(repo_root)
+        self.assertTrue(real["checked"], real)
+        self.assertGreater(real["packagesChecked"], 0)
+
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            lock = {
+                "lockfileVersion": 3,
+                "packages": {
+                    "": {"name": "x"},
+                    "node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"},
+                    "node_modules/opt": {"version": "1.0.0", "optional": True},
+                    "node_modules/linked": {"version": "1.0.0", "link": True},
+                },
+            }
+            hidden = {
+                "lockfileVersion": 3,
+                "packages": {"node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"}},
+            }
+            (repo / "userscript/node_modules").mkdir(parents=True)
+            (repo / "userscript/package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+            (repo / "userscript/node_modules/.package-lock.json").write_text(json.dumps(hidden), encoding="utf-8")
+            ok = check_node_modules_lock_consistency(repo)
+            self.assertTrue(ok["checked"])
+            self.assertEqual(ok["packagesChecked"], 1)
+
+            hidden["packages"]["node_modules/a"]["version"] = "1.0.1"
+            (repo / "userscript/node_modules/.package-lock.json").write_text(json.dumps(hidden), encoding="utf-8")
+            bad = check_node_modules_lock_consistency(repo)
+            self.assertFalse(bad["checked"])
+            self.assertEqual(bad["mismatches"][0]["reason"], "version-mismatch")
+
+        script = repo_root / "verifier/tool/export_runtime_gavs.py"
+        self.assertTrue(script.is_file())
+        readme = (repo_root / "verifier/README.md").read_text(encoding="utf-8")
+        self.assertIn("python3 verifier/tool/export_runtime_gavs.py", readme)
 
     def test_symlink_inside_source_root_rejected(self):
         with tempfile.TemporaryDirectory() as d:

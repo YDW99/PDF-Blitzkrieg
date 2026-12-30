@@ -133,11 +133,11 @@ class JobStoreTest {
         val audit = AuditRecordStore(auditDir)
         val rejectingExecutor = Executors.newSingleThreadExecutor()
         rejectingExecutor.shutdown()
-        val realScheduler = Executors.newSingleThreadScheduledExecutor()
+        // #132: use non-firing scheduler so the 5s real watchdog cannot pre-empt scheduling rejection.
         val output = RecordingOutput()
         val store = JobStore(
             output, executor = rejectingExecutor, jobTimeoutMs = 5_000,
-            scheduler = realScheduler, auditStore = audit,
+            scheduler = nonFiringScheduler(), auditStore = audit,
         )
         stores += store
 
@@ -307,31 +307,43 @@ class JobStoreTest {
         val store = JobStore(RecordingOutput(), executor = manualExecutor, jobTimeoutMs = 10_000, scheduler = nonFiringScheduler(), auditStore = audit)
         stores += store
         store.generator = { _, _, _, task ->
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
-            while (!task.cancellation.isCancelled && System.nanoTime() < deadline) Thread.yield()
+            // #126: no wall-clock self-exit — generator exits ONLY after real cancellation is observed;
+            // finite bounds live exclusively on test-thread join()/await() below and cleanup cancel in finally.
+            while (!task.cancellation.isCancelled) Thread.yield()
             throw CancellationException("cancelled by interleaved cancel()")
         }
         for (round in 0 until 30) {
             val id = store.submit(contract())
-            val task = tasks.poll(2, TimeUnit.SECONDS) ?: throw AssertionError("task not queued on round $round")
+            val task = tasks.poll(2, TimeUnit.SECONDS) ?: run {
+                store.cancel(id, "test cleanup")
+                throw AssertionError("task not queued on round $round")
+            }
             val gate = CountDownLatch(1)
             val runThread = Thread({ gate.await(); task.run() }, "run-$round").apply { isDaemon = true; start() }
             val cancelThread = Thread({ gate.await(); store.cancel(id, "concurrent start/cancel") }, "cancel-$round").apply { isDaemon = true; start() }
-            gate.countDown()
-            runThread.join(5_000)
-            cancelThread.join(5_000)
-            assertTrue("run thread finished round $round", !runThread.isAlive)
-            assertTrue("cancel thread finished round $round", !cancelThread.isAlive)
-            val job = store.get(id)!!
-            assertTrue(job.settled.await(1, TimeUnit.SECONDS))
-            assertEquals(JobStore.State.CANCELLED, job.state)
-            assertEquals("concurrent start/cancel", job.reason)
-            val settled = audit.readAll().filter {
-                it.getString("event") == "job_settled" && it.getString("jobId") == id
+            try {
+                gate.countDown()
+                runThread.join(5_000)
+                cancelThread.join(5_000)
+                assertTrue("run thread finished round $round", !runThread.isAlive)
+                assertTrue("cancel thread finished round $round", !cancelThread.isAlive)
+                val job = store.get(id)!!
+                assertTrue(job.settled.await(1, TimeUnit.SECONDS))
+                assertEquals(JobStore.State.CANCELLED, job.state)
+                assertEquals("concurrent start/cancel", job.reason)
+                val settled = audit.readAll().filter {
+                    it.getString("event") == "job_settled" && it.getString("jobId") == id
+                }
+                assertEquals("round $round must emit exactly one job_settled", 1, settled.size)
+                assertEquals("round $round audit state must equal final CANCELLED state", job.state.name, settled[0].getString("state"))
+                assertEquals("CANCELLED", settled[0].getString("state"))
+            } finally {
+                // Guarantee cancellation even on assertion failure so generator threads can never linger.
+                gate.countDown()
+                store.cancel(id, "test cleanup")
+                runThread.join(1_000)
+                cancelThread.join(1_000)
             }
-            assertEquals("round $round must emit exactly one job_settled", 1, settled.size)
-            assertEquals("round $round audit state must equal final CANCELLED state", job.state.name, settled[0].getString("state"))
-            assertEquals("CANCELLED", settled[0].getString("state"))
         }
     }
 

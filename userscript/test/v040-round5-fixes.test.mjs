@@ -185,7 +185,7 @@ test("#108 applyRasterUnderlayBudget reserves future raster slots and can never 
   }
   assert.equal(totalKept + totalOmitted, SLICES * 4_000, "underlay omission + kept conservation");
   assert.ok(totalOmitted > 0, "crossing 30,000 actually omitted underlay texts");
-  assert.ok(laidElements + (SLICES - totalRasterEmitted) <= 30_000 || totalRasterEmitted === SLICES || true);
+  assert.equal(totalRasterEmitted, SLICES, "#124 all 12 slice rasters fit the 30,000 budget without a tautological || true assertion");
 });
 
 test("#107 enforceFinalRequestBudget measures AFTER loss ledger growth and refuses impossible budgets without POST", async () => {

@@ -36,7 +36,53 @@ EXACT_FILES = (
     "bridge/gradle.lockfile",
     "benchmark/runner/gradle.lockfile",
     "benchmark/inspector/gradle.lockfile",
+    # #131: npm lockfile and npm ci installed-tree hidden lock both bind the userscript dependency tree.
+    "userscript/package-lock.json",
+    "userscript/node_modules/.package-lock.json",
 )
+
+
+def check_node_modules_lock_consistency(repo: Path) -> dict:
+    """Prove userscript/node_modules matches package-lock.json via npm ci's hidden lockfile.
+
+    npm ci writes node_modules/.package-lock.json describing the installed tree. Every non-link,
+    non-optional node_modules/ entry in package-lock.json must exist in the hidden lock with the
+    same version (and integrity when present in both). Optional platform-specific packages may be
+    legitimately skipped by npm on a given host and are excluded from the required set.
+    """
+    repo = Path(repo)
+    lock_path = repo / "userscript/package-lock.json"
+    hidden_path = repo / "userscript/node_modules/.package-lock.json"
+    lock_bytes = lock_path.read_bytes()
+    hidden_bytes = hidden_path.read_bytes()
+    lock_pkgs = json.loads(lock_bytes.decode("utf-8")).get("packages", {})
+    hidden_pkgs = json.loads(hidden_bytes.decode("utf-8")).get("packages", {})
+    mismatches = []
+    checked = 0
+    for rel, meta in sorted(lock_pkgs.items()):
+        if not rel or "node_modules/" not in rel:
+            continue
+        if not isinstance(meta, dict) or meta.get("link") or meta.get("optional"):
+            continue
+        checked += 1
+        hmeta = hidden_pkgs.get(rel)
+        if not isinstance(hmeta, dict):
+            mismatches.append({"path": rel, "reason": "missing-in-hidden-lock"})
+            continue
+        if hmeta.get("version") != meta.get("version"):
+            mismatches.append({
+                "path": rel, "reason": "version-mismatch",
+                "expected": meta.get("version"), "actual": hmeta.get("version"),
+            })
+        elif meta.get("integrity") and hmeta.get("integrity") and hmeta.get("integrity") != meta.get("integrity"):
+            mismatches.append({"path": rel, "reason": "integrity-mismatch"})
+    return {
+        "checked": not mismatches,
+        "packagesChecked": checked,
+        "mismatches": mismatches,
+        "lockSha256": hashlib.sha256(lock_bytes).hexdigest(),
+        "hiddenLockSha256": hashlib.sha256(hidden_bytes).hexdigest(),
+    }
 
 
 def collect_build_inputs(repo: Path) -> dict[str, str]:

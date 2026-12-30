@@ -14,6 +14,7 @@ import org.apache.pdfbox.cos.COSName as DesktopCOSName
 import org.apache.pdfbox.pdmodel.PDDocument as DesktopPDDocument
 import org.apache.pdfbox.pdmodel.interactive.form.PDCheckBox as DesktopCheckBox
 import org.apache.pdfbox.pdmodel.interactive.form.PDComboBox as DesktopComboBox
+import org.apache.pdfbox.pdmodel.interactive.form.PDTextField as DesktopTextField
 import org.apache.pdfbox.text.PDFTextStripper as DesktopTextStripper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,6 +152,97 @@ class PdfSemanticPostProcessorTest {
                 assertNull(widget.cosObject.getItem(DesktopCOSName.getPDFName("AA")))
                 assertNotNull(widget.rectangle)
             }
+        }
+    }
+
+    @Test fun formWidgetPrintFlagAndEditedValueRenderOverNonWhiteChromeBackground() {
+        val context = RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        val workDir = File(folder.root, "print-widget-work").apply { check(mkdirs()) }
+        val geometry = PageGeometry.DEFAULT
+        val nativePdf = File(workDir, "native.pdf")
+        val semanticPdf = File(workDir, "semantic.pdf")
+        val editedPdf = File(workDir, "edited.pdf")
+        val fieldRect = android.graphics.RectF(40f, 120f, 240f, 148f)
+
+        // Page content paints a NON-WHITE beige chrome background (#e6d2b5) where the field sits.
+        PDDocument().use { document ->
+            val page = PDPage(PDRectangle(geometry.pageWidth.toFloat(), geometry.pageHeight.toFloat()))
+            document.addPage(page)
+            PDPageContentStream(document, page).use { content ->
+                content.setNonStrokingColor(0.902f, 0.824f, 0.710f)
+                content.addRect(40f, geometry.pageHeight - 148f, 200f, 28f)
+                content.fill()
+            }
+            document.save(nativePdf)
+        }
+
+        val writtenPages = listOf(
+            WrittenPage(
+                links = emptyList(), destinations = emptyList(), outlines = emptyList(),
+                formFields = listOf(PreparedFormField("printable_text", "text", "ORIGINAL99", emptyList(), "Printable text", fieldRect)),
+            ),
+        )
+        val res = PdfSemanticPostProcessor.process(
+            nativePdf, semanticPdf, writtenPages, context, workDir, CancellationToken(), geometry,
+        )
+        assertEquals(1, res.formFields)
+
+        DesktopPDDocument.load(semanticPdf).use { doc ->
+            val acro = doc.documentCatalog.acroForm!!
+            val field = acro.fields.first { it.partialName == "printable_text" } as DesktopTextField
+            assertTrue("widget isPrinted flag must be true on initial write", field.widgets[0].isPrinted)
+            assertEquals("ORIGINAL99", field.value)
+            // Edit the field value through desktop PDFBox so appearance (/AP) is regenerated for the new value.
+            field.value = "EDITED123"
+            assertTrue("widget isPrinted flag must survive value edit", field.widgets[0].isPrinted)
+            doc.save(editedPdf)
+        }
+
+        DesktopPDDocument.load(editedPdf).use { doc ->
+            val acro = doc.documentCatalog.acroForm!!
+            val field = acro.fields.first { it.partialName == "printable_text" } as DesktopTextField
+            assertTrue("persisted edited widget still has isPrinted=true", field.widgets[0].isPrinted)
+            assertEquals("EDITED123", field.value)
+
+            val dpi = 144f
+            val scale = dpi / 72f
+            // Android unit-test Kotlin compilation restricts compile classpath to android.jar (-no-jdk), which
+            // lacks java.awt.image.BufferedImage; invoke desktop PDFBox PDFRenderer reflectively so no java.awt
+            // type appears in the test's compile-time signatures (runtime is full desktop JDK 17).
+            val rendererCls = Class.forName("org.apache.pdfbox.rendering.PDFRenderer")
+            val imageTypeCls = Class.forName("org.apache.pdfbox.rendering.ImageType")
+            val rgbType = imageTypeCls.enumConstants.first { (it as Enum<*>).name == "RGB" }
+            val renderer = rendererCls.getConstructor(DesktopPDDocument::class.java).newInstance(doc)
+            val img = rendererCls.getMethod(
+                "renderImageWithDPI", Int::class.javaPrimitiveType, Float::class.javaPrimitiveType, imageTypeCls,
+            ).invoke(renderer, 0, dpi, rgbType)!!
+            val getRgb = img.javaClass.getMethod("getRGB", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            fun pixelAt(x: Int, y: Int): Int = getRgb.invoke(img, x, y) as Int
+            // 1) Field background chrome is still the pre-painted non-white beige (no blanket white fill / opaque cover).
+            val samplePoints = listOf(44f to 124f, 236f to 124f, 44f to 144f, 236f to 144f)
+            for ((xPt, yTopPt) in samplePoints) {
+                val rgb = pixelAt((xPt * scale).toInt(), (yTopPt * scale).toInt())
+                val r = (rgb shr 16) and 0xFF
+                val g = (rgb shr 8) and 0xFF
+                val b = rgb and 0xFF
+                assertTrue(
+                    "background pixel at ($xPt,$yTopPt) must retain non-white beige chrome, got rgb($r,$g,$b)",
+                    r in 205..248 && g in 185..232 && b in 150..210 && !(r > 248 && g > 248 && b > 248),
+                )
+            }
+            // 2) Edited value glyphs actually paint ink pixels into the rendered field region.
+            var inkPixels = 0
+            for (py in (122 * scale).toInt() until (146 * scale).toInt()) {
+                for (px in (41 * scale).toInt() until (170 * scale).toInt()) {
+                    val rgb = pixelAt(px, py)
+                    val r = (rgb shr 16) and 0xFF
+                    val g = (rgb shr 8) and 0xFF
+                    val b = rgb and 0xFF
+                    if (r < 100 && g < 100 && b < 100) inkPixels++
+                }
+            }
+            assertTrue("edited field value must render visible glyph ink pixels, got $inkPixels", inkPixels > 15)
         }
     }
 

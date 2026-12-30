@@ -102,6 +102,8 @@ interface SliceEncodeOutcome {
   pixelRatio: number;
   quality: number | null;
   mime: string;
+  /** #133: set when all encoding attempts produced invalid/empty data URLs (e.g. "data:,") rather than oversized images. */
+  failureReason?: "encode-invalid" | "over-budget";
 }
 
 /**
@@ -118,13 +120,26 @@ function encodeSliceImageWithinBudget(
 ): SliceEncodeOutcome {
   const baseMime = imageFormat === "jpeg" ? "image/jpeg" : "image/png";
   const initialQuality = imageFormat === "jpeg" ? Math.min(1, Math.max(0.05, baseQuality || 0.85)) : null;
-  const extractBase64 = (dataUrl: string): string => {
-    const comma = dataUrl.indexOf(",");
-    return comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+  // #133: reject invalid data URLs ("data:,", non-image MIME, empty base64 or zero decoded bytes) so a failed
+  // canvas.toDataURL() is never admitted as a 0-byte image resource.
+  const extractValidBase64 = (dataUrl: unknown, mime: "image/png" | "image/jpeg"): string | null => {
+    if (typeof dataUrl !== "string") return null;
+    const m = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+    if (!m || m[1].toLowerCase() !== mime) return null;
+    const payload = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    return base64DecodedByteLength(payload) > 0 ? payload : null;
   };
+  let anyValidEncode = false;
   const tryEncode = (canvas: HTMLCanvasElement, mime: "image/png" | "image/jpeg", quality: number | null) => {
-    const dataUrl = quality !== null ? canvas.toDataURL(mime, quality) : canvas.toDataURL(mime);
-    const data = extractBase64(dataUrl);
+    let dataUrl: unknown;
+    try {
+      dataUrl = quality !== null ? canvas.toDataURL(mime, quality) : canvas.toDataURL(mime);
+    } catch {
+      return { data: "", bytes: Number.POSITIVE_INFINITY, mime, quality };
+    }
+    const data = extractValidBase64(dataUrl, mime);
+    if (data === null) return { data: "", bytes: Number.POSITIVE_INFINITY, mime, quality };
+    anyValidEncode = true;
     return { data, bytes: base64DecodedByteLength(data), mime, quality };
   };
 
@@ -175,7 +190,10 @@ function encodeSliceImageWithinBudget(
       return { resource: { mime: r.mime, data: r.data }, reencodedForBudget: true, pixelRatio: 0.08, quality: q, mime: r.mime };
     }
   }
-  return { resource: null, reencodedForBudget: true, pixelRatio: 0, quality: null, mime: baseMime };
+  if (!anyValidEncode) {
+    return { resource: null, failureReason: "encode-invalid", reencodedForBudget: false, pixelRatio: 0, quality: null, mime: baseMime };
+  }
+  return { resource: null, failureReason: "over-budget", reencodedForBudget: true, pixelRatio: 0, quality: null, mime: baseMime };
 }
 
 export interface RasterFrame {
@@ -203,6 +221,8 @@ export interface RasterCaptureOptions extends CaptureOptions {
   maxPageHeightPt?: number;
   contentHeightPt?: number;
   sleepMs?: (ms: number) => Promise<void>;
+  /** #128: per-frame screenshot provider deadline in ms (default 60,000) racing shouldCancel. */
+  captureFrameTimeoutMs?: number;
   decodeFrame?: (dataUrl: string) => Promise<HTMLImageElement>;
   riskRecord?: ExtractionResult["contract"]["meta"]["risk"];
 }
@@ -361,6 +381,9 @@ export async function captureVisualCompleteDocument(document: Document, options:
   }
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
+  // #115: restore the user's original scroll offset (including horizontal) on exit, never force (0,0).
+  const origScrollX = Number.isFinite(view.scrollX) ? view.scrollX : 0;
+  const origScrollY = Number.isFinite(view.scrollY) ? view.scrollY : 0;
 
   const strategy = options.envelopeStrategy === "viewport-sequence" ? "viewport-sequence" : "document";
   const interactionState = options.interactionState === "expand-all" ? "expand-all" : "visible";
@@ -384,8 +407,13 @@ export async function captureVisualCompleteDocument(document: Document, options:
   const uiHideStyle = document.createElement("style");
   uiHideStyle.setAttribute("data-pdf-blitzkrieg-hide-ui", "1");
   uiHideStyle.textContent = `${OWN_UI_SELECTOR}{display:none!important}`;
+  const TEXT_INPUT_TYPES = new Set(["text", "search", "email", "url", "tel", "number"]);
   const withOwnUiHidden = async <T>(run: () => Promise<T>): Promise<T> => {
     const saved: Array<{ el: HTMLElement; display: string; priority: string }> = [];
+    // #127: mask ONLY the text glyph colour of editable text controls during the screenshot window so
+    // the old input value is never painted into the page raster behind the AcroForm widget. Control
+    // chrome (background/border/radius) and DOM value stay intact and are fully restored afterwards.
+    const savedTextColor: Array<{ el: HTMLElement; color: string; colorPri: string; fill: string; fillPri: string }> = [];
     (document.head || document.documentElement).appendChild(uiHideStyle);
     for (const el of Array.from(document.querySelectorAll(OWN_UI_SELECTOR))) {
       const htmlEl = el as HTMLElement;
@@ -393,15 +421,76 @@ export async function captureVisualCompleteDocument(document: Document, options:
       saved.push({ el: htmlEl, display: htmlEl.style.getPropertyValue("display"), priority: htmlEl.style.getPropertyPriority("display") });
       htmlEl.style.setProperty("display", "none", "important");
     }
+    for (const el of Array.from(document.querySelectorAll("input,textarea"))) {
+      const htmlEl = el as HTMLElement;
+      if (!htmlEl.style || (htmlEl.closest && htmlEl.closest(OWN_UI_SELECTOR))) continue;
+      if (el.tagName !== "TEXTAREA") {
+        const type = ((el as HTMLInputElement).type || "text").toLowerCase();
+        if (!TEXT_INPUT_TYPES.has(type)) continue;
+      }
+      savedTextColor.push({
+        el: htmlEl,
+        color: htmlEl.style.getPropertyValue("color"), colorPri: htmlEl.style.getPropertyPriority("color"),
+        fill: htmlEl.style.getPropertyValue("-webkit-text-fill-color"), fillPri: htmlEl.style.getPropertyPriority("-webkit-text-fill-color"),
+      });
+      htmlEl.style.setProperty("color", "transparent", "important");
+      htmlEl.style.setProperty("-webkit-text-fill-color", "transparent", "important");
+    }
     try {
       return await run();
     } finally {
+      for (const s of savedTextColor) {
+        if (s.color) s.el.style.setProperty("color", s.color, s.colorPri);
+        else s.el.style.removeProperty("color");
+        if (s.fill) s.el.style.setProperty("-webkit-text-fill-color", s.fill, s.fillPri);
+        else s.el.style.removeProperty("-webkit-text-fill-color");
+      }
       for (const s of saved) {
         if (s.display) s.el.style.setProperty("display", s.display, s.priority);
         else s.el.style.removeProperty("display");
       }
       if (uiHideStyle.parentNode) uiHideStyle.parentNode.removeChild(uiHideStyle);
     }
+  };
+
+  // #128: bound each provider.captureViewport() with a deadline and cancellation race so a provider
+  // that never settles cannot trap page UI/DOM cleanup. Runs INSIDE withOwnUiHidden so timeout/cancel
+  // rejection immediately triggers withOwnUiHidden's finally restore; late settlement is ignored.
+  const frameTimeoutMs = Number.isFinite(options.captureFrameTimeoutMs) && (options.captureFrameTimeoutMs as number) > 0
+    ? Math.max(10, Math.floor(options.captureFrameTimeoutMs as number))
+    : 60_000;
+  const captureFrameWithDeadline = (run: () => Promise<RasterFrame>): Promise<RasterFrame> =>
+    new Promise<RasterFrame>((resolve, reject) => {
+      if (options.shouldCancel?.()) { reject(new Error("CANCELLED")); return; }
+      const startedAt = Date.now();
+      const timer = setInterval(() => {
+        if (options.shouldCancel?.()) {
+          clearInterval(timer);
+          reject(new Error("CANCELLED"));
+        } else if (Date.now() - startedAt >= frameTimeoutMs) {
+          clearInterval(timer);
+          reject(new Error("TRUSTED_FRAME_TIMEOUT"));
+        }
+      }, 20);
+      // Keep this interval ref'd so Node's event loop never exits before a hanging provider times out;
+      // it is always clearInterval()'d on resolve/reject/timeout/cancel so it never leaks afterwards.
+      Promise.resolve()
+        .then(run)
+        .then(
+          value => { clearInterval(timer); resolve(value); },
+          err => { clearInterval(timer); reject(err); },
+        );
+    });
+
+  // #114: anchors that are (or sit inside) position:fixed are painted in every viewport-sequence frame.
+  const isFixedAnchor = (anchor: HTMLAnchorElement): boolean => {
+    let cur: Element | null = anchor;
+    for (let depth = 0; cur && depth < 64; depth++) {
+      try { if (view.getComputedStyle(cur).position === "fixed") return true; } catch { /* keep walking */ }
+      if (cur === document.documentElement) break;
+      cur = cur.parentElement;
+    }
+    return false;
   };
 
   const fixedRestores: Array<() => void> = [];
@@ -420,11 +509,14 @@ export async function captureVisualCompleteDocument(document: Document, options:
         try { cs = view.getComputedStyle(el); } catch { continue; }
         if (!htmlEl.style) continue;
         if (cs.position === "fixed") {
-          const r = htmlEl.getBoundingClientRect();
-          // #94: position:absolute resolves against nearest positioned/transform-containing ancestor,
-          // whereas position:fixed resolves against viewport (or transform containing block). Convert
-          // document-space coordinates into the absolute containing block's padding box and preserve
-          // original size (clearing right/bottom so retained insets cannot stretch/shift the element).
+          const origRect = htmlEl.getBoundingClientRect();
+          // #94/#119/#120/#134: convert position:fixed -> absolute once at its exact original screen box.
+          // - Measure untransformed border-box size with self transform temporarily "none", then convert
+          //   to CSS width/height via original box-sizing (never write transformed bounding-rect size).
+          // - Solve (left, top) via a 3-point affine probe (0,0)/(100,0)/(0,100) WITH original transform
+          //   retained: screen position of getBoundingClientRect().left/top is an exact affine function
+          //   of CSS left/top under any affine self-transform and containing-block CTM, so the inverse
+          //   cancels BOTH self transform double-shift (#119) and transformed containing block (#134).
           const nonNone = (v: string | undefined | null): boolean => Boolean(v && v !== "none" && v !== "");
           const isTransformCb = (st: CSSStyleDeclaration): boolean =>
             nonNone(st.transform) || nonNone(st.filter) || nonNone(st.perspective) ||
@@ -438,32 +530,83 @@ export async function captureVisualCompleteDocument(document: Document, options:
             if ((acs.position && acs.position !== "static") || isTransformCb(acs)) { cbEl = anc; break; }
             anc = anc.parentElement;
           }
-          const docLeft = r.left + view.scrollX;
-          const docTop = r.top + view.scrollY;
-          let absLeft = docLeft, absTop = docTop;
-          if (cbEl) {
-            const cbRect = cbEl.getBoundingClientRect();
-            const cbStyle = view.getComputedStyle(cbEl);
-            const borderL = Number.parseFloat(cbStyle.borderLeftWidth) || 0;
-            const borderT = Number.parseFloat(cbStyle.borderTopWidth) || 0;
-            absLeft = docLeft - (cbRect.left + view.scrollX + borderL);
-            absTop = docTop - (cbRect.top + view.scrollY + borderT);
-          }
-          const props = ["position", "top", "left", "right", "bottom", "width", "height"] as const;
+          const boxSizing = cs.boxSizing || "content-box";
+          const padL = Number.parseFloat(cs.paddingLeft) || 0;
+          const padR = Number.parseFloat(cs.paddingRight) || 0;
+          const padT = Number.parseFloat(cs.paddingTop) || 0;
+          const padB = Number.parseFloat(cs.paddingBottom) || 0;
+          const bordL = Number.parseFloat(cs.borderLeftWidth) || 0;
+          const bordR = Number.parseFloat(cs.borderRightWidth) || 0;
+          const bordT = Number.parseFloat(cs.borderTopWidth) || 0;
+          const bordB = Number.parseFloat(cs.borderBottomWidth) || 0;
+          const props = ["position", "top", "left", "right", "bottom", "width", "height", "transform"] as const;
           const savedProps = props.map(p => ({ p, v: htmlEl.style.getPropertyValue(p), pri: htmlEl.style.getPropertyPriority(p) }));
-          const px = (n: number): string => `${Math.round(n * 1000) / 1000}px`;
-          htmlEl.style.setProperty("position", "absolute", "important");
-          htmlEl.style.setProperty("top", px(absTop), "important");
-          htmlEl.style.setProperty("left", px(absLeft), "important");
-          htmlEl.style.setProperty("right", "auto", "important");
-          htmlEl.style.setProperty("bottom", "auto", "important");
-          htmlEl.style.setProperty("width", px(Math.max(0.5, r.width)), "important");
-          htmlEl.style.setProperty("height", px(Math.max(0.5, r.height)), "important");
-          fixedRestores.push(() => {
+          const restoreFixed = () => {
             for (const s of savedProps) {
               if (s.v) htmlEl.style.setProperty(s.p, s.v, s.pri); else htmlEl.style.removeProperty(s.p);
             }
-          });
+          };
+          fixedRestores.push(restoreFixed);
+          const px = (n: number): string => `${Math.round(n * 1000) / 1000}px`;
+          try {
+            const origTransform = savedProps[savedProps.length - 1];
+            htmlEl.style.setProperty("transform", "none", "important");
+            const bw = htmlEl.offsetWidth > 0 ? htmlEl.offsetWidth : htmlEl.getBoundingClientRect().width;
+            const bh = htmlEl.offsetHeight > 0 ? htmlEl.offsetHeight : htmlEl.getBoundingClientRect().height;
+            // Restore original inline transform IMMEDIATELY after size measurement (screenshots keep transform).
+            if (origTransform.v) htmlEl.style.setProperty("transform", origTransform.v, origTransform.pri);
+            else htmlEl.style.removeProperty("transform");
+
+            const cssW = boxSizing === "border-box" ? bw : bw - (padL + padR + bordL + bordR);
+            const cssH = boxSizing === "border-box" ? bh : bh - (padT + padB + bordT + bordB);
+            htmlEl.style.setProperty("position", "absolute", "important");
+            htmlEl.style.setProperty("right", "auto", "important");
+            htmlEl.style.setProperty("bottom", "auto", "important");
+            htmlEl.style.setProperty("width", px(Math.max(0.5, cssW)), "important");
+            htmlEl.style.setProperty("height", px(Math.max(0.5, cssH)), "important");
+
+            htmlEl.style.setProperty("left", "0px", "important");
+            htmlEl.style.setProperty("top", "0px", "important");
+            const r0 = htmlEl.getBoundingClientRect();
+            htmlEl.style.setProperty("left", "100px", "important");
+            const rx = htmlEl.getBoundingClientRect();
+            htmlEl.style.setProperty("left", "0px", "important");
+            htmlEl.style.setProperty("top", "100px", "important");
+            const ry = htmlEl.getBoundingClientRect();
+
+            const jxX = (rx.left - r0.left) / 100, jxY = (rx.top - r0.top) / 100;
+            const jyX = (ry.left - r0.left) / 100, jyY = (ry.top - r0.top) / 100;
+            const det = jxX * jyY - jyX * jxY;
+            let absLeft: number, absTop: number;
+            if (Number.isFinite(det) && Math.abs(det) > 1e-6 &&
+              [origRect.left, origRect.top, r0.left, r0.top].every(Number.isFinite)) {
+              const dx = origRect.left - r0.left;
+              const dy = origRect.top - r0.top;
+              absLeft = (dx * jyY - dy * jyX) / det;
+              absTop = (jxX * dy - jxY * dx) / det;
+            } else {
+              // Fallback for minimal/non-layout mocks with constant getBoundingClientRect: padding-box offset formula.
+              const docLeft = origRect.left + view.scrollX;
+              const docTop = origRect.top + view.scrollY;
+              absLeft = docLeft;
+              absTop = docTop;
+              if (cbEl) {
+                const cbRect = cbEl.getBoundingClientRect();
+                const cbStyle = view.getComputedStyle(cbEl);
+                const borderL = Number.parseFloat(cbStyle.borderLeftWidth) || 0;
+                const borderT = Number.parseFloat(cbStyle.borderTopWidth) || 0;
+                absLeft = docLeft - (cbRect.left + view.scrollX + borderL);
+                absTop = docTop - (cbRect.top + view.scrollY + borderT);
+              }
+            }
+            htmlEl.style.setProperty("left", px(absLeft), "important");
+            htmlEl.style.setProperty("top", px(absTop), "important");
+            if (origTransform.v) htmlEl.style.setProperty("transform", origTransform.v, origTransform.pri);
+            else htmlEl.style.removeProperty("transform");
+          } catch {
+            restoreFixed();
+            fixedRestores.pop();
+          }
         } else if (cs.position === "sticky") {
           // #38/#101/#102: stickyMode="in-flow": position:relative with ALL insets auto (left/right/bottom
           // must also be cleared so they cannot shift via relative offset rules) and z-index:0 when the
@@ -535,6 +678,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
     const idealSliceCssHeight = cssWidth * (contentHeightPt / Math.max(1, contentWidthPt));
 
     const frames: CapturedRasterFrame[] = [];
+    const fixedLinksByFrame: Array<ReturnType<typeof collectStructuredLinks>> = [];
     const decoded: HTMLImageElement[] = [];
     const decodeFn = options.decodeFrame || ((dataUrl: string) => decodeImage(view, dataUrl));
 
@@ -551,7 +695,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
         const targetScroll = Math.max(0, Math.min(y, capturedCssHeight - vpCssH));
         view.scrollTo(0, targetScroll);
         await wait(30);
-        const frame = await withOwnUiHidden(() => provider.captureViewport({ scrollX: 0, scrollY: targetScroll, width: cssWidth, height: Math.ceil(vpCssH) }));
+        const frame = await withOwnUiHidden(() => captureFrameWithDeadline(() => provider.captureViewport({ scrollX: 0, scrollY: targetScroll, width: cssWidth, height: Math.ceil(vpCssH) })));
         if (!frame || !frame.dataUrl || frame.width < 1 || frame.height < 1) throw new Error("TRUSTED_FRAME_INVALID");
         const actualSy = Number.isFinite(frame.scrollY) ? frame.scrollY : targetScroll;
         const vpH = frame.viewportHeight || frame.height / (frame.width / (frame.viewportWidth || cssWidth));
@@ -580,13 +724,16 @@ export async function captureVisualCompleteDocument(document: Document, options:
         if (options.shouldCancel?.()) throw new Error("CANCELLED");
         view.scrollTo(0, y);
         await wait(30);
-        const frame = await withOwnUiHidden(() => provider.captureViewport({ scrollX: 0, scrollY: y, width: cssWidth, height: Math.ceil(vpH) }));
+        const frame = await withOwnUiHidden(() => captureFrameWithDeadline(() => provider.captureViewport({ scrollX: 0, scrollY: y, width: cssWidth, height: Math.ceil(vpH) })));
         if (!frame || !frame.dataUrl || frame.width < 1 || frame.height < 1) throw new Error("TRUSTED_FRAME_INVALID");
         const actualSy = Number.isFinite(frame.scrollY) ? frame.scrollY : y;
         const origVpH = frame.viewportHeight || frame.height / (frame.width / (frame.viewportWidth || cssWidth)) || vpH;
         const effHeight = Math.min(origVpH, capturedCssHeight - actualSy);
         if (effHeight <= 0) break;
         frames.push({ ...frame, scrollY: actualSy, viewportHeight: origVpH, __coveredCss: effHeight });
+        // #114: while the DOM is still at THIS frame's scroll offset, collect the visible fixed-layer
+        // anchors in document coordinates so page i can expose them at that frame's local position.
+        fixedLinksByFrame.push(collectStructuredLinks(document, view, cssWidth, Math.max(view.scrollY, actualSy) + vpH, { ...options, linkFilter: isFixedAnchor }));
         decoded.push(await decodeFn(frame.dataUrl));
       }
       view.scrollTo(0, 0);
@@ -702,10 +849,51 @@ export async function captureVisualCompleteDocument(document: Document, options:
     for (const item of overlayForms.unsupported) {
       loss({ code: "UNSUPPORTED_INTERACTION", count: 1, bbox: item.bbox, mechanism: "M3", severity: "warn", reason: item.reason, category: "F5" });
     }
+    if (overlayForms.quotaOmittedControls > 0) {
+      loss({
+        code: "PAGE_BUDGET_REACHED", count: overlayForms.quotaOmittedControls, bbox: null, mechanism: "M5", severity: "warn",
+        reason: `${overlayForms.quotaOmittedControls} visible form controls omitted after reaching the 2,000-item form collection quota`,
+      });
+      warnings.push(`栅格叠加表单控件超出 2,000 项收集配额，已省略 ${overlayForms.quotaOmittedControls} 项（PAGE_BUDGET_REACHED）`);
+    }
 
-    const collectedLinks = collectStructuredLinks(document, view, cssWidth, effectiveHeightCss, options);
+    // #114: in viewport-sequence, fixed anchors are collected per frame (per page) below; flow anchors
+    // use the normal document-space pass so each flow link appears on exactly ONE owning page.
+    const linkCollectOptions = strategy === "viewport-sequence" ? { ...options, linkFilter: (a: HTMLAnchorElement) => !isFixedAnchor(a) } : options;
+    const collectedLinks = collectStructuredLinks(document, view, cssWidth, effectiveHeightCss, linkCollectOptions);
     const pseudoSlices = slicesPlan.map(s => ({ top: s.top, height: s.height }));
     const linkLayout = layoutStructuredLinks(collectedLinks.links, collectedLinks.destinations, pseudoSlices, cssWidth, options);
+    if (strategy === "viewport-sequence") {
+      const usedDestIds = new Set<string>();
+      for (const d of linkLayout.destinations.flat()) usedDestIds.add(d.id);
+      let fixedDestSeq = 0;
+      for (let i = 0; i < slicesPlan.length; i++) {
+        const fi = sliceFrameMap[i];
+        if (fi === null || fi === undefined) continue;
+        const fc = fixedLinksByFrame[fi];
+        if (!fc || !fc.links.length) continue;
+        const s = slicesPlan[i];
+        const sub = layoutStructuredLinks(fc.links, fc.destinations, [{ top: s.top, height: s.height }], cssWidth, options);
+        const subLinks = sub.links[0] || [];
+        const subDests = sub.destinations[0] || [];
+        const rename = new Map<string, string>();
+        for (const d of subDests) {
+          let id = d.id;
+          while (usedDestIds.has(id)) id = `fixed-dest-${i}-${fixedDestSeq++}`;
+          usedDestIds.add(id);
+          rename.set(d.id, id);
+          linkLayout.destinations[i].push({ ...d, id });
+        }
+        for (const l of subLinks) {
+          if (l.action.type === "goto") {
+            const mapped = rename.get(l.action.destination);
+            if (mapped) linkLayout.links[i].push({ ...l, action: { type: "goto", destination: mapped } });
+          } else {
+            linkLayout.links[i].push(l);
+          }
+        }
+      }
+    }
 
     const headings: Array<{ level: number; text: string; docY: number }> = [];
     for (const hEl of Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).slice(0, 2_000)) {
@@ -928,6 +1116,17 @@ export async function captureVisualCompleteDocument(document: Document, options:
           }
         } else if (encoded.resource && !underlayBudget.emitRaster) {
           rasterElementBudgetOmitted++;
+        } else if (encoded.failureReason === "encode-invalid") {
+          // #133: canvas.toDataURL returned invalid/empty data URLs (e.g. "data:,") — never fabricate a
+          // 5 MiB cause; omit raster image element and resource and ledger LOSSY_ENCODING (PARTIAL).
+          budgetOmittedSlices++;
+          loss({
+            code: "LOSSY_ENCODING", count: 1,
+            bbox: { x: 0, y: Math.round(s.top * 1000) / 1000, width: cssWidth, height: sliceH },
+            mechanism: "M10", severity: "degraded", sliceIndex: i,
+            reason: `Slice ${i} image encoding returned invalid or empty data URL (encode-invalid, e.g. data:, or non-image/zero-byte base64); raster image element and resource omitted because no decodable bitmap exists`,
+          });
+          warnings.push(`切片 ${i} 图像编码返回无效或空 data URL（encode-invalid），已省略栅格图元素与资源并记 LOSSY_ENCODING 账本（attestation=PARTIAL）`);
         } else {
           budgetOmittedSlices++;
           loss({
@@ -1097,7 +1296,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
     for (let i = detailsRestores.length - 1; i >= 0; i--) {
       try { detailsRestores[i].el.open = detailsRestores[i].open; } catch { /* ignore */ }
     }
-    view.scrollTo(0, 0);
+    view.scrollTo(origScrollX, origScrollY);
     if (freezeStyle.parentNode) freezeStyle.parentNode.removeChild(freezeStyle);
     if (uiHideStyle.parentNode) uiHideStyle.parentNode.removeChild(uiHideStyle);
   }

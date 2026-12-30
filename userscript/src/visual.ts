@@ -64,6 +64,10 @@ export interface CaptureOptions {
   colorSpace?: "srgb";
   /** Per-item LINK_SKIPPED detail ledger cap (default 2000); overflow is recorded as one summary entry. */
   maxSkippedLinkDetails?: number;
+  /** Internal (#123): explicit style/overflow context element for text nodes without parentElement (e.g. direct ShadowRoot text children). */
+  contextElement?: Element;
+  /** Internal (#114): optional anchor predicate filter (anchors failing the predicate are neither collected nor counted as skipped). */
+  linkFilter?: (anchor: HTMLAnchorElement) => boolean;
 }
 
 export interface VisualTextRun {
@@ -624,6 +628,8 @@ interface CharBox { left: number; right: number; top: number; bottom: number; wi
 
 /** Split a text node at browser line boxes using character-centre monotonic binary search. */
 export function textNodeLines(document: Document, node: Text, options: CaptureOptions): { lines: TextLine[]; complete: boolean } {
+  const contextEl = options.contextElement || node.parentElement;
+  if (!contextEl) return { lines: [], complete: false };
   const value = node.textContent || "";
   const range = document.createRange();
   const rectangles = (): DOMRect[] => Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
@@ -668,7 +674,7 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
   let cssFontSize = 16;
   let directionRtl = false;
   try {
-    const style = document.defaultView?.getComputedStyle(node.parentElement!);
+    const style = document.defaultView?.getComputedStyle(contextEl);
     const parsed = Number.parseFloat(style?.fontSize || "");
     if (Number.isFinite(parsed) && parsed > 0) cssFontSize = parsed;
     directionRtl = style?.direction === "rtl";
@@ -695,7 +701,7 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
   // `text-overflow: clip` (without line-clamp) cuts the glyph run at the overflow edge and draws
   // no U+2026 marker; only ellipsis/clamp truncation may synthesize one.
   const cssDrawsEllipsis = (): boolean => {
-    let current: Element | null = node.parentElement;
+    let current: Element | null = contextEl;
     let lineClamped = false;
     let ellipsis = false;
     while (current) {
@@ -717,13 +723,13 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
     return ellipsis || lineClamped;
   };
   const appendEllipsisIfClamped = (): void => {
-    if (!lines.length || !node.parentElement || !lineIndexSpans.length) return;
+    if (!lines.length || !lineIndexSpans.length) return;
     let globalLast = value.length - 1;
     while (globalLast >= 0 && /\s/.test(value[globalLast])) globalLast--;
     if (lastEmittedNonSpace < 0 || lastEmittedNonSpace >= globalLast || !overflowHiddenText) return;
     const last = lines[lines.length - 1];
     if (/…$|\.\.\.$/.test(last.text)) return;
-    const clipBox = ancestorOverflowClipBox(document, node.parentElement);
+    const clipBox = ancestorOverflowClipBox(document, contextEl);
     const maxW = clipBox.right - last.rect.left;
     if (!Number.isFinite(maxW) || maxW < cssFontSize * 1.4) return;
     const [spanStart, spanEnd] = lineIndexSpans[lineIndexSpans.length - 1];
@@ -770,12 +776,12 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
 
   const pushLine = (from: number, to: number, rects: DOMRect[], refCenter: number, lineStep: number, fallbackChar?: CharBox | null): void => {
     const baseText = normalizedText(value.slice(from, to));
-    if (!baseText || !node.parentElement) return;
+    if (!baseText) return;
     const tolerance = Math.max(2, lineStep * 0.65);
     const kept = rects.filter(rect => Math.abs(centerY(rect) - refCenter) <= tolerance);
     const usable = kept.length ? kept : (fallbackChar ? [fallbackChar] : rects.slice(0, 1));
     if (!usable.length) return;
-    const rect = unionClippedLineRect(document, node.parentElement, usable);
+    const rect = unionClippedLineRect(document, contextEl, usable);
     if (!rect) { overflowHiddenText = true; return; }
 
     // Em-boxes whose centre is outside an overflow-clipped container belong to rows hidden by
@@ -904,7 +910,7 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
     // non-decreasing along document character order, unlike rect.top relative to one band bottom.
     let fontSize = initial[0].height || 16;
     try {
-      const parsed = Number.parseFloat(document.defaultView?.getComputedStyle(node.parentElement!).fontSize || "");
+      const parsed = Number.parseFloat(document.defaultView?.getComputedStyle(contextEl).fontSize || "");
       if (Number.isFinite(parsed) && parsed > 0) fontSize = parsed;
     } catch { /* keep estimated font size */ }
     const firstBox = charBox(start);

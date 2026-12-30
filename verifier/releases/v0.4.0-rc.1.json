@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.1",
-    "sha256": "eb9167bfb74a7f41271d469e4da2a0e38636d23008883e4bba041291ae51aab7",
-    "bytes": 463702,
-    "gitBlob": "6db2d66920d7ae1eb9258aa1fd698ca55fb10e24",
+    "sha256": "410fdaf16da1986223d1e5b4ed2e0e302e244bd0c1f82e89d183af48fba2fbad",
+    "bytes": 476382,
+    "gitBlob": "81410e922840a471276d8a7a0e87f5e4c2250333",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,9 +29,9 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "7cf37047508fd87bad2d03ec7c0b94adccf2c3c215d0406f4e61353148baee3c",
-    "bytes": 20556150,
-    "certSha256": "d7a572271425a2adc5c6d92899c881f1c09fb428e8b3fe9f1c2a066d670b3b97",
+    "sha256": "c9c4d6803b050d0ed093b90f46ca80db3de35be4fa6acd1570add51a186f1a9d",
+    "bytes": 20559022,
+    "certSha256": "343340393cb39aae62b32509ce74ace8bcb31c249ea488566f20adfdc41fe3da",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "44",
     "appVersion": "0.4.0-rc.1",
@@ -39,8 +39,8 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/379-v040-clean-build-result.json",
-    "apk": "/tmp/pdfb-v040-clean-ws-r5-379/app/build/outputs/apk/debug/app-debug.apk",
+    "buildResult": "/workspace/verifier/runs/382-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-r6-382/app/build/outputs/apk/debug/app-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
@@ -62,7 +62,7 @@
   "unitTests": {
     "modules": {
       "core": {
-        "tests": 130,
+        "tests": 131,
         "failures": 0,
         "errors": 0,
         "skipped": 1
@@ -239,6 +239,7 @@
       "dev.pdfblitzkrieg.core.PdfReviewFixesTest#pdfForgeGateAndWriterPipelineDefaultOptionsLinksFormsAndOutlineAllRun",
       "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#chainedLinkAndSemanticPostProcessorsVerifiedByIndependentDesktopPdfBox",
       "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#formFieldLabelOver200AndEmojiBoundarySurviveWithoutTruncation",
+      "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#formWidgetPrintFlagAndEditedValueRenderOverNonWhiteChromeBackground",
       "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#outlineLoneSurrogatesAndEmojiBoundaryAreNormalizedAndVerified",
       "dev.pdfblitzkrieg.core.PdfSemanticPostProcessorTest#rejectsOutputOutsideWorkDirectory",
       "dev.pdfblitzkrieg.core.RenderTaskRegistryTest#productionLifecycleClearsRegistryWithoutTestFinishOnAllExitPaths",
@@ -264,8 +265,8 @@
     ]
   },
   "scriptTests": {
-    "tests": 317,
-    "pass": 317,
+    "tests": 327,
+    "pass": 327,
     "fail": 0,
     "skipped": 0
   },
@@ -274,8 +275,8 @@
     "bytes": 13253900
   },
   "toolSelfTests": {
-    "minTests": 45,
-    "expectedRan": 45
+    "minTests": 46,
+    "expectedRan": 46
   },
   "protectedEvidence": {
     "in117Path": "verifier/runs/117-v016-portal-contract.json",
@@ -286,5 +287,5 @@
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
   "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
-  "containerRebuildNote": "Round-5 review fixes local clean build in current container (clean_build prefix 379-v040, ws=/tmp/pdfb-v040-clean-ws-r5-379, localOk=true; benchmark 378-v040-run-benchmark-v2; official verify_release run 380-v040). Local clean-build APK and script are on round-5 branch head; NOT uploaded to any GitHub prerelease, and no tags/releases or the distribution repo were modified (v0.4.0-rc.1 and v0.4.0-rc.2 remain prior published snapshots)"
+  "containerRebuildNote": "Round-6 review fixes local clean build in current container (clean_build prefix 382-v040, ws=/tmp/pdfb-v040-clean-ws-r6-382, localOk=true, 112 inputs including npm package-lock.json and node_modules/.package-lock.json; benchmark 381-v040-run-benchmark-v2; official verify_release run 383-v040). Local clean-build APK and script are on round-6 branch snapshot; NOT uploaded to any GitHub prerelease, and no tags/releases or the distribution repo were modified (v0.4.0-rc.1 and v0.4.0-rc.2 remain prior published snapshots)"
 }

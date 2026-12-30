@@ -143,6 +143,9 @@ internal object PdfSemanticPostProcessor {
                         if (f.label.isNotBlank()) field.alternateFieldName = f.label
 
                         val widget = field.widget
+                        // #116: pdfbox-android does not default the /F Print bit on constructed widgets;
+                        // printers honouring annotation flags must print the field and its edited value.
+                        widget.isPrinted = true
                         val dict = widget.cosObject
                         dict.setItem(COSName.getPDFName("Type"), COSName.getPDFName("Annot"))
                         dict.setItem(COSName.getPDFName("Subtype"), COSName.getPDFName("Widget"))
@@ -383,6 +386,7 @@ internal object PdfSemanticPostProcessor {
                         val widgets = field.widgets
                         if (widgets.size != 1) throw IOException("AcroForm widget count mismatch for ${exp.partialName}")
                         val w = widgets[0]
+                        if (!w.isPrinted) throw IOException("AcroForm widget missing print flag: ${exp.partialName}")
                         val r = w.rectangle
                         val pageOnWidget = w.page
                         val pageIndexOnWidget = written.pages.indexOfFirst { it.cosObject == pageOnWidget?.cosObject }
