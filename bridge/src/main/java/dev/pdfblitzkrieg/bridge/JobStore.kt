@@ -110,14 +110,20 @@ class JobStore(
                 job.timeout = scheduler.schedule({ cancel(job.id, "Generation exceeded ${jobTimeoutMs} ms") }, jobTimeoutMs, TimeUnit.MILLISECONDS)
                 executor.execute { run(job) }
             } catch (_: Throwable) {
-                active.compareAndSet(job.id, null)
-                job.timeout?.cancel(false)
-                job.contract.set(null)
-                job.renderTask.cancel()
-                job.reason = "Job scheduling failed"
-                job.state = State.FAILED
-                auditJobSettled(job)
-                signalSettled(job)
+                synchronized(job) {
+                    active.compareAndSet(job.id, null)
+                    job.timeout?.cancel(false)
+                    job.contract.set(null)
+                    job.renderTask.cancel()
+                    // Concurrent cancel() may already have settled CANCELLED (audited and signalled):
+                    // never overwrite terminal state/reason or emit a second job_settled.
+                    if (!job.terminal) {
+                        job.reason = "Job scheduling failed"
+                        job.state = State.FAILED
+                        auditJobSettled(job)
+                        signalSettled(job)
+                    }
+                }
             }
             return job.id
         }

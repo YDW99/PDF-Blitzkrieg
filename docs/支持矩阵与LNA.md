@@ -42,7 +42,7 @@ License: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)
 
 ## 独立元素与局部降级边界
 
-浏览器采集的是实际 DOM 文本行框，不是 OCR，也不从截图猜测文字。不可见节点被排除；每行只分配给一个切片；跨页图片和装饰保留完整几何并由 Android 页面裁剪，横向画布外的元素裁剪到画布或跳过。链接与可见元素共用源坐标到页面坐标的 transform（`scale = contentWidth / sourceWidth`、`textScaleX = 1`），多行链接逐行生成无外观 PDF 注解。超出节点、元素、字符、链接或序列化预算时会截断并显示警告（仅局部单页满额不会错误阻断后续有空位的页面切片）。结构化路径失败时只明确警告并降级正文重排，不自动退回整页快照。
+浏览器采集的是实际 DOM 文本行框，不是 OCR，也不从截图猜测文字。不可见节点被排除；每行只分配给一个切片；跨页图片和装饰保留完整几何并由 Android 页面裁剪，横向画布外的元素裁剪到画布或跳过。链接与可见元素共用源坐标到页面坐标的 transform（`scale = contentWidth / sourceWidth`、`textScaleX = 1`），多行链接逐行生成无外观 PDF 注解。超出节点、元素、字符、链接或序列化预算时会截断并显示警告（仅局部单页满额不会错误阻断后续有空位的页面切片）。结构化路径失败时默认 fail-closed 报错（抛出结构化采集错误），不自动降级为 article 正文重排；仅当调用方显式设置 `allowArticleFallbackOnError: true` 时才转入 article 并记录 `MODE_FALLBACK_EXPLICIT` 账本与告警，任何情况下都不自动退回整页快照。
 
 以下情况需要目标设备与阅读器人工复核：复杂 BiDi 和组合字符、竖排、CSS `::before`／`::after`、Shadow DOM／iframe、跨页浮动元素、Web Font 度量差异、canvas 安全限制、未加载或需登录的资源。纯图片或局部 fallback 不被描述为独立可选择文本。
 

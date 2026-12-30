@@ -379,5 +379,87 @@ class SecurityAuditThreatModelAndSbomTests(unittest.TestCase):
         self.assertTrue(security_audit.check_sbom_inventory(results_dir / "dependency-inventory.json", cve.get("lockFileSha256")))
 
 
+class CveScanHashBindingTests(unittest.TestCase):
+    """Round-3 #75/#76: lockfile hash must match scanned bytes; runtime-gavs hash verified on disk."""
+
+    def _write_min_repo(self, root: Path) -> tuple[bytes, Path, bytes, Path]:
+        repo = root / "repo"
+        (repo / "core").mkdir(parents=True)
+        lock_bytes = b"# lockfile\ncom.example:lib:1.0.0=compile,debugRuntimeClasspath\n"
+        lock_path = repo / "core/gradle.lockfile"
+        lock_path.write_bytes(lock_bytes)
+        rg_rel = "benchmark/v040/results/runtime-gavs.json"
+        rg_path = repo / rg_rel
+        rg_path.parent.mkdir(parents=True, exist_ok=True)
+        rg_bytes = b'["com.example:lib:1.0.0"]\n'
+        rg_path.write_bytes(rg_bytes)
+        return lock_bytes, lock_path, rg_bytes, rg_path
+
+    def test_75_report_lock_hash_matches_scanned_bytes_even_if_disk_changes_during_osv(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            lock_bytes, lock_path, rg_bytes, rg_path = self._write_min_repo(root)
+            out = root / "out" / "cve.json"
+            inv_out = root / "out" / "inv.json"
+            rg_rel = "benchmark/v040/results/runtime-gavs.json"
+
+            def fake_post(opener, url, payload, timeout, retries=4):
+                # Simulate lockfile changed AFTER parsing during OSV query network phase.
+                lock_path.write_bytes(b"# changed mid-scan\ncom.example:lib:9.9.9=compile\n")
+                n = len(payload.get("queries", []))
+                return json.dumps({"results": [{"vulns": []} for _ in range(n)]}).encode("utf-8")
+
+            argv = [
+                "cve_scan.py", "--repo", str(root / "repo"), "--out", str(out),
+                "--inventory-out", str(inv_out), "--runtime-gavs", rg_rel,
+            ]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(cve_scan, "post_json_with_retry", side_effect=fake_post):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc = cve_scan.main()
+            self.assertIsNone(rc)
+            report = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(report["status"], "COMPLETED")
+            self.assertIs(report["cleanRuntime"], True)
+            expected_lock_sha = hashlib.sha256(lock_bytes).hexdigest()
+            self.assertEqual(report["lockFileSha256"].get("core/gradle.lockfile"), expected_lock_sha)
+            self.assertNotEqual(report["lockFileSha256"]["core/gradle.lockfile"], hashlib.sha256(lock_path.read_bytes()).hexdigest())
+            self.assertTrue(security_audit.check_sbom_inventory(inv_out, report["lockFileSha256"]))
+
+            # #76: runtimeGavsSha256 recorded from exact input bytes and verified against current file.
+            self.assertEqual(report["runtimeGavsSource"], rg_rel)
+            self.assertEqual(report["runtimeGavsSha256"], hashlib.sha256(rg_bytes).hexdigest())
+            self.assertTrue(security_audit.check_runtime_gavs_source_hash(root / "repo", report))
+            # Tamper runtime-gavs file content after scan -> audit must refuse to prove runtime set unchanged.
+            rg_abs = root / "repo" / rg_rel
+            rg_abs.write_bytes(b'["com.example:lib:9.9.9"]\n')
+            self.assertFalse(security_audit.check_runtime_gavs_source_hash(root / "repo", report))
+
+    def test_76_runtime_gavs_hash_rejects_missing_field_bad_path_and_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            rel = "runtime-gavs.json"
+            data = b'["a:b:1"]'
+            (repo / rel).write_bytes(data)
+            good = {
+                "runtimeGavsSource": rel,
+                "runtimeGavsSha256": hashlib.sha256(data).hexdigest(),
+            }
+            self.assertTrue(security_audit.check_runtime_gavs_source_hash(repo, good))
+            self.assertFalse(security_audit.check_runtime_gavs_source_hash(repo, {"runtimeGavsSource": rel}))
+            self.assertFalse(security_audit.check_runtime_gavs_source_hash(repo, {**good, "runtimeGavsSha256": "nothex"}))
+            self.assertFalse(security_audit.check_runtime_gavs_source_hash(repo, {**good, "runtimeGavsSource": "missing.json"}))
+            self.assertFalse(security_audit.check_runtime_gavs_source_hash(repo, {**good, "runtimeGavsSource": "runtime-gavs.txt"}))
+
+    def test_76_real_repo_cve_report_binds_current_runtime_gavs_file(self):
+        results = REPO_ROOT / "benchmark/v040/results"
+        cve = json.loads((results / "cve-scan.json").read_text(encoding="utf-8"))
+        self.assertEqual(cve.get("status"), "COMPLETED")
+        self.assertTrue(security_audit.check_runtime_gavs_source_hash(REPO_ROOT, cve))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -235,6 +235,39 @@ class CdpWebSocketCallTests(unittest.TestCase):
                     t.join(timeout=2.0)
                     ws.close()
 
+    def test_69_send_phase_honors_call_timeout_and_closes_socket(self):
+        c_sock, s_sock = socket.socketpair()
+        # Shrink socketpair buffers so a multi-MiB payload blocks while peer never reads.
+        try:
+            c_sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16_384)
+            s_sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16_384)
+        except OSError:
+            pass
+        ws = self._make_client(c_sock, timeout=20.0)
+        stop_stall = threading.Event()
+
+        def server():
+            # Deliberately never read from s_sock: peer receive window stays full.
+            stop_stall.wait(5.0)
+
+        t = threading.Thread(target=server, daemon=True)
+        t.start()
+        t0 = time.monotonic()
+        try:
+            with self.assertRaises(TimeoutError) as cm:
+                ws.call("Runtime.evaluate", {"expression": "x" * (2 * 1024 * 1024)}, timeout_s=1.0)
+            elapsed = time.monotonic() - t0
+            self.assertIn("Runtime.evaluate", str(cm.exception), "send timeout error must include method name")
+            self.assertLess(elapsed, 3.5, f"send must honor ~1s deadline, not default 20s; took {elapsed:.3f}s")
+            self.assertGreaterEqual(elapsed, 0.6, f"send returned suspiciously early ({elapsed:.3f}s)")
+            self.assertTrue(ws.is_closed, "is_closed must be True after send timeout")
+            self.assertEqual(c_sock.fileno(), -1, "underlying socket must be closed after send timeout")
+        finally:
+            stop_stall.set()
+            s_sock.close()
+            t.join(timeout=2.0)
+            ws.close()
+
     def test_25_eof_mid_frame_closes_socket(self):
         c_sock, s_sock = socket.socketpair()
         ws = self._make_client(c_sock, timeout=20.0)

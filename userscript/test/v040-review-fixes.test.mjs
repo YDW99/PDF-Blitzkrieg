@@ -807,6 +807,169 @@ test("#64 visual-complete cumulative raster budget bounds base64 and serialized 
   }
 });
 
+test("#68 planStructuredSlices keeps forced flag for forced cut through protected span", () => {
+  const p = planStructuredSlices(1000, 500, [], 200, [{ top: 0, bottom: 900 }]);
+  assert.ok(p.forcedCuts.some(f => Math.abs(f.y - 500) < 0.01), `forcedCuts must include cut at 500: ${JSON.stringify(p.forcedCuts)}`);
+  assert.equal(p.linesCut, 1, "linesCut still counts crossed protected span for PROTECTED_SPAN_CUT");
+  // Safe boundary cut is not reported as FORCED_SPLIT.
+  const safe = planStructuredSlices(1000, 500, [500], 200, []);
+  assert.equal(safe.forcedCuts.length, 0, `clean boundary cut at 500 must not be FORCED_SPLIT: ${JSON.stringify(safe.forcedCuts)}`);
+});
+
+test("#72 planStructuredSlices rebalanceWithPrevious preserves forced flag inside tall soft span", () => {
+  const p = planStructuredSlices(1292, 616, [], 200, [], { softSpans: [{ top: 600, bottom: 1292 }] });
+  assert.ok(p.forcedCuts.some(f => Math.abs(f.y - 946) < 0.01), `rebalanced cut at 946 inside soft span must be forced: ${JSON.stringify(p.forcedCuts)} slices=${JSON.stringify(p.slices)}`);
+});
+
+test("#74 planVisualSlices reports truncated=true when hCap cuts exactly 1px and no false positive when height<=hCap", () => {
+  const cutOne = planVisualSlices(400, 1001, [], 200, undefined, 1000);
+  assert.equal(cutOne.truncated, true, "cutting exactly 1px by hCap must report truncated=true");
+  assert.ok(cutOne.slices.reduce((s, x) => s + x.height, 0) <= 1000.001);
+  const exact = planVisualSlices(400, 1000, [], 200, undefined, 1000);
+  assert.equal(exact.truncated, false, "height == hCap must not report truncated");
+  const under = planVisualSlices(400, 800, [], 200, undefined, 1000);
+  assert.equal(under.truncated, false, "height < hCap must not report truncated");
+});
+
+test("#71 visual-complete budget cut removes goto links to omitted slices, keeps retained gotos and records LINK_SKIPPED", async () => {
+  const { dom, document, view } = makeDom(`
+    <a id="toKept" href="#kept">go kept</a>
+    <a id="toDrop" href="#drop">go drop</a>
+    <h2 id="kept">Kept heading target</h2>
+    <h2 id="drop">Dropped heading target</h2>
+    <p>body</p>
+  `, { width: 400, height: 4800, vpHeight: 300 });
+  const setBox = (el, r) => {
+    el.getBoundingClientRect = () => r;
+    el.getClientRects = () => [r];
+  };
+  setBox(document.getElementById("toKept"), rect(10, 60, 120, 20));
+  setBox(document.getElementById("toDrop"), rect(10, 90, 120, 20));
+  setBox(document.getElementById("kept"), rect(10, 500, 200, 24)); // slice 1 (retained)
+  setBox(document.getElementById("drop"), rect(10, 3400, 200, 24)); // slice 8 (omitted by budget)
+  document.body.getBoundingClientRect = () => rect(0, -view.scrollY, 400, 4800);
+  const sliceB64 = "A".repeat(6 * 1024 * 1024); // 4.5 MiB decoded -> 6 MiB base64 per slice
+  const restoreCanvas = installCanvasMock(view, { toDataURL: () => "data:image/png;base64," + sliceB64 });
+  const provider = simpleRasterProvider({ width: 400, vpH: 300 });
+  try {
+    const res = await captureVisualCompleteDocument(document, {
+      trustedRasterProvider: provider, contentWidth: 400, contentHeightPt: 400,
+      sleepMs: async () => {}, decodeFrame: async () => ({ naturalWidth: 400, naturalHeight: 300 }),
+    });
+    const c = res.contract;
+    assert.equal(c.meta.envelope.stopReason, "budget");
+    assert.ok(c.meta.envelope.coverageRatio < 1);
+    assert.ok(c.pages.length >= 2 && c.pages.length < 12, `expected partial pages, got ${c.pages.length}`);
+
+    const destIds = new Set();
+    const gotos = [];
+    for (const p of c.pages) {
+      for (const b of p.blocks) {
+        if (b.type !== "layout") continue;
+        for (const d of b.destinations || []) destIds.add(d.id);
+        for (const l of b.links || []) {
+          if (l.action && l.action.type === "goto") gotos.push(l);
+        }
+      }
+    }
+    assert.ok(destIds.size > 0, "retained page still has destinations (e.g. #kept on slice 1)");
+    assert.ok(remainingTargetsValid(gotos, destIds), "every retained goto resolves to a destination in retained pages (Android validateLinksAndDestinations closure)");
+    assert.equal(gotos.length, 1, `goto to retained target preserved, dangling goto removed: got ${gotos.length}`);
+    const linkSkipped = c.losses.filter(l => l.code === "LINK_SKIPPED");
+    assert.ok(linkSkipped.length >= 1, "LINK_SKIPPED loss emitted for removed dangling goto");
+    assert.ok(linkSkipped.every(l => l.bbox && l.bbox.width > 0 && l.bbox.height > 0 && l.mechanism === "M12"), "LINK_SKIPPED entries carry M12 and positive bbox (region loss rule)");
+    assert.ok(linkSkipped.reduce((s, l) => s + l.count, 0) >= 1);
+    assert.equal(c.attestation.status, "PARTIAL");
+  } finally {
+    restoreCanvas();
+    dom.window.close();
+  }
+});
+
+function remainingTargetsValid(gotos, destIds) {
+  return gotos.every(l => destIds.has(l.action.destination));
+}
+
+test("#73 large dropdown formFields JSON is metered into 6 MiB/request budget with exact PAGE_BUDGET_REACHED count", async () => {
+  const { dom, document } = makeDom("<p>form budget host</p>", { width: 400, height: 800, vpHeight: 400 });
+  const totalSelects = 70;
+  for (let i = 0; i < totalSelects; i++) {
+    const sel = document.createElement("select");
+    sel.setAttribute("name", "dd_" + i);
+    sel.style.display = "block";
+    sel.style.fontSize = "16px";
+    let firstVal = "";
+    for (let j = 0; j < 200; j++) {
+      const v = ("s" + i + "_o" + j + "_").padEnd(498, "v");
+      if (j === 0) firstVal = v;
+      const opt = document.createElement("option");
+      opt.setAttribute("value", v);
+      sel.appendChild(opt);
+    }
+    sel.value = firstVal;
+    // so native-popup options are read by collectLayoutFormFields via o.value without element overhead.
+    sel.getBoundingClientRect = () => rect(10, 20 + (i % 30), 200, 18);
+    document.body.appendChild(sel);
+  }
+  const collectedBefore = collectLayoutFormFields(document, {});
+  assert.equal(collectedBefore.items.length, totalSelects, `all ${totalSelects} dropdowns collected as valid fields, got ${collectedBefore.items.length}`);
+  const oneFieldBytes = new TextEncoder().encode(JSON.stringify(collectedBefore.items[0].field)).length;
+  assert.ok(oneFieldBytes * totalSelects > 6 * 1024 * 1024, `fixture form JSON ${oneFieldBytes * totalSelects} must exceed 6 MiB budget`);
+
+  try {
+    const r = await captureStructuredDocument(document, { contentWidth: 400, contentHeightPt: 400 });
+    const c = r.contract;
+    const retainedForms = [];
+    let pageJsonTotal = 0;
+    const enc = new TextEncoder();
+    for (const p of c.pages) {
+      for (const b of p.blocks) {
+        if (b.type !== "layout") continue;
+        for (const f of b.formFields || []) retainedForms.push(f);
+        pageJsonTotal += enc.encode(JSON.stringify(b.elements || [])).length
+          + enc.encode(JSON.stringify(b.headings || [])).length
+          + enc.encode(JSON.stringify(b.formFields || [])).length;
+      }
+      const names = p.blocks.flatMap(b => b.formFields || []).map(f => f.name);
+      assert.equal(new Set(names).size, names.length, "retained form field names unique per page");
+    }
+    const droppedForms = totalSelects - retainedForms.length;
+    assert.ok(droppedForms > 0, `expected some fields dropped by JSON budget, kept ${retainedForms.length}/${totalSelects}`);
+    assert.ok(retainedForms.length >= 10, "budget keeps a non-empty deterministic prefix of fields");
+    assert.ok(pageJsonTotal <= 6 * 1024 * 1024 + 64, `elements+headings+formFields JSON ${pageJsonTotal} within MAX_STRUCTURED_JSON_BYTES`);
+    const budgetLossCount = c.losses.filter(l => l.code === "PAGE_BUDGET_REACHED").reduce((s, l) => s + l.count, 0);
+    assert.equal(budgetLossCount, droppedForms, "PAGE_BUDGET_REACHED total count equals actual omitted fields count");
+    for (const f of retainedForms) {
+      assert.equal(f.fieldType, "dropdown");
+      assert.ok(Array.isArray(f.options) && f.options.length > 0 && f.options.includes(f.value), "kept dropdown value still in options");
+      assert.ok(f.rect.width > 0 && f.rect.height > 0);
+    }
+    assert.notEqual(c.attestation.status, "PASS");
+    assert.equal(c.attestation.status, "PARTIAL");
+    assert.ok(r.warnings.some(w => w.includes("PAGE_BUDGET_REACHED")), "budget trimming surfaced in warnings");
+    const serializedBytes = new TextEncoder().encode(JSON.stringify(c)).length;
+    assert.ok(serializedBytes < 50 * 1024 * 1024, `serialized contract ${serializedBytes} < Bridge 50 MiB limit`);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("S1226 extractDocument sourceUrl default resolves only on undefined without parameter reassignment", () => {
+  const { dom, document } = makeDom("<article><p>Hello world body text for article</p></article>", { width: 400, height: 600 });
+  try {
+    const fromLocation = extractor.extractDocument(document);
+    assert.equal(fromLocation.contract.meta.sourceUrl, "https://example.test/page");
+    const fromUndefined = extractor.extractDocument(document, undefined);
+    assert.equal(fromUndefined.contract.meta.sourceUrl, "https://example.test/page");
+    const explicitEmpty = extractor.extractDocument(document, "");
+    assert.equal(explicitEmpty.contract.meta.sourceUrl, "");
+    const explicitUrl = extractor.extractDocument(document, "https://example.test/other");
+    assert.equal(explicitUrl.contract.meta.sourceUrl, "https://example.test/other");
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("#20 base64DecodedByteLength matches exact Kotlin padding formula and MAX_RASTER_IMAGE_BYTES is 5 MiB", () => {
   assert.equal(MAX_RASTER_IMAGE_BYTES, 5 * 1024 * 1024);
   assert.equal(base64DecodedByteLength("AAAA"), 3);

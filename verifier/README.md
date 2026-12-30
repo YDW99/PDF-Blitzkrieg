@@ -5,20 +5,20 @@
 ## 当前候选版本：v0.4.0-rc.1／versionCode 44／油猴脚本 0.4.0-rc.1（灰度 prerelease，未合并 main）
 
 - **固定准出结论：证据不足，暂不能准出/关单。** G1（v0.3.34 真机 PDF）`NOT_RUN`、G5（跨阅读器真机矩阵）`NOT_RUN`、Android `instrumentation` `NOT_RUN`、原始 17 线上样本重跑 `NOT_RUN`；本地 benchmark 样本全部为**非原始证据包重跑**。
-- **PR #7 第二轮审查修复批次说明（当前 `feat/v0.4.0`，仅推分支）**：在上一轮 `rc.2`（`5aeffa33`，54 项 CodeRabbit + Sonar 处置、prerelease `503124733`、分发仓 `scriptCommit=999df0a4…`）之上，本轮实施筛选报告 **10 项全采纳**（CodeRabbit `#59`–`#66` + `OD-1`，Sonar `Number.NaN`）。容器重建后在本容器恢复工具链并新跑干净构建（`370-v040`）与官方验收（`371-v040`）以及 benchmark（`369-v040-run-benchmark-v2`）。**`v0.4.0-rc.1` 与 `v0.4.0-rc.2` 的 tag/prerelease 资产、分发仓 `main`/`scriptCommit` 全部原样保留未动**；活跃 profile 现指向本轮 `370`/`371`（本地干净构建 APK，未上传任何 Release）。历史 `352`–`368` 留痕全部原字节保留。
-- 活跃可运行 profile：**`verifier/releases/v0.4.0-rc.1.json`**（无 `record-only` 标记；绑定本轮干净构建 **`370-v040`**、官方验收 **`371-v040`**；`protectedEvidence` 仍指向原始 `in117` 与原始 `evidence-baseline.json`；`unitTests` 为 Core **128**（skip 1）/Bridge **41**/App **5**，skip 白名单仅 ADR-001，**173** 个非跳过必需用例，`scriptTests` TAP **291/291**，`minTests=35`）。重跑官方验收请换 **≥372** 新 `--out` 文件名（`≤371` 留痕不要覆盖）。
+- **PR #7 第三轮审查修复批次说明（当前 `feat/v0.4.0`，仅推分支）**：在第二轮提交 `7e125b4`（10 项）之上，本轮实施第三轮筛选报告 **12 项全采纳**（`#67`–`#76`、`OD-2`、SonarCloud `javascript:S1226`）。本轮新跑 benchmark（`372-v040-run-benchmark-v2`）、干净构建（`373-v040`）与官方验收（`374-v040`）。**`v0.4.0-rc.1`/`v0.4.0-rc.2` tag/prerelease 资产与分发仓全部未动**；活跃 profile 指向本轮 `373`/`374`（本地干净构建产物，未上传 Release）。历史 `352`–`371` 留痕原字节保留。
+- 活跃可运行 profile：**`verifier/releases/v0.4.0-rc.1.json`**（绑定本轮干净构建 **`373-v040`**、官方验收 **`374-v040`**；`protectedEvidence` 不变；`unitTests` Core **128**（skip 1）/Bridge **42**/App **5**，skip 白名单仅 ADR-001，**174** 个非跳过必需用例，`scriptTests` TAP **297/297**，`minTests=38`）。重跑请换 **≥375** 新文件名（`≤374` 不要覆盖）。
 - **上一轮 `rc.2` 发布前批次（`362`–`366`）完整重跑说明（历史保留）**：`clean_build.py`（`362-v040`，`ws=/tmp/pdfb-v040-clean-ws-362`，`localOk=true`，总耗时 306,161 ms，Gradle 构建步 210,161 ms，105 个输入 manifest 双向一致）、官方 `verify_release.py`（`363-v040`，8/9 PASS，仅 `protected_117` 报 `changed=0, missing=52`）、`run_fixture.py`（`364-v040` exit 0，27/27 PASS，文件字节未改仅运行时指定 Chrome 路径）、4 个 `verify-*.js`（`365-v040-verify-js` exit 0，4/4 passed）、`run_benchmark_v2.py`（`366-v040-run-benchmark-v2` exit 0，含 W2 spike `W2_GO`、样本 9/9、负面 4/4、模式面 4/4，探针 6/6 与加严 `.stack`、A1–A4 视觉契约规则校验全过、双光栅器 MAD=0.0），以及离线严格锁 12 任务（`:app:assembleDebug` + 6 个 debug/release JVM 测试任务全绿：Core 125×2 / Bridge 39×2 / App 5×2 + core/bridge/app `:assembleDebugAndroidTest` + `:benchmark:runner:assembleDebug` + `:licensesCheck`）一次 `BUILD SUCCESSFUL`、OSV 实扫（`cleanRuntime=true`、`cleanExecutableScopes=true`）、STR 22（`0 fail`）与 REUSE（通过）。本轮新构建 debug 脚本 SHA-256 `99b7e19917b84bfc64c0fab49941bb9b8923da73ad68a2f52eb8b14817b69063`（439,195 B，git blob `62747ce318af01d202870c2ce1dad9af89450bfa`）；隔离构建 APK SHA-256 `17e1f48dca50acf20cdc678c1fd6a75020ae3897244d435284a97f78b4efede4`（20,548,014 B，未上传、未替换 prerelease 资产），证书 SHA-256 `a10ddef04c3834053cd303256b73db292c4a509f3bbe3478b117f7fc6ae0387d`（本审查修复容器新 debug 密钥库，与上一轮 `b75d14c0…` 不同，覆盖安装前需先卸载不同证书旧包）。
 - **上一轮发布容器（首轮 prerelease 快照，历史保留）**：`359-v040`（`localOk=true`，脚本 SHA `d0167b91…` / 417,077 B，APK `0d417159…` / 20,540,078 B，证书 `b75d14c0…`，Core 115/Bridge 32/App 4，TAP 255）、`360-v040`（verify_release 8/9 PASS）、`361-v040`（run_fixture 27/27）——已上传到 GitHub prerelease 的 APK 即对应这批产物，其字节未被本次审查修复改动。
-- **实测官方 `verify_release.py` 最新结果（`371-v040`，本轮）**：报告 `verifier/runs/371-v040-release-verification-result.json`，`result="FAIL"`（exit 1），**9 项检查中 8 项 PASS**（干净构建来源与 105 文件双向 manifest、APK 哈希、脚本六方字节一致、JUnit XML 与 skip 白名单、TAP 291/291、APK 签名/badging/manifest、字体审计与共享常量、35 项工具自测全 PASS），`deviceInstrumentation="NOT_RUN"`。唯一失败项 `protected_117_and_historical_files_untouched` 输出 **`baselineChanged=0, baselineMissing=52`**（`baselineFilesVerified=655`）。历史 `360`/`363`/`368` 报告亦原样保留。
+- **实测官方 `verify_release.py` 最新结果（`374-v040`，本轮）**：报告 `verifier/runs/374-v040-release-verification-result.json`，`result="FAIL"`（exit 1），**9 项检查中 8 项 PASS**（`build_result_and_clean_provenance, apk_archive_and_hash, script_header_and_six_way_bytes, junit_xml_exact_and_skips, script_node_tap_tests, apk_signature_badging_manifest, font_and_shared_constants, verifier_tool_self_tests`，其中工具自测 **38/38** PASS），`deviceInstrumentation="NOT_RUN"`。唯一失败项报 **`baselineChanged=0, baselineMissing=52`**（`baselineFilesVerified=655`）。历史 `368`/`371` 等报告原样保留。
   - **52 缺失的精确构成与原因**：`evidence-baseline.json` 的 655 个键中，**603 个被 `git ls-files` 跟踪**（本机 603/603 大小与 SHA-256 完全一致，0 改动）；其余 **52 个从未提交进 git 历史**（`git rev-list --all --objects` 路径命中 0，`git ls-files` 不含）：15 个是被 `.gitignore` 忽略的 `benchmark/results/**/*.pdf`，37 个是早期 `verifier/runs/` 图片/PDF/日志（原作者机器本地产物，上游曾清理临时负载）。因此在任何 fresh git clone 上，原封不动的 `verify_release.py` 遍历 655 项都会得到 `missing=52`、`changed=0`。我们**不修改 `verify_release.py` 或 `evidence-baseline.json`、不伪造这 52 个字节**，而是如实保留 `FAIL` 记录并写进 README/SPEC/PR。
-  - `in117`（`verifier/runs/117-v016-portal-contract.json`，158,687 B，`0c8c0239…`）与冻结文件 `verifier/v1..v6`、`verify_artifact.py`、`verify_release.py`、`clean_build.py`、`evidence-baseline.json`、`releases/v0.3.*.json` 以及所有 ≤368 历史运行留痕与 `releases/v0.3.*.json` 全部 **`git diff` 为 0**（本轮只合法修改审查涉及的源码/测试、重生成 bundle 与 parity fixtures、`README.md`/`SPEC.md`/`docs/发布检查.md`/本 README、活跃 profile，并新增 `369`–`371` 留痕）。
-- **本轮运行留痕编号（全部为新编号，未覆盖 ≤351 任何文件）**：
+  - `in117`（`verifier/runs/117-v016-portal-contract.json`，158,687 B，`0c8c0239…`）与冻结文件 `verifier/v1..v6`、`verify_artifact.py`、`verify_release.py`、`clean_build.py`、`evidence-baseline.json`、`releases/v0.3.*.json` 以及所有 ≤371 历史运行留痕与 `releases/v0.3.*.json` 全部 **`git diff` 为 0**（本轮合法修改活跃工具 `cve_scan.py`、`security_audit.py` 及其单测 `test_cve_security.py`、审查涉及的源码/测试、`docs/支持矩阵与LNA.md`、文档与活跃 profile、重生成 bundle/parity 与真实 OSV 重扫结果/`runtime-gavs.json`，并新增 `372`–`374` 留痕）。
+- **本轮运行留痕编号（全部为新编号，未覆盖任何旧文件；`≤371` 均原样保留）**：
   - `352-v040-*`：第一次干净构建通过（`localOk=true`），当时 `npm test` 尚未显式指定 TAP reporter（Node 24 默认输出 `ℹ` spec 汇总，官方 `parse_tap_summary` 无法读 `ℹ`）；随后在 `userscript/package.json` 将 `test` 脚本改为 `node --test --test-reporter=tap` 后以新前缀重跑。`352` 全套文件原样保留。
   - `354-v040-*` / `355-v040-release-verification-result.json`：第二次干净构建与官方验收（均通过各自本地门禁/8-9 检查），当时尚未修复浏览器回归发现的 SVG 图标误杀；原样保留不覆盖。
   - （前容器历史凭证，原样保留非当前 Release 产物）`356-v040` / `357-v040` / `358-v040`：首个容器修复图标误杀后的干净构建、官方验收与 E2E 留痕（APK `03a3a8fd…`、证书 `80a84faf…`），随后环境容器整体被平台重建。
   - `359-v040-*`：**当前 Release 绑定的干净构建**（新替换容器内从零重建环境重跑：`359-v040-clean-build-result.json`，`localOk=true`，总耗时 287,593 ms，Gradle 步 204,593 ms，`ws=/tmp/pdfb-v040-clean-ws-359`；TAP **255/255**；JVM Core 115(skip 1)/Bridge 32/App 4；脚本六方 SHA-256 `d0167b91aee9e911a4048e001525ba0c907396175941af0bbee4e910dc2ba10d`，417,077 B，git blob `a037bb6f9920481a9d9b15555c45a06e20c55fef`；APK **20,540,078 B**，SHA-256 `0d417159ae56de0df03651a15f92148380a321ffdf21853355619514d11387ee`，证书 `b75d14c0a8e774f032f3449f5ccf9c588eb2224ac58ce1f98a6b2e65e00921d7`）。
   - `360-v040-release-verification-result.json`：新容器官方 `verify_release.py` 原样执行结果（**8/9 PASS**，唯一失败为 `protected_117_and_historical_files_untouched` 的 `changed=0, missing=52`，`deviceInstrumentation="NOT_RUN"`，整体 `result="FAIL"`、exit 1，原因同上）。
-  - 本轮新增留痕：`369-v040-run-benchmark-v2.log`/`.exit`（benchmark exit 0）、`370-v040-clean-build-result.json` 与 `370-v040-*` 收据（`localOk=true`）、`371-v040-release-verification-result.json`（8/9 PASS，`changed=0, missing=52`）。历史 `352`–`368` 文件全部未覆盖。
+  - 留痕追加：第二轮 `369`–`371` 与历史全部原样保留；本轮第三轮新增 `372-v040-run-benchmark-v2.log`/`.exit`（exit 0）、`373-v040-clean-build-result.json` 与 `373-v040-*`（`localOk=true`）、`374-v040-release-verification-result.json`（8/9 PASS，`changed=0, missing=52`）。
   - `361-v040-run-fixture.log` / `.exit`：新容器 `run_fixture.py`（文件字节未改，仅运行时内存指定 Chrome 路径）执行结果，**exit 0、27/27 PASS**，捕获 3 个非空 SVG 图标；同容器 4 个 `verify-*.js` 全部 `passed`、W2 spike 新测为 `W2_GO`、benchmark-v2 新测 9/9+4/4+4/4（`benchmark-v2.json`）。
 - **合规与基准补充（不进 `verify_release.py` 9 项内，单独实测）**：`benchmark/v040/run_benchmark_v2.py` 一键运行 exit 0（样本 9/9、负面集 4/4、模式/受信任面 4/4、探针 6/6、A7 拼接 MAD=0.0，A1–A4 另过 `visualContractValidUnderV4Rules`）；W2 CDP spike `W2_GO`（仅桌面 Chrome CDP 面）；`security_audit.py` STR 22 条 `17 pass / 5 na / 0 fail`；`cve_scan.py --runtime-gavs ... --fail-on-executable-vuln` 通过（runtime=0，可执行 scope=`runtime`+`build-or-test`（现含 npm `devDependencies` 构建/测试执行包）0 漏洞，`executableFindingCount=0`；65 条残余全在 `metadata-or-internal-tooling`）；`licensesCheck` 通过；`reuse lint` 通过。
 
@@ -26,8 +26,8 @@
 
 | 模块 | 职责与设计要点 |
 |---|---|
-| `cve_scan.py` | 真实 OSV 扫描器：收集各级模块 `gradle.lockfile`（含 `benchmark/runner` 等二级目录）与 npm `package-lock.json`（强制校验 `integrity`），走代理、硬超时与有限重试调 OSV `querybatch` + 漏洞详情。scope 口径：Maven 命中 `--runtime-gavs` 归 `runtime`；其余非纯 `_internal*`/`*DependenciesMetadata` 归 `build-or-test`；npm `dev: true`（esbuild/typescript/puppeteer-core 等构建测试期实际执行的包）也归 **`build-or-test`**（附 `npmDev: true`），`dev: false` 归 `runtime`。`--fail-on-executable-vuln` 与 `cleanExecutableScopes` 覆盖 `runtime` + `build-or-test`。**防假绿前置门禁（均在访问 OSV 前失败并写 `status:"FAILED"`、三个 `clean*Scope/All/Runtime` 全 false 报告，exit 2）**：`--repo` 不存在/非目录或零可查询依赖 → `NO_INPUT`；显式 `--runtime-gavs` 文件缺失/坏 JSON/非法元素 → `RUNTIME_GAVS_INVALID`；存在 Maven 依赖未传 `--runtime-gavs` → `RUNTIME_SCOPE_UNKNOWN`（附 `runtimeScopeUnknown:true`），绝不虚报 `cleanRuntime=true`。退出码：0 成功、2 输入/前置错误、1 OSV 网络/协议错误、4 可执行 scope 命中漏洞。清单 `dependency-inventory.json` 的 `inventorySha256 = sha256(json.dumps(dependencies, sort_keys=True).encode("utf-8"))`；`lockFileSha256`/OSV 响应哈希在 `cve-scan.json` |
-| `security_audit.py` | W17 STR 22 条合规审计：逐条由源码/配置/Manifest XML/JUnit 引用/`cve-scan.json`+`dependency-inventory.json` 谓词计算 `pass`/`na`/`fail`，输出 `benchmark/v040/results/security-audit.json`；明文配置检查按 Manifest `android:networkSecurityConfig` 实际引用 XML（防路径穿越）判定，`sbomInventoryPresentWithHash` 实算 `inventorySha256` 并核对 `lockFileSha256`；须在 `cve_scan.py` 成功刷新结果后运行；本版实测 `passCount=17, naCount=5, failCount=0`（`noFailCompliant=true`） |
+| `cve_scan.py` | 真实 OSV 扫描器：收集各模块 `gradle.lockfile` 与 npm `package-lock.json`（校验 `integrity`），走代理 + 硬超时 + 有限重试调 OSV `querybatch` + 漏洞详情。scope 口径不变（`--runtime-gavs` 命中 `runtime`，其余非 `_internal` 归 `build-or-test`，npm `dev` 也归 `build-or-test`）。**证据绑定（`#75`/`#76`）**：每个 lockfile 与 `--runtime-gavs` 文件只读一次原始 bytes，解析与 SHA-256 均基于同一份 bytes（报告写 `lockFileSha256` 与 `runtimeGavsSha256`，不二次读盘；相对 `--runtime-gavs` 路径若 cwd 下不存在则按 `--repo` 解析）。**防假绿门禁**（`NO_INPUT`/`RUNTIME_GAVS_INVALID`/`RUNTIME_SCOPE_UNKNOWN`/`NPM_INTEGRITY_MISSING` 写 `status=FAILED` 且全 false 并非零退出）保持不变 |
+| `security_audit.py` | W17 STR 22 条合规审计：逐条由源码/配置/Manifest XML/JUnit 引用/`cve-scan.json`+`dependency-inventory.json` 谓词计算 `pass`/`na`/`fail`，输出 `benchmark/v040/results/security-audit.json`；明文配置检查按 Manifest `android:networkSecurityConfig` 实际引用 XML（防路径穿越）判定，`sbomInventoryPresentWithHash` 实算 `inventorySha256` 并核对 `lockFileSha256`；A06 `runtimeClasspathsCleanProvenByResolvedSet` 现要求 `check_runtime_gavs_source_hash`（按 `runtimeGavsSource` 相对 repo 路径或绝对路径读取当前文件重算 SHA-256 与报告 `runtimeGavsSha256` 一致）且 `lockFileSha256` 匹配当前 lockfile；须在 `cve_scan.py` 成功刷新结果后运行；本版实测 `passCount=17, naCount=5, failCount=0`（`noFailCompliant=true`） |
 
 ### 复现命令（v0.4.0-rc.1 当前候选，审查修复批次更新）
 
@@ -39,12 +39,12 @@ export ANDROID_HOME=/tmp/toolchain/sdk ANDROID_SDK_ROOT=/tmp/toolchain/sdk
 export GRADLE_USER_HOME=/tmp/toolchain/gradle-home
 export PATH="$JAVA_HOME/bin:/root/.local/share/mise/installs/gradle/8.14/gradle-8.14.9/bin:$PATH"
 
-# 1. 干净隔离构建（--ws 必须为仓库外的新建空目录/不存在目录；--run-id-prefix 必须未被占用，本仓库已用至 371，重跑请换 >=372 新编号）
+# 1. 干净隔离构建（--ws 必须为仓库外的新建空目录/不存在目录；--run-id-prefix 必须未被占用，本仓库已用至 374，重跑请换 >=375 新编号）
 python3 verifier/tool/clean_build.py \
-  --repo /workspace --ws /tmp/pdfb-v040-clean-ws-new372 \
-  --out /workspace/verifier/runs/372-v040-clean-build-result.json \
+  --repo /workspace --ws /tmp/pdfb-v040-clean-ws-new375 \
+  --out /workspace/verifier/runs/375-v040-clean-build-result.json \
   --jdk "$JAVA_HOME" --sdk /tmp/toolchain/sdk \
-  --runs-dir /workspace/verifier/runs --run-id-prefix 372-v040
+  --runs-dir /workspace/verifier/runs --run-id-prefix 375-v040
 
 # 2. 正式验收（用 venv python 以便进程内 import font_audit/fitz；若新建了 clean build 需先按新构建更新 profile 的 APK/脚本哈希与 paths）
 /tmp/v040-venv/bin/python verifier/tool/verify_release.py \
@@ -59,9 +59,9 @@ python3 verifier/tool/clean_build.py \
 #    先通过 Gradle 任务导出运行时 GAV 到 /tmp/runtime-gavs.json（JSON 数组，元素为 "group:name:version" 字符串或 {"group","name","version"} 对象）
 (cd /workspace && python3 verifier/tool/cve_scan.py --repo /workspace --out benchmark/v040/results/cve-scan.json \
   --inventory-out benchmark/v040/results/dependency-inventory.json \
-  --runtime-gavs /tmp/runtime-gavs.json --proxy http://127.0.0.1:18080 --fail-on-executable-vuln)
+  --runtime-gavs benchmark/v040/results/runtime-gavs.json --proxy http://127.0.0.1:18080 --fail-on-executable-vuln)
 (cd /workspace && python3 verifier/tool/security_audit.py)
-(cd /workspace/verifier/tool && python3 -m unittest discover -s . -p "test_*.py" -v)   # 35 个测试（test_tool.py 18 + test_cve_security.py 17）
+(cd /workspace/verifier/tool && python3 -m unittest discover -s . -p "test_*.py" -v)   # 38 个测试（test_tool.py 18 + test_cve_security.py 20）
 (cd /workspace/verifier/tool && python3 -m unittest test_tool.py -v)                    # 只跑原 18 个基础自测
 ```
 

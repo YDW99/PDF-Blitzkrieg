@@ -178,10 +178,14 @@ def collect_dependencies(repo: Path):
         | set(repo.glob("buildscript-gradle.lockfile"))
     )
     rel_locks = []
+    lock_file_sha256 = {}
     for lf in lock_files:
         rel = str(lf.relative_to(repo))
         rel_locks.append(rel)
-        for raw in lf.read_text(encoding="utf-8").splitlines():
+        # #75: read each lockfile once so parsed dependencies and recorded hash come from identical bytes.
+        lf_bytes = lf.read_bytes()
+        lock_file_sha256[rel] = sha256_hex(lf_bytes)
+        for raw in lf_bytes.decode("utf-8").splitlines():
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
@@ -219,7 +223,7 @@ def collect_dependencies(repo: Path):
                 "integrity": integrity,
                 "sourceLock": str(lock.relative_to(repo)),
             })
-    return pkgs, rel_locks, {"npmLockEntriesChecked": npm_total_entries, "missingIntegrity": npm_integrity_missing}
+    return pkgs, rel_locks, {"npmLockEntriesChecked": npm_total_entries, "missingIntegrity": npm_integrity_missing}, lock_file_sha256
 
 
 def make_opener(proxy: str):
@@ -279,6 +283,7 @@ def _base_report(args, gradle_locks=None) -> dict:
         "gradleLockFiles": list(gradle_locks or []),
         "lockFileSha256": {},
         "runtimeGavsSource": args.runtime_gavs or "unprovided",
+        "runtimeGavsSha256": getattr(args, "runtime_gavs_sha256_value", ""),
         "batchResponseSha256": [],
         "vulnerabilityDetailSha256": [],
         "uniqueVulnerabilityCount": 0,
@@ -327,10 +332,14 @@ def main():
     runtime_gav_set = set()
     if args.runtime_gavs:
         rg_path = Path(args.runtime_gavs)
+        if not rg_path.is_absolute() and not rg_path.is_file() and (repo / rg_path).is_file():
+            rg_path = repo / rg_path
         try:
             if not rg_path.is_file():
                 raise ValueError(f"--runtime-gavs file does not exist: {args.runtime_gavs}")
-            rg_text = rg_path.read_text(encoding="utf-8")
+            rg_bytes = rg_path.read_bytes()
+            args.runtime_gavs_sha256_value = sha256_hex(rg_bytes)
+            rg_text = rg_bytes.decode("utf-8")
         except Exception as exc:
             _fail_early(args, "RUNTIME_GAVS_INVALID", f"Cannot read --runtime-gavs file: {exc}")
         try:
@@ -339,7 +348,7 @@ def main():
             _fail_early(args, "RUNTIME_GAVS_INVALID", f"Invalid --runtime-gavs JSON content: {exc}")
 
     try:
-        pkgs, gradle_locks, npm_integrity = collect_dependencies(repo)
+        pkgs, gradle_locks, npm_integrity, lock_file_sha256 = collect_dependencies(repo)
     except Exception as exc:
         _fail_early(args, "LOCKFILE_INVALID", f"Failed to parse dependency lockfiles: {exc}")
 
@@ -454,7 +463,7 @@ def main():
             "npmUnique": sum(1 for p in unique_pkgs if p["ecosystem"] == "npm"),
         },
         "npmLockIntegrity": npm_integrity,
-        "lockFileSha256": {rel: sha256_hex((repo / rel).read_bytes()) for rel in gradle_locks},
+        "lockFileSha256": lock_file_sha256,
         "batchResponseSha256": batch_hashes,
         "vulnerabilityDetailSha256": sorted(detail_hashes),
         "uniqueVulnerabilityCount": len(all_ids),

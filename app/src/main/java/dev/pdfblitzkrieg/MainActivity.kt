@@ -61,6 +61,9 @@ class MainActivity : Activity() {
     private var lastUri: Uri? = null
     private var cleanupRunning = false
     private var pairingDialog: AlertDialog? = null
+    /** Monotonic main-thread counter of completed handleIntent calls (read by instrumentation tests). */
+    @Volatile internal var handledIntentSeq: Long = 0L
+        private set
 
     private val directStateListener: (DirectPdfRunner.State) -> Unit = { state ->
         handler.post {
@@ -365,30 +368,35 @@ class MainActivity : Activity() {
      * links never auto-start the bridge and instead prompt the user to start or pair manually.
      */
     private fun handleIntent(intent: Intent) {
-        ShareInlet.extract(intent)?.let { payload -> showSharedPayload(payload, notify = true, persist = true) }
-        if (DeepLinkInlet.isGenerate(intent)) {
-            val currentToken = tokens.token()
-            val decision = decideBridgePairing(currentToken, DeepLinkInlet.rawToken(intent))
-            when (decision.mode) {
-                PairingMode.START_ONLY -> {
-                    toast("深链令牌与当前令牌一致，本地桥已启动，正在等待浏览器自动重连")
-                    BridgeForegroundService.start(this, manual = true)
-                }
-                PairingMode.MANUAL_START_REQUIRED -> {
-                    toast(
-                        if (decision.invalidTokenProvided) {
-                            "深链令牌格式无效（需 32–128 位 ASCII 字符），未自动启动本地桥；如需开启请手动点击「启动本地桥」"
-                        } else {
-                            "深链未携带令牌，未自动启动本地桥；如需开启请手动点击「启动本地桥」或确认令牌配对"
-                        },
-                    )
-                }
-                PairingMode.CONFIRM_REQUIRED -> {
-                    val candidate = decision.candidateToken ?: return
-                    val origin = intent.data?.let { "${it.scheme}://${it.host}" } ?: "外部应用"
-                    showPairingConfirmationDialog(candidate, origin, currentToken)
+        try {
+            ShareInlet.extract(intent)?.let { payload -> showSharedPayload(payload, notify = true, persist = true) }
+            if (DeepLinkInlet.isGenerate(intent)) {
+                val currentToken = tokens.token()
+                val decision = decideBridgePairing(currentToken, DeepLinkInlet.rawToken(intent))
+                when (decision.mode) {
+                    PairingMode.START_ONLY -> {
+                        toast("深链令牌与当前令牌一致，本地桥已启动，正在等待浏览器自动重连")
+                        BridgeForegroundService.start(this, manual = true)
+                    }
+                    PairingMode.MANUAL_START_REQUIRED -> {
+                        toast(
+                            if (decision.invalidTokenProvided) {
+                                "深链令牌格式无效（需 32–128 位 ASCII 字符），未自动启动本地桥；如需开启请手动点击「启动本地桥」"
+                            } else {
+                                "深链未携带令牌，未自动启动本地桥；如需开启请手动点击「启动本地桥」或确认令牌配对"
+                            },
+                        )
+                    }
+                    PairingMode.CONFIRM_REQUIRED -> {
+                        val candidate = decision.candidateToken ?: return
+                        val origin = intent.data?.let { "${it.scheme}://${it.host}" } ?: "外部应用"
+                        showPairingConfirmationDialog(candidate, origin, currentToken)
+                    }
                 }
             }
+        } finally {
+            // Increment only after handling this Intent has completed (no production behavior branch).
+            handledIntentSeq++
         }
     }
 

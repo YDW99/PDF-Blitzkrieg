@@ -18,8 +18,10 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -226,6 +228,64 @@ class JobStoreTest {
         } finally {
             releaseBlocker.countDown()
             store.close()
+        }
+    }
+
+    @Test fun rejectedExecutionAfterConcurrentCancelKeepsCancelledAndAuditsSettledOnce() {
+        val audit = AuditRecordStore(folder.newFolder("audit-cancel-race-reject"))
+        val enteredExecute = CountDownLatch(1)
+        val allowReject = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        val blockingRejectExecutor = object : AbstractExecutorService() {
+            @Volatile private var shutdown = false
+            override fun execute(r: Runnable) {
+                if (calls.getAndIncrement() == 0) {
+                    enteredExecute.countDown()
+                    try { allowReject.await(3, TimeUnit.SECONDS) } catch (_: InterruptedException) { }
+                    throw RejectedExecutionException("simulated rejection after concurrent cancel")
+                }
+                r.run()
+            }
+            override fun shutdown() { shutdown = true }
+            override fun shutdownNow(): MutableList<Runnable> { shutdown = true; return mutableListOf() }
+            override fun isShutdown() = shutdown
+            override fun isTerminated() = shutdown
+            override fun awaitTermination(timeout: Long, unit: TimeUnit) = shutdown
+        }
+        val store = JobStore(RecordingOutput(), executor = blockingRejectExecutor, jobTimeoutMs = 5_000, auditStore = audit)
+        stores += store
+        store.generator = { contract, _, _, _ -> GenerationStats(contract.pages.size, 32L, 1L, "ok") }
+        val submittedId = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val t = Thread({
+            submittedId.set(store.submit(contract()))
+        }, "submit-reject-thread").apply { isDaemon = true }
+        try {
+            t.start()
+            assertTrue(enteredExecute.await(2, TimeUnit.SECONDS))
+            val job = store.snapshot().firstOrNull() ?: throw AssertionError("Job not registered")
+            val cancelled = store.cancel(job.id, "cancel during scheduling")
+            assertEquals(JobStore.State.CANCELLED, cancelled?.state)
+            allowReject.countDown()
+            t.join(3_000)
+            assertTrue("submit thread should return after rejection catch", !t.isAlive)
+            assertEquals(job.id, submittedId.get())
+            assertTrue(job.settled.await(1, TimeUnit.SECONDS))
+            assertEquals("Cancelled state must not be overwritten by FAILED", JobStore.State.CANCELLED, job.state)
+            assertEquals("cancel during scheduling", job.reason)
+            assertEquals(null, job.contract.get())
+            val settled = audit.readAll().filter {
+                it.getString("event") == "job_settled" && it.getString("jobId") == job.id
+            }
+            assertEquals("Exactly one job_settled audit event", 1, settled.size)
+            assertEquals("CANCELLED", settled[0].getString("state"))
+
+            // Active slot was cleaned up and store can accept the next job.
+            val nextId = store.submit(contract())
+            assertTrue(nextId != job.id)
+            assertEquals(JobStore.State.COMPLETE, store.await(nextId, 2_000)!!.state)
+        } finally {
+            allowReject.countDown()
+            t.join(1_000)
         }
     }
 

@@ -430,7 +430,9 @@ export function computeArticleTruncationCounts(emitted: number, buffered: number
   return { droppedByBudget: budgetDrops, droppedByPageLimit: pageDrops, droppedTotal };
 }
 
-export function extractDocument(document: Document, sourceUrl = document.location?.href || "", options?: { interactionState?: "visible" | "expand-all" }): ExtractionResult {
+export function extractDocument(document: Document, sourceUrlInput?: string, options?: { interactionState?: "visible" | "expand-all" }): ExtractionResult {
+  // S1226: avoid optional chaining in default parameter (esbuild emits _a param reassignment IIFE).
+  const sourceUrl = sourceUrlInput === undefined ? ((document.location ? document.location.href : "") || "") : sourceUrlInput;
   hiddenCache = new WeakMap<Element, boolean>();
   const root = selectArticle(document);
   const blocks: Record<string, unknown>[] = [];

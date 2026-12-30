@@ -1099,7 +1099,7 @@ export function planVisualSlices(width: number, height: number, boundaries: numb
     if (end > top) slices.push({ top, height: end - top });
     top = end;
   }
-  return { slices, truncated: effectiveHeight < height - 1 || top < effectiveHeight - 1 };
+  return { slices, truncated: effectiveHeight < height || top < effectiveHeight - 1 };
 }
 
 export function boundariesOf(document: Document, width: number, ratio = PDF_CONTENT_RATIO, options?: CaptureOptions): number[] {

@@ -133,9 +133,16 @@ class CdpWebSocket:
         self._next_id += 1
         try:
             try:
+                remaining_send = deadline - time.monotonic()
+                if remaining_send <= 0:
+                    self.close()
+                    raise TimeoutError(f"CDP call {method} timed out after {call_timeout}s during send")
+                self.sock.settimeout(max(1e-3, remaining_send))
                 self._send_frame(json.dumps({"id": mid, "method": method, "params": params or {}}).encode("utf-8"))
-            except BaseException:
+            except BaseException as exc:
                 self.close()
+                if isinstance(exc, TimeoutError):
+                    raise TimeoutError(f"CDP call {method} timed out after {call_timeout}s during send") from exc
                 raise
             while True:
                 remaining = deadline - time.monotonic()

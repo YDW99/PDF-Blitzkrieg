@@ -2,7 +2,7 @@
 // Copyright (c) 2026 YDW99
 import type { ExtractionResult } from "./extractor";
 import { collectLayoutFormFields, collectStructuredLinks, layoutStructuredLinks } from "./structured";
-import type { StructuredText } from "./structured";
+import type { StructuredLink, StructuredText } from "./structured";
 import { textNodeLines, visibleTextParent } from "./visual";
 import type { CaptureOptions } from "./visual";
 import {
@@ -852,6 +852,50 @@ export async function captureVisualCompleteDocument(document: Document, options:
       loss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingsForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingsForms} raster overlay headings/form fields exceeded 200-per-page limit and were omitted` });
     }
     if (!pages.length) throw new Error("EMPTY_PAGE");
+    // #71: budget/page cap can omit later slices after linkLayout planned all pseudoSlices. Remove
+    // internal goto links whose target destination is not in retained pages (Android Contract.kt
+    // validateLinksAndDestinations otherwise throws Missing structured link destination).
+    const retainedDestIds = new Set<string>();
+    for (const pg of pages) {
+      for (const blk of pg.blocks) {
+        if (blk.type !== "layout") continue;
+        const dests = (Array.isArray(blk.destinations) ? blk.destinations : []) as Array<{ id: string }>;
+        for (const d of dests) retainedDestIds.add(d.id);
+      }
+    }
+    const droppedGotoBoxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+    let droppedGotoCount = 0;
+    for (const pg of pages) {
+      for (const blk of pg.blocks) {
+        if (blk.type !== "layout") continue;
+        const links = (Array.isArray(blk.links) ? blk.links : []) as StructuredLink[];
+        const keptLinks: StructuredLink[] = [];
+        for (const link of links) {
+          if (link.action && link.action.type === "goto" && !retainedDestIds.has(link.action.destination)) {
+            droppedGotoCount++;
+            const frag = link.fragments && link.fragments[0];
+            droppedGotoBoxes.push(frag && frag.width > 0 && frag.height > 0
+              ? { x: frag.x, y: frag.y, width: frag.width, height: frag.height }
+              : { x: 0, y: 0, width: Math.max(1, Math.round(cssWidth)), height: 1 });
+            continue;
+          }
+          keptLinks.push(link);
+        }
+        if (keptLinks.length !== links.length) blk.links = keptLinks;
+      }
+    }
+    for (const box of droppedGotoBoxes.slice(0, 200)) {
+      loss({
+        code: "LINK_SKIPPED", count: 1, bbox: box, mechanism: "M12", severity: "warn",
+        reason: "Internal goto target lies in a slice omitted by budget/page limit; dangling link removed to keep destination closure",
+      });
+    }
+    if (droppedGotoCount > 200) {
+      loss({
+        code: "LINK_SKIPPED", count: droppedGotoCount - 200, bbox: droppedGotoBoxes[0], mechanism: "M12", severity: "warn",
+        reason: `Summary entry: ${droppedGotoCount - 200} additional goto links removed because their destination slices were omitted by budget/page limit`,
+      });
+    }
     const outputHeightCss = aggregateBudgetStopped
       ? Math.max(1, Math.min(effectiveHeightCss, lastEmittedEndCss))
       : effectiveHeightCss;

@@ -806,8 +806,9 @@
     const droppedTotal = budgetDrops + pageDrops;
     return { droppedByBudget: budgetDrops, droppedByPageLimit: pageDrops, droppedTotal };
   }
-  function extractDocument(document2, sourceUrl = ((_a) => (_a = document2.location) == null ? void 0 : _a.href)() || "", options) {
-    var _a2, _b;
+  function extractDocument(document2, sourceUrlInput, options) {
+    var _a, _b;
+    const sourceUrl = sourceUrlInput === void 0 ? (document2.location ? document2.location.href : "") || "" : sourceUrlInput;
     hiddenCache = /* @__PURE__ */ new WeakMap();
     const root = selectArticle(document2);
     const blocks = [];
@@ -830,11 +831,11 @@
       for (const block of paragraphBlocksFromRuns(runs)) pushBlock(block);
     };
     const emitTable = (element) => {
-      var _a3;
+      var _a2;
       const rawRows = Array.from(element.querySelectorAll("tr")).filter((row) => row.closest("table") === element).map(
         (row) => Array.from(row.querySelectorAll("th,td")).filter((cell) => cell.closest("tr") === row).map((cell) => (cell.textContent || "").trim())
       ).filter((row) => row.length > 0);
-      const width = Math.min(((_a3 = rawRows[0]) == null ? void 0 : _a3.length) || 0, MAX_ARTICLE_TABLE_COLS);
+      const width = Math.min(((_a2 = rawRows[0]) == null ? void 0 : _a2.length) || 0, MAX_ARTICLE_TABLE_COLS);
       if (width < 1) return;
       const rows = rawRows.map((row) => row.slice(0, width).concat(Array(Math.max(0, width - row.length)).fill("")).map((cell) => cell.slice(0, MAX_ARTICLE_CELL_CHARS)));
       const headerRow = element.querySelector("th") !== null && rows.length > 0;
@@ -933,7 +934,7 @@
     if (retained < emitted || droppedTotal > 0) {
       warnings.push(`\u6B63\u6587\u8D85\u957F\u5DF2\u622A\u65AD\uFF1A\u539F\u751F\u9875\u6570/\u5757\u6570\u4E0A\u9650\u5185\u4FDD\u7559\u524D ${retained} \u4E2A\u5185\u5BB9\u5757\uFF08\u539F\u63D0\u53D6 ${emitted} \u5757\uFF09`);
     }
-    const title = ((_b = (_a2 = root.querySelector("h1")) == null ? void 0 : _a2.textContent) == null ? void 0 : _b.trim()) || document2.title.trim() || "Untitled";
+    const title = ((_b = (_a = root.querySelector("h1")) == null ? void 0 : _a.textContent) == null ? void 0 : _b.trim()) || document2.title.trim() || "Untitled";
     const truncated = retained < emitted || droppedTotal > 0;
     const losses = [];
     if (truncated) {
@@ -2332,7 +2333,7 @@
       if (end > top) slices.push({ top, height: end - top });
       top = end;
     }
-    return { slices, truncated: effectiveHeight < height - 1 || top < effectiveHeight - 1 };
+    return { slices, truncated: effectiveHeight < height || top < effectiveHeight - 1 };
   }
   function boundariesOf(document2, width, ratio = PDF_CONTENT_RATIO, options) {
     const view = document2.defaultView;
@@ -3540,7 +3541,7 @@
       }
       if (bestCut === null) return null;
       previous.height = bestCut - previous.top;
-      sliceForcedFlags[slices.length - 1] = false;
+      sliceForcedFlags[slices.length - 1] = softCut(bestCut).cuts;
       return bestCut;
     };
     while (top < sourceHeight - 1e-3 && slices.length < limit) {
@@ -3598,7 +3599,6 @@
           continue;
         }
       }
-      if (countCutSpans(end) > 0) forced = false;
       slices.push({ top, height: end - top });
       sliceForcedFlags.push(forced);
       top = end;
@@ -6941,23 +6941,39 @@ ${JSON.stringify(items)}`;
       pushLoss({ code: "TEXT_BBOX_CROSSING", count: textBboxCrossings, bbox: { x: 0, y: 0, width, height: Math.max(1, Math.round(finalHeight)) }, mechanism: "M6", severity: "warn", reason: `${textBboxCrossings} placed text elements cross their slice bbox bounds` });
     }
     let cappedHeadingForms = 0;
+    const pageJsonEncoder = new TextEncoder();
+    const pageJsonBytes = (v) => pageJsonEncoder.encode(JSON.stringify(v)).length;
+    const elementsJsonBytes = laidOut.pages.reduce((sum, els) => sum + pageJsonBytes(els), 0);
+    let linksDestsBytes = 0;
+    for (let i = 0; i < laidOut.pages.length; i++) {
+      linksDestsBytes += pageJsonBytes(linkLayout.links[i] || []) + pageJsonBytes(linkLayout.destinations[i] || []) + 96;
+    }
+    const resourceJsonBytes = pageJsonBytes(resources);
+    const STRUCTURED_REQUEST_SAFE_BYTES = 46 * 1024 * 1024;
+    const remainingBridgeRoom = Math.max(
+      0,
+      STRUCTURED_REQUEST_SAFE_BYTES - resourceJsonBytes - elementsJsonBytes - linksDestsBytes - 2 * 1024 * 1024
+    );
+    let extrasBudgetLeft = Math.max(0, Math.min(MAX_STRUCTURED_JSON_BYTES - elementsJsonBytes, remainingBridgeRoom));
+    let budgetDroppedForms = 0;
+    let budgetDroppedHeadings = 0;
     const pageBlocks = laidOut.pages.map((elements, index) => {
       const slice = plan.slices[index];
       const sliceTop = slice.top, sliceH = slice.height;
-      const pageHeadings = [];
+      const candidateHeadings = [];
       for (const h of docHeadings) {
         if (h.y < sliceTop - 0.5 || h.y >= sliceTop + sliceH) continue;
-        if (pageHeadings.length >= 200) {
+        if (candidateHeadings.length >= 200) {
           cappedHeadingForms++;
           continue;
         }
-        pageHeadings.push({ level: h.level, text: h.text, y: rounded2(Math.max(0, Math.min(sliceH, h.y - sliceTop))) });
+        candidateHeadings.push({ level: h.level, text: h.text, y: rounded2(Math.max(0, Math.min(sliceH, h.y - sliceTop))) });
       }
-      const pageForms = [];
+      const candidateForms = [];
       const namesInSlice = /* @__PURE__ */ new Set();
       for (const item of formData.items) {
         if (item.docY < sliceTop - 0.5 || item.docY >= sliceTop + sliceH) continue;
-        if (pageForms.length >= 200) {
+        if (candidateForms.length >= 200) {
           cappedHeadingForms++;
           continue;
         }
@@ -6969,7 +6985,27 @@ ${JSON.stringify(items)}`;
         const localH = Math.max(0.5, Math.min(item.field.rect.height, sliceH - localY));
         const fx = Math.max(0, Math.min(Math.max(0, width - 1), item.field.rect.x));
         const fw = Math.max(0.5, Math.min(item.field.rect.width, width - fx));
-        pageForms.push(__spreadProps(__spreadValues({}, item.field), { name: fname, rect: { x: rounded2(fx), y: rounded2(localY), width: rounded2(fw), height: rounded2(localH) } }));
+        candidateForms.push(__spreadProps(__spreadValues({}, item.field), { name: fname, rect: { x: rounded2(fx), y: rounded2(localY), width: rounded2(fw), height: rounded2(localH) } }));
+      }
+      const pageHeadings = [];
+      for (const h of candidateHeadings) {
+        const entryBytes = pageJsonBytes(h) + 1;
+        if (extrasBudgetLeft < entryBytes) {
+          budgetDroppedHeadings++;
+          continue;
+        }
+        extrasBudgetLeft -= entryBytes;
+        pageHeadings.push(h);
+      }
+      const pageForms = [];
+      for (const f of candidateForms) {
+        const entryBytes = pageJsonBytes(f) + 1;
+        if (extrasBudgetLeft < entryBytes) {
+          budgetDroppedForms++;
+          continue;
+        }
+        extrasBudgetLeft -= entryBytes;
+        pageForms.push(f);
       }
       return { blocks: [{
         type: "layout",
@@ -6985,6 +7021,29 @@ ${JSON.stringify(items)}`;
     if (cappedHeadingForms > 0) {
       pushLoss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingForms} headings/form fields exceeded the 200-per-page layout limit and were omitted` });
       warnings.push(`\u90E8\u5206\u6807\u9898/\u8868\u5355\u5B57\u6BB5\u8D85\u51FA\u5355\u9875 200 \u4E0A\u9650\u5DF2\u7701\u7565 ${cappedHeadingForms} \u9879\uFF08PAGE_BUDGET_REACHED\uFF09`);
+    }
+    if (budgetDroppedForms > 0) {
+      pushLoss({
+        code: "PAGE_BUDGET_REACHED",
+        count: budgetDroppedForms,
+        bbox: null,
+        mechanism: "M5",
+        severity: "warn",
+        reason: `${budgetDroppedForms} form fields omitted because headings/formFields JSON exceeded the structured request budget`
+      });
+    }
+    if (budgetDroppedHeadings > 0) {
+      pushLoss({
+        code: "PAGE_BUDGET_REACHED",
+        count: budgetDroppedHeadings,
+        bbox: null,
+        mechanism: "M5",
+        severity: "warn",
+        reason: `${budgetDroppedHeadings} headings omitted because headings/formFields JSON exceeded the structured request budget`
+      });
+    }
+    if (budgetDroppedForms > 0 || budgetDroppedHeadings > 0) {
+      warnings.push(`\u8868\u5355/\u6807\u9898 JSON \u8D85\u51FA\u7ED3\u6784\u5316\u8BF7\u6C42\u9884\u7B97\uFF0C\u5DF2\u6309\u786E\u5B9A\u987A\u5E8F\u88C1\u526A\u7701\u7565\uFF08\u8868\u5355\u5B57\u6BB5 ${budgetDroppedForms} \u9879\u3001\u6807\u9898 ${budgetDroppedHeadings} \u9879\uFF0CPAGE_BUDGET_REACHED\uFF0Cattestation \u975E PASS\uFF09`);
     }
     const finalLosses = finalizeLosses(losses);
     const coverageRatio = height > 0 ? Math.min(1, finalHeight / height) : 1;
@@ -7991,6 +8050,53 @@ ${JSON.stringify(items)}`;
         loss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingsForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingsForms} raster overlay headings/form fields exceeded 200-per-page limit and were omitted` });
       }
       if (!pages.length) throw new Error("EMPTY_PAGE");
+      const retainedDestIds = /* @__PURE__ */ new Set();
+      for (const pg of pages) {
+        for (const blk of pg.blocks) {
+          if (blk.type !== "layout") continue;
+          const dests = Array.isArray(blk.destinations) ? blk.destinations : [];
+          for (const d of dests) retainedDestIds.add(d.id);
+        }
+      }
+      const droppedGotoBoxes = [];
+      let droppedGotoCount = 0;
+      for (const pg of pages) {
+        for (const blk of pg.blocks) {
+          if (blk.type !== "layout") continue;
+          const links = Array.isArray(blk.links) ? blk.links : [];
+          const keptLinks = [];
+          for (const link of links) {
+            if (link.action && link.action.type === "goto" && !retainedDestIds.has(link.action.destination)) {
+              droppedGotoCount++;
+              const frag = link.fragments && link.fragments[0];
+              droppedGotoBoxes.push(frag && frag.width > 0 && frag.height > 0 ? { x: frag.x, y: frag.y, width: frag.width, height: frag.height } : { x: 0, y: 0, width: Math.max(1, Math.round(cssWidth)), height: 1 });
+              continue;
+            }
+            keptLinks.push(link);
+          }
+          if (keptLinks.length !== links.length) blk.links = keptLinks;
+        }
+      }
+      for (const box of droppedGotoBoxes.slice(0, 200)) {
+        loss({
+          code: "LINK_SKIPPED",
+          count: 1,
+          bbox: box,
+          mechanism: "M12",
+          severity: "warn",
+          reason: "Internal goto target lies in a slice omitted by budget/page limit; dangling link removed to keep destination closure"
+        });
+      }
+      if (droppedGotoCount > 200) {
+        loss({
+          code: "LINK_SKIPPED",
+          count: droppedGotoCount - 200,
+          bbox: droppedGotoBoxes[0],
+          mechanism: "M12",
+          severity: "warn",
+          reason: `Summary entry: ${droppedGotoCount - 200} additional goto links removed because their destination slices were omitted by budget/page limit`
+        });
+      }
       const outputHeightCss = aggregateBudgetStopped ? Math.max(1, Math.min(effectiveHeightCss, lastEmittedEndCss)) : effectiveHeightCss;
       const coverageRatio = totalObservedDocHeight > 0 ? Math.min(1, outputHeightCss / totalObservedDocHeight) : 1;
       const envelope = buildDefaultEnvelope({

@@ -1,0 +1,10 @@
+UTC start: 2026-12-30T00:24:06.437Z
+COMMAND: npm run typecheck
+
+> blitzkrieg-extractor@0.4.0-rc.1 typecheck
+> tsc --noEmit
+
+
+
+UTC end: 2026-12-30T00:24:09.017Z
+EXIT_CODE=0

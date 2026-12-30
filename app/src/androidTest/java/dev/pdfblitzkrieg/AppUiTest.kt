@@ -185,11 +185,22 @@ class AppUiTest {
     @Test fun tokenlessDeepLinkDoesNotAutoStartManuallyStoppedBridge() {
         context.startService(Intent(context, BridgeForegroundService::class.java).setAction(BridgeForegroundService.ACTION_STOP))
         eventually { assertFalse(BridgeForegroundService.running); assertTrue(BridgeForegroundService.manuallyStopped) }
-        ActivityScenario.launch(MainActivity::class.java, null).use {
+        ActivityScenario.launch(MainActivity::class.java, null).use { scenario ->
+            var launched: MainActivity? = null
+            scenario.onActivity { launched = it }
+            val activity = launched ?: throw AssertionError("Activity not launched")
+            val beforeSeq = activity.handledIntentSeq
             val deepLink = Intent(Intent.ACTION_VIEW, Uri.parse("blitzkrieg://generate"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             context.startActivity(deepLink)
-            Thread.sleep(1_500)
+            // Bounded wait until this deep link has been handled (onNewIntent -> handleIntent completed),
+            // rather than a fixed sleep that can read pre-delivery state and pass negative assertions vacuously.
+            val deadline = System.currentTimeMillis() + 5_000
+            while (activity.handledIntentSeq <= beforeSeq && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50)
+            }
+            instrumentation.waitForIdleSync()
+            assertTrue("Timed out waiting for tokenless deep link to be handled by Activity", activity.handledIntentSeq > beforeSeq)
             assertFalse("Tokenless deep link must not auto-start a stopped bridge", BridgeForegroundService.running)
             assertTrue(BridgeForegroundService.manuallyStopped)
             assertEquals(originalToken, TokenStore(context).token())

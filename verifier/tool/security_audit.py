@@ -143,6 +143,27 @@ def check_sbom_inventory(path: Path, lock_file_hashes: dict | None = None) -> bo
     return True
 
 
+def check_runtime_gavs_source_hash(repo: Path, cve: dict) -> bool:
+    """Verify --runtime-gavs raw-bytes SHA-256 recorded at scan time matches the current file on disk.
+
+    Relative runtimeGavsSource paths resolve against repo so committed repo-local runtime GAV lists
+    remain verifiable in fresh clones; missing/invalid hashes or missing files fail closed.
+    """
+    src = str(cve.get("runtimeGavsSource") or "")
+    expected = str(cve.get("runtimeGavsSha256") or "")
+    if not src.endswith(".json") or not HEX64_RE.match(expected):
+        return False
+    p = Path(src)
+    if not p.is_absolute():
+        p = repo / src
+    if not p.is_file():
+        return False
+    try:
+        return sha256_file(p) == expected
+    except OSError:
+        return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default="/workspace")
@@ -396,10 +417,10 @@ def main() -> int:
              "runtimeCveZeroFromRealOsv": cve.get("cleanRuntime") is True and cve.get("status") == "COMPLETED",
              "executableScopeCveZero": cve.get("cleanExecutableScopes") is True,
              "bcBumpedFrom172To185": "bcprov-jdk18on:1.85" in read(repo / "core/build.gradle.kts") and all("jdk15to18" not in ln for ln in read(repo / "core/gradle.lockfile").splitlines() if ln and not ln.startswith("#") and any(c in ln.split("=", 1)[1].split(",") for c in ("debugRuntimeClasspath", "releaseRuntimeClasspath"))),
-             "runtimeClasspathsCleanProvenByResolvedSet": cve.get("runtimeGavsSource", "").endswith(".json") and lock_hashes_match_now,
+             "runtimeClasspathsCleanProvenByResolvedSet": check_runtime_gavs_source_hash(repo, cve) and lock_hashes_match_now,
          }, False, {},
          ["core/build.gradle.kts", "benchmark/v040/results/cve-scan.json", "verifier/tool/cve_scan.py"],
-         "首扫真发现并修复了打进 APK 的 BouncyCastle 1.72（13 个 CVE）与测试 guava/org.json、构建工具链 npm 漏洞；最终 runtime 与可执行类路径 OSV 0 命中。元数据与 Gradle _internal 内部配置的残余记录全量披露于 cve-scan.json 与 SPEC §9.3（不进 APK、不加载执行）。"),
+         "首扫真发现并修复了打进 APK 的 BouncyCastle 1.72（13 个 CVE）与测试 guava/org.json、构建工具链 npm 漏洞；最终 runtime 与可执行类路径 OSV 0 命中（核验 runtimeGavsSha256 与当前 runtime-gavs 文件原始字节哈希一致且 lockFileSha256 匹配）。元数据与 Gradle _internal 内部配置的残余记录全量披露于 cve-scan.json 与 SPEC §9.3（不进 APK、不加载执行）。"),
 
         ("A07", "身份认证失败", "na", {}, True,
          {

@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.1",
-    "sha256": "9eb6be65045e9e56a02753ef2dcf7e6a8706d34d7785d39a543472d61d0d360d",
-    "bytes": 443341,
-    "gitBlob": "df2f2050a352b91824eb3735852873221c98f24c",
+    "sha256": "9294ed76bf43e4e2851aa6d6002a813193d53642fdc97c1a737f358d116f2f95",
+    "bytes": 448018,
+    "gitBlob": "d72ed8769cd0aaa962a0bb4d9fb3059a69c80220",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,8 +29,8 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "33a399d42d838cc7e3d56eb55970e7fbcc230bc3c03ddedf6303f1edd0bfa219",
-    "bytes": 20550690,
+    "sha256": "aeaa46ac75ad328d03d043456abc268a502094ab6f95d2ebbabdaad4983fd9f9",
+    "bytes": 20551970,
     "certSha256": "0b1d321cbde64e033fb29cb0dfb49001cc6d29c38bffadadf783cca2b634704e",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "44",
@@ -39,8 +39,8 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/370-v040-clean-build-result.json",
-    "apk": "/tmp/pdfb-v040-clean-ws-r2-370/app/build/outputs/apk/debug/app-debug.apk",
+    "buildResult": "/workspace/verifier/runs/373-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-r3-373/app/build/outputs/apk/debug/app-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
@@ -68,7 +68,7 @@
         "skipped": 1
       },
       "bridge": {
-        "tests": 41,
+        "tests": 42,
         "failures": 0,
         "errors": 0,
         "skipped": 0
@@ -126,6 +126,7 @@
       "dev.pdfblitzkrieg.bridge.JobStoreTest#completedOutputCannotBeDeletedByLateCancellation",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#failedGenerationRollsBackAndReleasesContract",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#queuedJobCancelledBeforeRunStillWritesOneSettledEventAndCountsDownOnce",
+      "dev.pdfblitzkrieg.bridge.JobStoreTest#rejectedExecutionAfterConcurrentCancelKeepsCancelledAndAuditsSettledOnce",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#rejectedExecutorMarksJobFailedAndAuditsExactlyOneSettledEvent",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#rejectedSchedulerMarksJobFailedWithoutRunningJobAndAuditsOnce",
       "dev.pdfblitzkrieg.bridge.JobStoreTest#rendererFailureIsNotMisclassifiedAsExternalCancellation",
@@ -260,8 +261,8 @@
     ]
   },
   "scriptTests": {
-    "tests": 291,
-    "pass": 291,
+    "tests": 297,
+    "pass": 297,
     "fail": 0,
     "skipped": 0
   },
@@ -270,8 +271,8 @@
     "bytes": 13253900
   },
   "toolSelfTests": {
-    "minTests": 35,
-    "expectedRan": 35
+    "minTests": 38,
+    "expectedRan": 38
   },
   "protectedEvidence": {
     "in117Path": "verifier/runs/117-v016-portal-contract.json",
@@ -282,5 +283,5 @@
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
   "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
-  "containerRebuildNote": "Round-2 review fixes local clean build in new container (clean_build prefix 370-v040, ws=/tmp/pdfb-v040-clean-ws-r2-370, localOk=true; official verify_release run 371-v040, expected 8/9 PASS with changed=0 missing=52). This APK and script are local clean-build outputs on the round-2 branch head; they were NOT uploaded to any GitHub prerelease, and no tags/releases or the distribution repo were updated in this round (v0.4.0-rc.1 and v0.4.0-rc.2 remain prior published snapshots)."
+  "containerRebuildNote": "Round-3 review fixes local clean build in current container (clean_build prefix 373-v040, ws=/tmp/pdfb-v040-clean-ws-r3-373, localOk=true; official verify_release run 374-v040). Local clean-build APK and script are on round-3 branch head; NOT uploaded to any GitHub prerelease, and no tags/releases or the distribution repo were modified (v0.4.0-rc.1 and v0.4.0-rc.2 remain prior published snapshots)."
 }

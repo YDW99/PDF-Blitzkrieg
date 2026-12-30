@@ -271,7 +271,7 @@ export function planStructuredSlices(
     }
     if (bestCut === null) return null;
     previous.height = bestCut - previous.top;
-    sliceForcedFlags[slices.length - 1] = false;
+    sliceForcedFlags[slices.length - 1] = softCut(bestCut).cuts;
     return bestCut;
   };
 
@@ -327,7 +327,8 @@ export function planStructuredSlices(
         continue;
       }
     }
-    if (countCutSpans(end) > 0) forced = false;
+    // #68: keep forced flag when cutting a protected span; linesCut separately accounts for
+    // PROTECTED_SPAN_CUT while forcedCuts must still emit FORCED_SPLIT for every forced cut.
     slices.push({ top, height: end - top });
     sliceForcedFlags.push(forced);
     top = end;
@@ -3880,20 +3881,38 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
 
   // Build pages before finalizeLosses so page-level heading/form field cap accounting enters the ledger.
   let cappedHeadingForms = 0;
+  // #73: headings/formFields are appended AFTER layoutStructuredElements' element-only JSON budget,
+  // so meter their UTF-8 JSON bytes into MAX_STRUCTURED_JSON_BYTES and total Bridge request budget.
+  const pageJsonEncoder = new TextEncoder();
+  const pageJsonBytes = (v: unknown): number => pageJsonEncoder.encode(JSON.stringify(v)).length;
+  const elementsJsonBytes = laidOut.pages.reduce((sum, els) => sum + pageJsonBytes(els), 0);
+  let linksDestsBytes = 0;
+  for (let i = 0; i < laidOut.pages.length; i++) {
+    linksDestsBytes += pageJsonBytes(linkLayout.links[i] || []) + pageJsonBytes(linkLayout.destinations[i] || []) + 96;
+  }
+  const resourceJsonBytes = pageJsonBytes(resources);
+  const STRUCTURED_REQUEST_SAFE_BYTES = 46 * 1024 * 1024;
+  const remainingBridgeRoom = Math.max(
+    0,
+    STRUCTURED_REQUEST_SAFE_BYTES - resourceJsonBytes - elementsJsonBytes - linksDestsBytes - 2 * 1024 * 1024,
+  );
+  let extrasBudgetLeft = Math.max(0, Math.min(MAX_STRUCTURED_JSON_BYTES - elementsJsonBytes, remainingBridgeRoom));
+  let budgetDroppedForms = 0;
+  let budgetDroppedHeadings = 0;
   const pageBlocks = laidOut.pages.map((elements, index) => {
     const slice = plan.slices[index];
     const sliceTop = slice.top, sliceH = slice.height;
-    const pageHeadings: LayoutHeading[] = [];
+    const candidateHeadings: LayoutHeading[] = [];
     for (const h of docHeadings) {
       if (h.y < sliceTop - 0.5 || h.y >= sliceTop + sliceH) continue;
-      if (pageHeadings.length >= 200) { cappedHeadingForms++; continue; }
-      pageHeadings.push({ level: h.level, text: h.text, y: rounded(Math.max(0, Math.min(sliceH, h.y - sliceTop))) });
+      if (candidateHeadings.length >= 200) { cappedHeadingForms++; continue; }
+      candidateHeadings.push({ level: h.level, text: h.text, y: rounded(Math.max(0, Math.min(sliceH, h.y - sliceTop))) });
     }
-    const pageForms: LayoutFormField[] = [];
+    const candidateForms: LayoutFormField[] = [];
     const namesInSlice = new Set<string>();
     for (const item of formData.items) {
       if (item.docY < sliceTop - 0.5 || item.docY >= sliceTop + sliceH) continue;
-      if (pageForms.length >= 200) { cappedHeadingForms++; continue; }
+      if (candidateForms.length >= 200) { cappedHeadingForms++; continue; }
       let fname = item.field.name;
       let suffix = 2;
       while (namesInSlice.has(fname)) fname = `${item.field.name.slice(0, 110)}__${suffix++}`;
@@ -3902,7 +3921,21 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const localH = Math.max(0.5, Math.min(item.field.rect.height, sliceH - localY));
       const fx = Math.max(0, Math.min(Math.max(0, width - 1), item.field.rect.x));
       const fw = Math.max(0.5, Math.min(item.field.rect.width, width - fx));
-      pageForms.push({ ...item.field, name: fname, rect: { x: rounded(fx), y: rounded(localY), width: rounded(fw), height: rounded(localH) } });
+      candidateForms.push({ ...item.field, name: fname, rect: { x: rounded(fx), y: rounded(localY), width: rounded(fw), height: rounded(localH) } });
+    }
+    const pageHeadings: LayoutHeading[] = [];
+    for (const h of candidateHeadings) {
+      const entryBytes = pageJsonBytes(h) + 1;
+      if (extrasBudgetLeft < entryBytes) { budgetDroppedHeadings++; continue; }
+      extrasBudgetLeft -= entryBytes;
+      pageHeadings.push(h);
+    }
+    const pageForms: LayoutFormField[] = [];
+    for (const f of candidateForms) {
+      const entryBytes = pageJsonBytes(f) + 1;
+      if (extrasBudgetLeft < entryBytes) { budgetDroppedForms++; continue; }
+      extrasBudgetLeft -= entryBytes;
+      pageForms.push(f);
     }
     return { blocks: [{
       type: "layout" as const, sourceWidth: width, sourceHeight: slice.height, elements,
@@ -3913,6 +3946,21 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   if (cappedHeadingForms > 0) {
     pushLoss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingForms} headings/form fields exceeded the 200-per-page layout limit and were omitted` });
     warnings.push(`部分标题/表单字段超出单页 200 上限已省略 ${cappedHeadingForms} 项（PAGE_BUDGET_REACHED）`);
+  }
+  if (budgetDroppedForms > 0) {
+    pushLoss({
+      code: "PAGE_BUDGET_REACHED", count: budgetDroppedForms, bbox: null, mechanism: "M5", severity: "warn",
+      reason: `${budgetDroppedForms} form fields omitted because headings/formFields JSON exceeded the structured request budget`,
+    });
+  }
+  if (budgetDroppedHeadings > 0) {
+    pushLoss({
+      code: "PAGE_BUDGET_REACHED", count: budgetDroppedHeadings, bbox: null, mechanism: "M5", severity: "warn",
+      reason: `${budgetDroppedHeadings} headings omitted because headings/formFields JSON exceeded the structured request budget`,
+    });
+  }
+  if (budgetDroppedForms > 0 || budgetDroppedHeadings > 0) {
+    warnings.push(`表单/标题 JSON 超出结构化请求预算，已按确定顺序裁剪省略（表单字段 ${budgetDroppedForms} 项、标题 ${budgetDroppedHeadings} 项，PAGE_BUDGET_REACHED，attestation 非 PASS）`);
   }
   const finalLosses = finalizeLosses(losses);
   const coverageRatio = height > 0 ? Math.min(1, finalHeight / height) : 1;
