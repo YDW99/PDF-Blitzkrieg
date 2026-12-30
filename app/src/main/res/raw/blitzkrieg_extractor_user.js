@@ -3364,7 +3364,7 @@
     return /[\uD800-\uDBFF]$/.test(sliced) ? sliced.slice(0, -1) : sliced;
   }
   var SPLITTABLE_SOFT_SPAN_RATIO = 0.42;
-  var DEFAULT_ELASTIC_OVERFLOW_RATIO = 0.3;
+  var DEFAULT_ELASTIC_OVERFLOW_RATIO = 0.4;
   var DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO = 0.45;
   function clampFinite(value, fallback, min, max) {
     const v = value === void 0 || !Number.isFinite(value) ? fallback : value;
@@ -3444,11 +3444,12 @@
     const sc = cfg.softCutInfo(end);
     const softPenalty = !isFinal && sc.cuts ? sc.hasShort ? 600 * sc.count : 8 * sc.count : 0;
     const r = h / cfg.idealHeight;
-    const under = r < 1 ? (1 - r) * 2.6 : 0;
-    const over = r > 1 ? (r - 1) * (isFinal ? 3.6 : 3.2) : 0;
-    const minFillPen = r < cfg.minFill ? (cfg.minFill - r) * 40 : 0;
-    const tinyPen = isFinal && h < cfg.tinySlice && top > 0 ? 3 : 0;
-    const pagePen = isFinal ? 0 : 0.4;
+    if (!isFinal && r < 0.45) return null;
+    const under = r < 1 ? (1 - r) * 4.6 : 0;
+    const over = r > 1 ? (r - 1) * (isFinal ? 2.8 : 2.6) : 0;
+    const minFillPen = r < cfg.minFill ? (cfg.minFill - r) * 26 : 0;
+    const tinyPen = isFinal && h < cfg.tinySlice && top > 0 ? 0.8 : 0;
+    const pagePen = isFinal ? 0.3 : 1;
     const forced = !isFinal && (sc.cuts || textCut || !cfg.sortedSet.has(end));
     return { end, cost: textPenalty + softPenalty + under + over + minFillPen + tinyPen + pagePen, forced };
   }
@@ -3560,7 +3561,7 @@
     const limit = Number.isFinite(maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(maxPages))) : MAX_STRUCTURED_PAGES;
     const normalOver = clampFinite(options.elasticOverflowRatio, DEFAULT_ELASTIC_OVERFLOW_RATIO, 0, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
     const cardOver = clampFinite(options.cardElasticOverflowRatio, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO, normalOver, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
-    const minFill = clampFinite(options.minFillRatio, 0.62, 0.3, 0.9);
+    const minFill = clampFinite(options.minFillRatio, 0.78, 0.3, 0.9);
     const merged = buildMergedProtectedSpans(protectedSpans, sourceHeight);
     const rawSpans = protectedSpans.filter((span) => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top).map((span) => ({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom) })).filter((span) => span.bottom > span.top);
     const softRaw = ((_a = options.softSpans) != null ? _a : []).filter((span) => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top).map((span) => __spreadValues({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom) }, span.atomic ? { atomic: true } : {})).filter((span) => span.bottom > span.top).sort((a, b) => a.top - b.top || a.bottom - b.bottom);
@@ -4205,7 +4206,14 @@ ${JSON.stringify(items)}`;
       const rawName = (el.getAttribute("name") || el.getAttribute("id") || "").replace(/[^A-Za-z0-9_.:-]/g, "_");
       const name = /^[A-Za-z0-9_.:-]{1,128}$/.test(rawName) ? rawName : `field_${index}`;
       const label = cleanSingleLine(el.getAttribute("aria-label") || el.title || "", 200, "");
-      const base = __spreadValues({ name, rect: bbox }, label ? { label } : {});
+      const cs = view.getComputedStyle(el);
+      const parsedFs = parseFloat(cs.fontSize || "");
+      const fsOpt = Number.isFinite(parsedFs) && parsedFs >= 1 && parsedFs <= 512 ? { fontSize: Math.round(parsedFs * 10) / 10 } : {};
+      const parsedColor = androidColor(cs.color || "#111111") || "#111111";
+      const colorOpt = /^#[0-9a-fA-F]{6}$/.test(parsedColor) ? { color: parsedColor } : {};
+      const alignRaw = (cs.textAlign || "").toLowerCase();
+      const alignVal = alignRaw === "center" ? "center" : alignRaw === "right" || alignRaw === "end" ? "right" : "left";
+      const base = __spreadProps(__spreadValues(__spreadValues(__spreadValues({ name, rect: bbox }, label ? { label } : {}), fsOpt), colorOpt), { align: alignVal });
       if (el.tagName === "SELECT") {
         const sel = el;
         if (sel.multiple) {
@@ -6918,7 +6926,8 @@ ${JSON.stringify(items)}`;
       paragraphKeepSpans.push({ top: rows[0].top, bottom: rows[1].bottom });
       if (rows.length >= 3) paragraphKeepSpans.push({ top: rows[rows.length - 2].top, bottom: rows[rows.length - 1].bottom });
     }
-    const keepSpans = [...textLineSpans, ...paragraphKeepSpans];
+    const formData = collectLayoutFormFields(document2, __spreadProps(__spreadValues({}, options), { ignoreAriaHidden }));
+    const keepSpans = textLineSpans;
     const requestedEnvelopeStrategy = options.envelopeStrategy === "viewport-sequence" ? "viewport-sequence" : "document";
     const envelopeStrategy = "document";
     if (requestedEnvelopeStrategy !== envelopeStrategy) {
@@ -6938,7 +6947,11 @@ ${JSON.stringify(items)}`;
     const plannedSourceHeight = Math.min(height, hCap);
     const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.01) * 1e3) / 1e3);
     const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter((b) => b > 0 && b < plannedSourceHeight), pCap, keepSpans, __spreadProps(__spreadValues({}, options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}), {
-      softSpans: cardKeepSpans.filter((span) => span.top < plannedSourceHeight)
+      softSpans: [
+        ...cardKeepSpans.filter((span) => span.top < plannedSourceHeight),
+        ...paragraphKeepSpans.filter((span) => span.top < plannedSourceHeight && span.bottom - span.top <= sliceIdealHeight * 1.5).map((span) => __spreadProps(__spreadValues({}, span), { atomic: true })),
+        ...formData.items.map((item) => ({ top: Math.max(0, Math.min(plannedSourceHeight, item.docY)), bottom: Math.max(0, Math.min(plannedSourceHeight, item.docY + item.heightCss)), atomic: true })).filter((span) => span.bottom - span.top >= 6)
+      ]
     }));
     if (!plan.slices.length) throw new Error("EMPTY_PAGE");
     const lastSlice = plan.slices[plan.slices.length - 1];
@@ -7045,7 +7058,6 @@ ${JSON.stringify(items)}`;
     if (collectedLinks.truncated || linkLayout.truncated) {
       pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M12", reason: "Link/destination budget or cross-slice link layout limit reached" });
     }
-    const formData = collectLayoutFormFields(document2, __spreadProps(__spreadValues({}, options), { ignoreAriaHidden }));
     for (const item of formData.unsupported) {
       pushLoss({ code: "UNSUPPORTED_INTERACTION", count: 1, bbox: item.bbox, mechanism: "M3", severity: "warn", category: "F5", reason: item.reason });
     }
@@ -7119,7 +7131,7 @@ ${JSON.stringify(items)}`;
       const namesInSlice = /* @__PURE__ */ new Set();
       for (let itemIdx = 0; itemIdx < formData.items.length; itemIdx++) {
         const item = formData.items[itemIdx];
-        if (ownerSliceIndex(item.docY) !== index) continue;
+        if (ownerSliceIndex(item.docY + item.heightCss / 2) !== index) continue;
         const rawX = item.field.rect.x;
         const rawW = item.field.rect.width;
         const ix0 = Math.max(0, rawX);

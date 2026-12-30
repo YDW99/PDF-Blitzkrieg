@@ -13,7 +13,7 @@ test("v0.3.24 P1: tall soft cards may split to fill the page, short cards stay a
   // Tall board-like card: page can cut inside it instead of retreating to its top (leaving blank).
   const tall = planStructuredSlices(1600, 600, [560], 200, [], { softSpans: [{ top: 120, bottom: 900 }] });
   assert.equal(tall.slices[0].top, 0);
-  assert.ok(tall.slices[0].height >= 540 && tall.slices[0].height <= 600, `first slice fills page: ${JSON.stringify(tall.slices)}`);
+  assert.ok(tall.slices[0].height >= 540 && tall.slices[0].height <= 600 * structured.MAX_ELASTIC_SLICE_RATIO, `first slice fills page within elastic cap: ${JSON.stringify(tall.slices)}`);
   assert.equal(tall.linesCut, 0);
 
   // Tall card with no interior boundary may use elastic page stretch to balance two slices (still cuts tall span, linesCut=0).

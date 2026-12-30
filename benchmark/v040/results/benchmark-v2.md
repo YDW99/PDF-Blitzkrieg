@@ -15,7 +15,7 @@
 | A3-adv-webgl | U_sem | 2 / 2 | OPAQUE_TEXT(M1)、PAGE_BUDGET_REACHED(M5) | contract-geometry/PARTIAL | PDF页=2, maxMediaBoxH=583.0pt, E_vis(PyMuPDF/PDFBox)=True/True, 最差MADnorm=0.0 | PASS |
 | A4-adv-taint | U_sem | 2 / 2 | IMAGE_RESOURCE_SKIPPED(M4)、OPAQUE_TEXT(M1) | contract-geometry/PARTIAL | PDF页=2, maxMediaBoxH=583.0pt, E_vis(PyMuPDF/PDFBox)=True/True, 最差MADnorm=0.0 | PASS |
 | A5-adv-chaos | U_sem | 0 / 0 | — | contract-geometry/PASS | frozenHashesEqual=True | PASS |
-| A6-adv-infinite | U_ref | 1 / 1 | CONTENT_TRUNCATED(M5) | reference-raster/NOT_RUN | visualCoverageRatio=0.5963821368004523 | PASS |
+| A6-adv-infinite | U_ref | 1 / 1 | CONTENT_TRUNCATED(M5) | reference-raster/NOT_RUN | visualCoverageRatio=0.5843641761504206 | PASS |
 | A7-adv-tall-largePage | U_ref | 2 / 2 | CONTENT_TRUNCATED(M5)、FORCED_SPLIT(M6) | reference-raster/NOT_RUN | sliceHeightsPx=[12500, 7500]；forcedSplitLossEntries=1；expectedInteriorCuts=1；strategy=large-page 12500pt target with FORCED_SPLIT ledger (1 CSS px = 1 pt harness page | PASS |
 
 ## 负面集（各 ≥1）

@@ -690,6 +690,33 @@ class ValidateContractV4RulesTests(unittest.TestCase):
         c_bad_scope["attestation"]["scope"] = "bogus-scope"
         self.assertTrue(any("bad attestation scope" in e for e in validate_contract_v4_rules(c_bad_scope)))
 
+    def test_form_optional_appearance_style_rules(self):
+        base_field = {
+            "name": "txt", "fieldType": "text", "value": "杭州",
+            "rect": {"x": 5, "y": 50, "width": 120, "height": 24},
+        }
+        def with_field(**kw):
+            f = dict(base_field)
+            f.update(kw)
+            c = minimal_valid_contract()
+            b = c["pages"][0]["blocks"][0]
+            b["type"] = "layout"
+            b["sourceWidth"] = 400
+            b["sourceHeight"] = 200
+            b["elements"] = []
+            b["headings"] = []
+            b["formFields"] = [f]
+            b.pop("runs", None)
+            b.pop("text", None)
+            return validate_contract_v4_rules(c)
+
+        self.assertEqual(with_field(fontSize=15, color="#1e50c8", align="center"), [], with_field(fontSize=15, color="#1e50c8", align="center"))
+        self.assertEqual(with_field(), [])
+        self.assertTrue(with_field(fontSize=0.5))
+        self.assertTrue(with_field(fontSize="15px"))
+        self.assertTrue(with_field(color="red"))
+        self.assertTrue(with_field(align="justify"))
+
     def test_saved_preference_risk_source_rules(self):
         def with_risk(**risk_kw):
             c = minimal_valid_contract()

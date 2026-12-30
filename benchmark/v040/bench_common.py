@@ -1048,6 +1048,14 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
                     errors.append("dropdown value not in options")
                 if ft == "dropdown" and not opts and f.get("value"):
                     errors.append(f"dropdown {f.get('name')} has non-empty value with empty options")
+                if "fontSize" in f and f["fontSize"] is not None:
+                    fs_val = f["fontSize"]
+                    if isinstance(fs_val, bool) or not isinstance(fs_val, (int, float)) or not math.isfinite(fs_val) or fs_val < 1 or fs_val > 512:
+                        errors.append("bad form fontSize")
+                if "color" in f and f["color"] is not None and not re.match(r"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$", str(f["color"])):
+                    errors.append("bad form color")
+                if "align" in f and f["align"] is not None and f["align"] not in ("left", "center", "right"):
+                    errors.append("bad form align")
     for g in goto_ids:
         if g not in dest_ids:
             errors.append(f"goto target missing {g}")

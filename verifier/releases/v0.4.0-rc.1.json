@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.1",
-    "sha256": "3ce503d6630e88470a792b817fa555610649b8bd7db3cddec32a61b998345d77",
-    "bytes": 500796,
-    "gitBlob": "32c7abf7204ae3e296878292b4615f19deb7d935",
+    "sha256": "e6369e822e09e6ccfaf5808d5b99ed25b230a4fc601c3a4c91f7a5d9f3b08d04",
+    "bytes": 501973,
+    "gitBlob": "d8b651ddda0c2867878bbb2aeecd3a38dbd51bbf",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,8 +29,8 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "c754d28c52e28b7616d797b10bb27a74843f2dd92dbe58ba69185e3dd38b808a",
-    "bytes": 20565646,
+    "sha256": "5a555b7c2b1bf5110022ba9da8ea897a5513b18b87b903b17a40779a7e3c6bab",
+    "bytes": 20571406,
     "certSha256": "bf634af8860f102b9ab9b5fe6c2ab0c89a8a5b44715f567e6b938ef55c3b9247",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "44",
@@ -39,8 +39,8 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/392-v040-clean-build-result.json",
-    "apk": "/tmp/pdfb-v040-clean-ws-r9-392/app/build/outputs/apk/debug/app-debug.apk",
+    "buildResult": "/workspace/verifier/runs/396-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-r10-396/app/build/outputs/apk/debug/app-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
@@ -62,7 +62,7 @@
   "unitTests": {
     "modules": {
       "core": {
-        "tests": 132,
+        "tests": 134,
         "failures": 0,
         "errors": 0,
         "skipped": 1
@@ -164,6 +164,7 @@
       "dev.pdfblitzkrieg.core.ContractV4Test#displayListV2FieldsAndHeadingsFormFieldsValidate",
       "dev.pdfblitzkrieg.core.ContractV4Test#dropdownEmptyOptionsRequiresEmptyValue",
       "dev.pdfblitzkrieg.core.ContractV4Test#envelopeRejectsWideGamutBadStrategyAndDocumentPolicyViolations",
+      "dev.pdfblitzkrieg.core.ContractV4Test#formFieldOptionalAppearanceStylesParsedAndValidated",
       "dev.pdfblitzkrieg.core.ContractV4Test#formOptionsRejectDelControlCharacter",
       "dev.pdfblitzkrieg.core.ContractV4Test#legacyVersionsRejectedWithUpgradePromptAndNonIntegersAre400",
       "dev.pdfblitzkrieg.core.ContractV4Test#lossLedgerRulesAndLogInjectionGuard",
@@ -219,6 +220,7 @@
       "dev.pdfblitzkrieg.core.PagePreparerEdgeTest#linkFragmentsAndDestinationsAreClippedToVisibleContentTransform",
       "dev.pdfblitzkrieg.core.PagePreparerEdgeTest#structuredCjkWithoutBundledFontFailsWhileEnglishStillDraws",
       "dev.pdfblitzkrieg.core.PagePreparerEdgeTest#tallTableRowWithRepeatedHeaderNeverOverflowsContentBottom",
+      "dev.pdfblitzkrieg.core.PdfFormAppearanceTest#initialTextAndDropdownAppearanceRenderVectorGlyphsPreservingDomBordersAndNoNeedAppearances",
       "dev.pdfblitzkrieg.core.PdfLinkPostProcessorTest#clearedPrintFlagOrInjectedAppearanceOnLinkIsRejected",
       "dev.pdfblitzkrieg.core.PdfLinkPostProcessorTest#indirectChainsAndMultiHopArraysAreEquivalent",
       "dev.pdfblitzkrieg.core.PdfLinkPostProcessorTest#internalDestinationCountOnlyCountsReferencedGoToTargets",
@@ -267,8 +269,8 @@
     ]
   },
   "scriptTests": {
-    "tests": 348,
-    "pass": 348,
+    "tests": 351,
+    "pass": 351,
     "fail": 0,
     "skipped": 0
   },
@@ -289,5 +291,5 @@
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
   "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
-  "containerRebuildNote": "User-directed semantic-mode improvements after v0.4.0-rc.3 (mode dialog with real checkbox \"下次不再弹出\" persisted as saved-preference with non-modal limitations banner; aggressive elastic DP pagination with normal/card elastic caps). Local clean build 392-v040 (ws=/tmp/pdfb-v040-clean-ws-r9-392, localOk=true, 112 inputs), benchmark 391-v040-run-benchmark-v2, official verify_release 393-v040, npm install gate 394-v040-verify-node-modules-install. Local 392 clean-build APK and script are NOT uploaded to any GitHub prerelease. Published rc.1/rc.2/rc.3 tags, prerelease assets (rc.3 stays bound to commit 01c5f29b), and distribution repo (scriptCommit 26857cb4) are all unchanged."
+  "containerRebuildNote": "Local clean build 396-v040 (ws=/tmp/pdfb-v040-clean-ws-r10-396, localOk=true, 113 inputs including new PdfFormAppearanceTest.kt), benchmark 395-v040-run-benchmark-v2, official verify_release 397-v040, npm install gate 398-v040-verify-node-modules-install. Local 396 APK and script NOT uploaded to any prerelease. Published rc.1/rc.2/rc.3 tags/assets and distribution repo unchanged."
 }

@@ -72,11 +72,15 @@ data class LayoutFormField(
     val options: List<String> = emptyList(),
     val rect: SourceRect,
     val label: String = "",
+    val fontSize: Double? = null,
+    val color: String? = null,
+    val align: String? = null,
 )
 
 object ContractV4Schema {
     val COVERAGE_CLASSES = setOf("U_sem", "U_ref", "U_ref_sem", "U_cur")
     val CAPTURE_MODES = setOf("semantic", "visual-complete", "article", "visual-clone")
+    val FORM_COLOR_RE = Regex("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
     val TRUSTED_SURFACES = setOf(
         "chrome-cdp", "extension-captureVisibleTab", "android-webview", "media-projection", "host-injected",
     )
@@ -314,6 +318,15 @@ object ContractV4Schema {
             if (field.fieldType == "checkbox" && field.value !in setOf("true", "false")) {
                 throw ContractException("Checkbox form field value must be 'true' or 'false'")
             }
+            if (field.fontSize != null && (!field.fontSize.isFinite() || field.fontSize < 1.0 || field.fontSize > 512.0)) {
+                throw ContractException("Invalid form field fontSize")
+            }
+            if (field.color != null && !FORM_COLOR_RE.matches(field.color)) {
+                throw ContractException("Invalid form field color")
+            }
+            if (field.align != null && field.align !in setOf("left", "center", "right")) {
+                throw ContractException("Invalid form field align")
+            }
             validateSourceRect(field.rect, layout)
         }
     }
@@ -460,6 +473,21 @@ internal fun parseLayoutFormFields(json: JSONArray?): List<LayoutFormField> {
                 ContractParser.strictNumber(rectJson, "height", Double.NaN),
             ),
             label = stringField(item, "label", ""),
+            fontSize = when (val v = item.opt("fontSize")) {
+                null, org.json.JSONObject.NULL -> null
+                is Number -> v.toDouble()
+                else -> Double.NaN
+            },
+            color = when (val v = item.opt("color")) {
+                null, org.json.JSONObject.NULL -> null
+                is String -> v
+                else -> ""
+            },
+            align = when (val v = item.opt("align")) {
+                null, org.json.JSONObject.NULL -> null
+                is String -> v
+                else -> ""
+            },
         )
     }
 }

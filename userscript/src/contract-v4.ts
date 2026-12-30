@@ -69,6 +69,9 @@ export interface LayoutFormField {
   options?: string[];
   rect: { x: number; y: number; width: number; height: number };
   label?: string;
+  fontSize?: number;
+  color?: string;
+  align?: "left" | "center" | "right";
 }
 
 export function safeSourceUrl(value: string): string {

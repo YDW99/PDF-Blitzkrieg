@@ -3,6 +3,11 @@
 package dev.pdfblitzkrieg.core
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSFloat
@@ -15,6 +20,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceEntry
@@ -80,6 +86,7 @@ internal object PdfSemanticPostProcessor {
             throw ContractException("Form post-processing requires an initialized PDFBox resource context")
         }
         val memory = MemoryUsageSetting.setupMixed(8L * 1024 * 1024).setTempDir(workDirectory)
+        val typeface: Typeface? = runCatching { VisualTextFont.regular(context?.assets) }.getOrNull() ?: Typeface.DEFAULT
 
         val expectedOutlines = mutableListOf<ExpectedOutline>()
         val expectedFields = mutableListOf<ExpectedField>()
@@ -119,7 +126,9 @@ internal object PdfSemanticPostProcessor {
             if (pages.any { it.formFields.isNotEmpty() }) {
                 val acroForm = PDAcroForm(document)
                 document.documentCatalog.setAcroForm(acroForm)
-                acroForm.needAppearances = true
+                // We write deterministic vector glyph-outline /AP streams for text/dropdown and vector /AP for buttons.
+                // Setting NeedAppearances=false stops viewers from repainting fields with their own borders/blue fills/Helvetica on open.
+                acroForm.needAppearances = false
                 acroForm.defaultAppearance = "/Helv 10 Tf 0 g"
                 val defaultResources = PDResources()
                 defaultResources.put(COSName.getPDFName("Helv"), PDType1Font.HELVETICA)
@@ -163,9 +172,21 @@ internal object PdfSemanticPostProcessor {
                         // Write /V directly instead of setValue() so AcroForm NeedAppearances does not trigger
                         // Helvetica-only appearance reconstruction (which rejects CJK values). Viewers render
                         // text/dropdown values from NeedAppearances + /DA; buttons also get explicit vector /AP.
-                        if (field is PDVariableText) field.defaultAppearance = "/Helv 10 Tf 0 g"
+                        // Strip /MK background/border hints so viewers never paint a field highlight fill/border over our DOM borders.
+                        dict.removeItem(COSName.getPDFName("MK"))
+                        val fontPt = effectiveFontPt(f, pdRect.height)
+                        val fg = parseAppearanceColor(f.colorHex)
+                        if (field is PDVariableText) {
+                            field.defaultAppearance = "/Helv ${fmtPdf(fontPt)} Tf ${fg.daColorTokens()}"
+                            field.q = when (f.align) {
+                                "center" -> 1
+                                "right" -> 2
+                                else -> 0
+                            }
+                        }
                         val expectedValue: String = when (f.fieldType) {
                             "text" -> {
+                                widget.appearance = textLikeAppearanceDictionary(document, pdRect, f.value, fontPt, fg, f.align, typeface)
                                 dict.setString(COSName.getPDFName("V"), f.value)
                                 field.getValueAsString()
                             }
@@ -186,6 +207,7 @@ internal object PdfSemanticPostProcessor {
                             }
                             "dropdown" -> {
                                 if (f.options.isNotEmpty()) (field as PDComboBox).setOptions(f.options)
+                                widget.appearance = textLikeAppearanceDictionary(document, pdRect, f.value, fontPt, fg, f.align, typeface)
                                 dict.setString(COSName.getPDFName("V"), f.value)
                                 field.getValueAsString()
                             }
@@ -207,6 +229,119 @@ internal object PdfSemanticPostProcessor {
         cancellation.throwIfCancelled()
         verify(canonicalInput, canonicalOutput, pages.size, expectedOutlines, expectedFields, memory, cancellation)
         return OutlineFormWriteResult(expectedOutlines.size, expectedFields.size)
+    }
+
+    private data class AppearanceColor(val r: Float, val g: Float, val b: Float, val alpha: Float) {
+        fun daColorTokens(): String = "${fmtPdf(r)} ${fmtPdf(g)} ${fmtPdf(b)} rg"
+    }
+
+    private fun parseAppearanceColor(hex: String): AppearanceColor {
+        val clean = hex.trim()
+        val fallback = AppearanceColor(0f, 0f, 0f, 1f)
+        if (!Regex("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$").matches(clean)) return fallback
+        return runCatching {
+            if (clean.length == 9) {
+                AppearanceColor(
+                    clean.substring(3, 5).toInt(16) / 255f,
+                    clean.substring(5, 7).toInt(16) / 255f,
+                    clean.substring(7, 9).toInt(16) / 255f,
+                    clean.substring(1, 3).toInt(16) / 255f,
+                )
+            } else {
+                AppearanceColor(
+                    clean.substring(1, 3).toInt(16) / 255f,
+                    clean.substring(3, 5).toInt(16) / 255f,
+                    clean.substring(5, 7).toInt(16) / 255f,
+                    1f,
+                )
+            }
+        }.getOrDefault(fallback)
+    }
+
+    private fun effectiveFontPt(f: PreparedFormField, height: Float): Float {
+        val requested = if (f.fontSizePt.isFinite() && f.fontSizePt > 0f) f.fontSizePt else height * 0.52f
+        return requested.coerceIn(5f, (height * 0.82f).coerceAtLeast(6f))
+    }
+
+    private fun textLikeAppearanceDictionary(
+        document: PDDocument,
+        pdRect: PDRectangle,
+        value: String,
+        fontPt: Float,
+        color: AppearanceColor,
+        align: String,
+        typeface: Typeface?,
+    ): PDAppearanceDictionary {
+        val stream = writeTextAppearance(document, pdRect, value, fontPt, color, align, typeface)
+        return PDAppearanceDictionary().apply { normalAppearance = PDAppearanceEntry(stream.cosObject) }
+    }
+
+    /**
+     * Initial /AP appearance for text/dropdown widgets: draws the value with the bundled OTF Typeface
+     * (exact DOM font size, color, alignment, 3x supersampling) onto a transparent ARGB bitmap embedded
+     * with LosslessFactory (preserving SMask alpha). No background/border is painted into /AP so the DOM
+     * control background/border from layout stays visible and viewers don't repaint with Helvetica boxes.
+     */
+    private fun writeTextAppearance(
+        document: PDDocument,
+        pdRect: PDRectangle,
+        value: String,
+        fontPt: Float,
+        color: AppearanceColor,
+        align: String,
+        typeface: Typeface?,
+    ): PDAppearanceStream {
+        val width = pdRect.width.coerceAtLeast(1f)
+        val height = pdRect.height.coerceAtLeast(1f)
+        val stream = PDAppearanceStream(document)
+        stream.bBox = PDRectangle(0f, 0f, width, height)
+
+        val scale = minOf(3f, 2048f / width, 2048f / height).coerceAtLeast(0.5f)
+        val bmpW = (width * scale).roundToInt().coerceIn(2, 2048)
+        val bmpH = (height * scale).roundToInt().coerceIn(2, 2048)
+        val bitmap = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            val cleanText = value.filter { it.code >= 0x20 && it.code != 0x7f }.take(2_000)
+            if (cleanText.isNotEmpty()) {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+                    textSize = fontPt * scale
+                    this.typeface = typeface ?: Typeface.DEFAULT
+                    this.color = Color.argb(
+                        (color.alpha * 255f).roundToInt().coerceIn(0, 255),
+                        (color.r * 255f).roundToInt().coerceIn(0, 255),
+                        (color.g * 255f).roundToInt().coerceIn(0, 255),
+                        (color.b * 255f).roundToInt().coerceIn(0, 255),
+                    )
+                }
+                val padPt = (width * 0.05f).coerceIn(1f, 5f)
+                val availW = (width - 2f * padPt).coerceAtLeast(2f)
+                val fitChars = paint.breakText(cleanText, true, availW * scale, null).coerceAtLeast(0)
+                val drawText = cleanText.substring(0, minOf(cleanText.length, fitChars))
+                if (drawText.isNotEmpty()) {
+                    val measured = paint.measureText(drawText)
+                    val startXPt = when (align) {
+                        "center" -> ((width * scale - measured) / 2f) / scale
+                        "right" -> ((width * scale - measured) / scale) - padPt
+                        else -> padPt
+                    }.coerceAtLeast(0.5f)
+                    // Canvas coords are top-down: baseline vertically centered in widget height.
+                    val fm = paint.fontMetrics
+                    val baselineY = height / 2f - (fm.ascent + fm.descent) / (2f * scale)
+                    canvas.drawText(drawText, startXPt, baselineY, paint)
+                }
+            }
+            val xImage = LosslessFactory.createFromImage(document, bitmap)
+            val res = PDResources()
+            res.add(xImage)
+            stream.resources = res
+            PDPageContentStream(document, stream).use { cs ->
+                cs.drawImage(xImage, 0f, 0f, width, height)
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        return stream
     }
 
     private fun buttonAppearances(
@@ -256,6 +391,11 @@ internal object PdfSemanticPostProcessor {
             }
         }
         return stream
+    }
+
+    private fun fmtPdf(v: Float): String {
+        val plain = java.math.BigDecimal(v.toDouble()).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+        return if (plain == "-0") "0" else plain
     }
 
     private fun sanitizeFieldBaseName(raw: String): String {

@@ -463,4 +463,36 @@ class ContractV4Test {
             link.delete()
         }
     }
+
+    @Test fun formFieldOptionalAppearanceStylesParsedAndValidated() {
+        fun contractWithField(extra: JSONObject.() -> Unit): String {
+            val r = rootJson()
+            val f = JSONObject().put("name", "city").put("fieldType", "text").put("value", "杭州").put("rect", rectObj())
+            f.extra()
+            r.getJSONArray("pages").getJSONObject(0).getJSONArray("blocks").getJSONObject(0)
+                .put("formFields", JSONArray().put(f))
+            return r.toString()
+        }
+        val ok = ContractParser.parse(contractWithField {
+            put("fontSize", 15.5).put("color", "#1e50c8").put("align", "center")
+        })
+        val layout = ok.pages.single().blocks.single() as Block.Layout
+        val field = layout.formFields.single()
+        assertEquals(15.5, field.fontSize!!, 0.0001)
+        assertEquals("#1e50c8", field.color)
+        assertEquals("center", field.align)
+
+        val bare = ContractParser.parse(contractWithField {})
+        val bf = (bare.pages.single().blocks.single() as Block.Layout).formFields.single()
+        assertEquals(null, bf.fontSize)
+        assertEquals(null, bf.color)
+        assertEquals(null, bf.align)
+
+        expectInvalid(contractWithField { put("fontSize", 0.5) })
+        expectInvalid(contractWithField { put("fontSize", 999) })
+        expectInvalid(contractWithField { put("fontSize", "15px") })
+        expectInvalid(contractWithField { put("color", "blue") })
+        expectInvalid(contractWithField { put("color", "#12345") })
+        expectInvalid(contractWithField { put("align", "justify") })
+    }
 }

@@ -104,6 +104,9 @@ internal data class PreparedFormField(
     val options: List<String>,
     val label: String,
     val rect: RectF,
+    val fontSizePt: Float = 0f,
+    val colorHex: String = "",
+    val align: String = "left",
 )
 
 /** Outline coordinates share the exact affine slice transform used for visible elements. */
@@ -138,7 +141,12 @@ internal fun prepareLayoutFormMetadata(
         )
         if (!mapped.intersect(transform.clip)) null
         else if (mapped.width() <= 0.5f || mapped.height() <= 0.5f) null
-        else PreparedFormField(field.name, field.fieldType, field.value, field.options, field.label, mapped)
+        else PreparedFormField(
+            field.name, field.fieldType, field.value, field.options, field.label, mapped,
+            fontSizePt = field.fontSize?.let { (it * transform.scale).toFloat() } ?: 0f,
+            colorHex = field.color ?: "",
+            align = field.align ?: "left",
+        )
     }
 }
 
