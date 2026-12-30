@@ -460,11 +460,18 @@ export function capturePageWidth(document: Document): number {
     (root.scrollWidth || 0) * layoutScale(root).x,
     (body.scrollWidth || 0) * layoutScale(body).x,
   );
-  for (const element of findExpandableScrollContainers(document)) {
+  // Union native expandable shells with ALREADY-expanded pinned shells: after expansion their
+  // overflowY is "visible" so findExpandableScrollContainers alone would miss them and fall back
+  // to the viewport width (Ctrip desktop home: dropped from 1193 back down to 1070, cutting columns).
+  const shells = new Set<Element>([
+    ...findExpandableScrollContainers(document),
+    ...Array.from(document.querySelectorAll(`[${EXPAND_ATTR}="pin"]`)),
+  ]);
+  for (const element of shells) {
     const box = element.getBoundingClientRect();
     const scale = layoutScale(element).x;
     const extent = ((element.clientLeft || 0) + (element.scrollWidth || 0)) * scale;
-    width = Math.max(width, box.left + extent);
+    width = Math.max(width, box.left + extent, box.left + box.width);
   }
   return Math.ceil(width);
 }
@@ -473,8 +480,8 @@ const EXPAND_ATTR = "data-pdf-blitzkrieg-expand";
 const EXPAND_STYLE_ID = "pdf-blitzkrieg-expand-style";
 const EXPAND_WIDTH_VAR = "--pdf-blitzkrieg-expand-width";
 const EXPAND_CSS = [
-  `[${EXPAND_ATTR}="pin"]{height:auto!important;max-height:none!important;overflow-x:clip!important;overflow-y:visible!important;width:var(${EXPAND_WIDTH_VAR})!important}`,
-  `html[${EXPAND_ATTR}="root"],body[${EXPAND_ATTR}="root"]{height:auto!important;max-height:none!important;overflow-x:clip!important;overflow-y:visible!important}`,
+  `[${EXPAND_ATTR}="pin"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;width:var(${EXPAND_WIDTH_VAR})!important}`,
+  `html[${EXPAND_ATTR}="root"],body[${EXPAND_ATTR}="root"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important}`,
 ].join("\n");
 
 export interface ScrollExpansion { count: number; restore: () => void }
@@ -548,11 +555,16 @@ export function expandScrollContainers(document: Document): ScrollExpansion {
     const box = element.getBoundingClientRect();
     const style = view.getComputedStyle(element);
     const px = (value: string): number => Number.parseFloat(value) || 0;
-    // Authored widths are resolved in visual pixels even under CSS zoom, so only padding and
-    // border (computed in layout pixels) need converting when box-sizing is content-box.
-    if (style.boxSizing === "border-box") return box.width;
     const scale = layoutScale(element).x;
-    return Math.max(1, box.width - (px(style.paddingLeft) + px(style.paddingRight) + px(style.borderLeftWidth) + px(style.borderRightWidth)) * scale);
+    // Page shells also clip horizontal overflow when only their viewport-bound box.width is pinned
+    // (Ctrip's inner app scroller is 993px wide with 1116px of scroll content, hiding the right ~120px).
+    // Widen the pinned box to include the shell's horizontal scroll extent while preserving box-sizing math.
+    const borderPx = px(style.borderLeftWidth) + px(style.borderRightWidth);
+    const padPx = px(style.paddingLeft) + px(style.paddingRight);
+    const fullScrollVisualWidth = ((element.clientLeft || 0) + (element.scrollWidth || 0)) * scale;
+    const targetVisualWidth = Math.max(box.width, fullScrollVisualWidth);
+    if (style.boxSizing === "border-box") return Math.max(1, targetVisualWidth);
+    return Math.max(1, targetVisualWidth - (padPx + borderPx) * scale);
   };
   const styleElement = document.createElement("style");
   styleElement.id = EXPAND_STYLE_ID;

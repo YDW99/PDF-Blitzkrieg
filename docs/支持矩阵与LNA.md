@@ -1,6 +1,6 @@
 License: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)
 
-> **版本说明（v0.4.0-rc.1 / v0.4.0-rc.2 审查修复预发布）**：包内 App `0.4.0-rc.1`（versionCode 44）与油猴脚本 `0.4.0-rc.1`（Contract 仅 v4，桥 `contractVersions=[4]`）版本字段保持不变，审查修复版以 **SHA-256 / tag `v0.4.0-rc.2` / 分发仓新脚本提交 `999df0a485b657fb9648845c627c6236718c2087`** 区分。首轮 `rc.1` tag/prerelease 与旧 `S1`（`64a5a67dfe4d3b0694df6940833560c70a0ef2d2`）均保留未动。最新 `v0.4.0-rc.2` debug APK 证书 SHA-256 为 `f695d0baebb85fdafdc31d54d171539775ef8bfdc7a0022130f4dc513d5d9372`（本发布容器密钥库），与 `rc.1` 证书 `b75d14c0…` 及旧机 `f4454d9c…` 均不同，换证书安装需先卸载旧 debug 包。固定准出结论：**证据不足，暂不能准出/关单**。
+> **版本说明（v0.4.0-rc.5 / v0.4.0-rc.2 审查修复预发布）**：包内 App `0.4.0-rc.5`（versionCode 45）与油猴脚本 `0.4.0-rc.5`（Contract 仅 v4，桥 `contractVersions=[4]`）版本字段保持不变，审查修复版以 **SHA-256 / tag `v0.4.0-rc.2` / 分发仓新脚本提交 `999df0a485b657fb9648845c627c6236718c2087`** 区分。首轮 `rc.1` tag/prerelease 与旧 `S1`（`64a5a67dfe4d3b0694df6940833560c70a0ef2d2`）均保留未动。最新 `v0.4.0-rc.2` debug APK 证书 SHA-256 为 `f695d0baebb85fdafdc31d54d171539775ef8bfdc7a0022130f4dc513d5d9372`（本发布容器密钥库），与 `rc.1` 证书 `b75d14c0…` 及旧机 `f4454d9c…` 均不同，换证书安装需先卸载旧 debug 包。固定准出结论：**证据不足，暂不能准出/关单**。
 
 # 支持矩阵与本地网络访问（LNA）
 

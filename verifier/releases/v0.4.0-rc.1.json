@@ -1,17 +1,17 @@
 {
-  "release": "v0.4.0-rc.1",
-  "appVersion": "0.4.0-rc.1",
-  "versionCode": 44,
+  "release": "v0.4.0-rc.5",
+  "appVersion": "0.4.0-rc.5",
+  "versionCode": 45,
   "packageName": "dev.pdfblitzkrieg",
   "minSdk": "26",
   "targetSdk": "35",
   "gradleBin": "/root/.local/share/mise/installs/gradle/8.14/gradle-8.14.9/bin/gradle",
   "deviceInstrumentationRequired": false,
   "script": {
-    "version": "0.4.0-rc.1",
-    "sha256": "e6369e822e09e6ccfaf5808d5b99ed25b230a4fc601c3a4c91f7a5d9f3b08d04",
-    "bytes": 501973,
-    "gitBlob": "d8b651ddda0c2867878bbb2aeecd3a38dbd51bbf",
+    "version": "0.4.0-rc.5",
+    "sha256": "f8661497b578a3dfbb1456ac213df7afa1d63c8d73d8417acffc0ce22ec20179",
+    "bytes": 502412,
+    "gitBlob": "3abf25a96f6286e1c7dfa3c1c50f158597afe95d",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,18 +29,18 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "5a555b7c2b1bf5110022ba9da8ea897a5513b18b87b903b17a40779a7e3c6bab",
-    "bytes": 20571406,
-    "certSha256": "bf634af8860f102b9ab9b5fe6c2ab0c89a8a5b44715f567e6b938ef55c3b9247",
+    "sha256": "3ff3a6f49c79583bfde4a2041a729405a0253e5fb4e9c8ff78058a291afd959e",
+    "bytes": 20571486,
+    "certSha256": "ad0db4b0ff4418e86a53208297d499529cada5c61aa70656338f8f7d0173c18f",
     "packageName": "dev.pdfblitzkrieg",
-    "versionCode": "44",
-    "appVersion": "0.4.0-rc.1",
+    "versionCode": "45",
+    "appVersion": "0.4.0-rc.5",
     "minSdk": "26",
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/396-v040-clean-build-result.json",
-    "apk": "/tmp/pdfb-v040-clean-ws-r10-396/app/build/outputs/apk/debug/app-debug.apk",
+    "buildResult": "/workspace/verifier/runs/400-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-r5-400/app/build/outputs/apk/debug/app-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
@@ -269,8 +269,8 @@
     ]
   },
   "scriptTests": {
-    "tests": 351,
-    "pass": 351,
+    "tests": 354,
+    "pass": 354,
     "fail": 0,
     "skipped": 0
   },
@@ -291,5 +291,5 @@
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
   "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
-  "containerRebuildNote": "Local clean build 396-v040 (ws=/tmp/pdfb-v040-clean-ws-r10-396, localOk=true, 113 inputs including new PdfFormAppearanceTest.kt), benchmark 395-v040-run-benchmark-v2, official verify_release 397-v040, npm install gate 398-v040-verify-node-modules-install. Local 396 APK and script NOT uploaded to any prerelease. Published rc.1/rc.2/rc.3 tags/assets and distribution repo unchanged."
+  "containerRebuildNote": "v0.4.0-rc.5 (versionName 0.4.0-rc.5, versionCode 45, bridge EXPECTED_SCRIPT_VERSION & script @version/SCRIPT_VERSION all 0.4.0-rc.5): fixes Ctrip desktop horizontal right-side truncation by widening pinned page-shell scroll width and unioning pinned shells in capturePageWidth. Local clean build 400-v040 (ws=/tmp/pdfb-v040-clean-ws-r5-400, localOk=true, 113 inputs), benchmark 399-v040, verify_release 401-v040, npm install gate 402-v040. Published rc.1-rc.4 tags/assets and earlier dist scriptCommits are not modified by this build."
 }

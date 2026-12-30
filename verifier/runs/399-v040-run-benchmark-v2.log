@@ -1,0 +1,28 @@
+UTC start: 2026-12-30T21:02:42.761Z
+COMMAND: /tmp/v040-venv/bin/python run_benchmark_v2.py
+Note: /workspace/benchmark/v040/java/RasterPdfTool.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+{
+  "localVerificationAllPassed": true,
+  "localChecksSummary": {
+    "samplesTotal": 9,
+    "samplesPassed": 9,
+    "negativesTotal": 4,
+    "negativesPassed": 4,
+    "modeSurfaceChecksPassed": 4,
+    "modeSurfaceChecksTotal": 4
+  },
+  "w2SpikeDecision": "W2_GO",
+  "modeAndSurfaceChecks": {
+    "pCapSmallCapTruncationLedgered": true,
+    "noTrustedSurfaceFailsClosedWithCode": true,
+    "cleanPageNoFalseRiskPrompt": true,
+    "canvasPageRiskDetectedInBrowser": true
+  },
+  "releaseGateConclusion": "证据不足，暂不能准出/关单",
+  "failedSamples": [],
+  "failedNegatives": []
+}
+
+UTC end: 2026-12-30T21:04:00.935Z
+EXIT_CODE=0
