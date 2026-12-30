@@ -234,7 +234,7 @@ class PdfSemanticPostProcessorTest {
         val r2 = "a".repeat(299) + "😀" // 301 units -> truncated to 299 before emoji
         val r3 = "😀".repeat(150) // 300 units of valid surrogate pairs
         val expectedTitles = listOf(
-            "\uFFFD", "\uFFFD", "前\uFFFD后", "前\uFFFD后", r1, r2, r3, "子\uFFFD项",
+            "\uFFFD", "\uFFFD", "前\uFFFD后", "前\uFFFD后", r1, "a".repeat(299), r3, "子\uFFFD项",
         )
         val inputs = listOf("\uD800", "\uDC00", "前\uD83D后", "前\uDE00后", r1, r2, r3)
         val outlines = ArrayList<PreparedOutline>()
