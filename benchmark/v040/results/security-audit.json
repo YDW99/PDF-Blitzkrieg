@@ -199,7 +199,7 @@
         "verifier/tool/cve_scan.py",
         "benchmark/v040/results/cve-scan.json"
       ],
-      "notes": "实测 OSV 复扫：runtime 0 漏洞、可执行编译/测试类路径 0 漏洞，锁文件 SHA-256 与当前 lockfile 匹配；脚本保留 65 条仅元数据与 Gradle _internal 内部配置的残余记录并逐条列出 configurations（SPEC §9.3 如实披露，未宣称 lockfile 文本零命中）。"
+      "notes": "实测 OSV 复扫：runtime 0 漏洞、可执行编译/单测类路径（runtime + build-or-test）0 漏洞，锁文件集合与 SHA-256（含新增锁文件集合校验）与当前 lockfile 匹配；保留 65 条 Gradle _internal/*DependenciesMetadata 残余记录作为【不计入 --fail-on-executable-vuln 门禁的残余风险】逐条披露 configurations（excludedResidualRisk.includedInExecutableGate=false、mayExecuteOnHostInUtpTasks=true：其中 _internal-unified-test-platform-* 等会解析在仪器测试宿主加载执行的 UTP host plugins，不打入 APK 但并非仅在元数据阶段出现；SPEC §9.3 同步如实披露）。"
     },
     {
       "id": "SD-11",
@@ -349,7 +349,7 @@
         "benchmark/v040/results/cve-scan.json",
         "verifier/tool/cve_scan.py"
       ],
-      "notes": "首扫真发现并修复了打进 APK 的 BouncyCastle 1.72（13 个 CVE）与测试 guava/org.json、构建工具链 npm 漏洞；最终 runtime 与可执行类路径 OSV 0 命中（核验 runtimeGavsSha256 与当前 runtime-gavs 文件原始字节哈希一致且 lockFileSha256 匹配）。元数据与 Gradle _internal 内部配置的残余记录全量披露于 cve-scan.json 与 SPEC §9.3（不进 APK、不加载执行）。"
+      "notes": "首扫真发现并修复了打进 APK 的 BouncyCastle 1.72（13 个 CVE）与测试 guava/org.json、构建工具链 npm 漏洞；最终 runtime 与纳入门禁的 build-or-test 可执行类路径 OSV 0 命中（核验 runtimeGavsSha256 与当前 runtime-gavs 文件原始字节哈希一致，且当前 Gradle/npm 锁文件集合与哈希全部与报告匹配）。Gradle _internal/*DependenciesMetadata 残余记录全量披露于 cve-scan.json、excludedResidualRisk 与 SPEC §9.3：不进 APK，但 _internal-unified-test-platform-* 会解析在仪器测试宿主进程执行的 UTP host plugins，属于明确保留排除出可执行硬门禁的残余风险（非‘从不执行’）。"
     },
     {
       "id": "A07",

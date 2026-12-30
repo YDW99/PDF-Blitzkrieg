@@ -30,6 +30,12 @@ EXACT_FILES = (
     "userscript/tsconfig.json",
     "userscript/scripts/build.mjs",
     "core/tools/visual_text_font_source.json",
+    # #112: dependency lockfiles directly change resolved build/test classpaths (lockAllConfigurations).
+    "app/gradle.lockfile",
+    "core/gradle.lockfile",
+    "bridge/gradle.lockfile",
+    "benchmark/runner/gradle.lockfile",
+    "benchmark/inspector/gradle.lockfile",
 )
 
 

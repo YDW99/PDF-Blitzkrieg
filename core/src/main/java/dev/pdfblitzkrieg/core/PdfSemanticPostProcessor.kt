@@ -93,7 +93,9 @@ internal object PdfSemanticPostProcessor {
                 pages.forEachIndexed { pageIndex, written ->
                     cancellation.throwIfCancelled()
                     for (entry in written.outlines) {
-                        val title = truncateUtf16Safe(entry.title, Limits.MAX_OUTLINE_TITLE_CHARS)
+                        // #100: PDFBox UTF-16BE PDF strings replace lone surrogates; normalize before writing and
+                        // record the exact value PDFBox read back so verify() expectation matches persisted bytes.
+                        val title = truncateUtf16Safe(sanitizePdfTextSurrogates(entry.title), Limits.MAX_OUTLINE_TITLE_CHARS)
                         val item = PDOutlineItem()
                         item.title = title
                         val pdfTop = (geometry.pageHeight - entry.top).roundToInt().coerceIn(0, geometry.pageHeight)
@@ -105,7 +107,7 @@ internal object PdfSemanticPostProcessor {
                         val parentItem = stack.lastOrNull()?.second
                         if (parentItem == null) rootOutline.addLast(item) else parentItem.addLast(item)
                         stack.add(entry.level to item)
-                        expectedOutlines += ExpectedOutline(title, parentItem?.title, pageIndex, pdfTop)
+                        expectedOutlines += ExpectedOutline(item.title, parentItem?.title, pageIndex, pdfTop)
                     }
                 }
                 document.documentCatalog.setDocumentOutline(rootOutline)
@@ -266,6 +268,45 @@ internal object PdfSemanticPostProcessor {
             }
         }
         return out.toString().ifEmpty { "field" }
+    }
+
+    /** Replace unpaired UTF-16 surrogate code units with U+FFFD while keeping valid surrogate pairs intact. */
+    private fun sanitizePdfTextSurrogates(value: String): String {
+        if (value.isEmpty()) return value
+        var needsCopy = false
+        for (i in value.indices) {
+            val ch = value[i]
+            if (ch.isHighSurrogate()) {
+                if (i + 1 < value.length && value[i + 1].isLowSurrogate()) continue
+                needsCopy = true
+                break
+            }
+            if (ch.isLowSurrogate()) {
+                needsCopy = true
+                break
+            }
+        }
+        if (!needsCopy) return value
+        val sb = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            val ch = value[i]
+            when {
+                ch.isHighSurrogate() && i + 1 < value.length && value[i + 1].isLowSurrogate() -> {
+                    sb.append(ch).append(value[i + 1])
+                    i += 2
+                }
+                ch.isSurrogate() -> {
+                    sb.append('\uFFFD')
+                    i++
+                }
+                else -> {
+                    sb.append(ch)
+                    i++
+                }
+            }
+        }
+        return sb.toString()
     }
 
     private fun uniqueFieldName(base: String, used: MutableSet<String>): String {

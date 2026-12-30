@@ -893,7 +893,11 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
         if isinstance(tbc, (int, float)) and not isinstance(tbc, bool) and tbc > 0:
             errors.append(f"contract-geometry PASS contradicts textBboxCrossings={tbc} > 0")
 
-    resources = c.get("resources") or {}
+    # #95: only missing key or None defaults to {}; explicit []/""/false must fail type check like Android.
+    if "resources" not in c or c["resources"] is None:
+        resources = {}
+    else:
+        resources = c["resources"]
     if not isinstance(resources, dict):
         errors.append("resources must be an object")
         resources = {}
@@ -911,6 +915,8 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
         return errors
     dest_ids = set()
     goto_ids = []
+    total_headings = 0
+    total_form_fields = 0
     for pi, pg in enumerate(pages):
         page_heading_count = 0
         page_form_count = 0
@@ -922,6 +928,13 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
             errors.append(f"page {pi} cumulative layout headings {page_heading_count} exceeds 200")
         if page_form_count > 200:
             errors.append(f"page {pi} cumulative layout formFields {page_form_count} exceeds 200")
+        # #96: Kotlin Limits.MAX_LAYOUT_HEADINGS / MAX_LAYOUT_FORM_FIELDS are also capped at 2,000 per contract.
+        total_headings += page_heading_count
+        total_form_fields += page_form_count
+        if total_headings > 2_000:
+            errors.append(f"contract total layout headings {total_headings} exceeds 2000")
+        if total_form_fields > 2_000:
+            errors.append(f"contract total layout formFields {total_form_fields} exceeds 2000")
         for b in pg.get("blocks") or []:
             if b.get("type") != "layout":
                 continue

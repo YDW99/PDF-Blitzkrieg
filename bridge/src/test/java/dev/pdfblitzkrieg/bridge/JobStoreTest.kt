@@ -301,7 +301,10 @@ class JobStoreTest {
             override fun isTerminated() = shutdown
             override fun awaitTermination(timeout: Long, unit: TimeUnit) = shutdown
         }
-        val store = JobStore(RecordingOutput(), executor = manualExecutor, jobTimeoutMs = 10_000, auditStore = audit)
+        // #98: inject a non-firing scheduler so the 10s watchdog cannot pre-empt queued cancellation on slow
+        // CI hosts; bounded join()/await() below still detect deadlocks. (#99) The 30-round gate race remains
+        // non-deterministic by design (no test-only hook added to production JobStore.run).
+        val store = JobStore(RecordingOutput(), executor = manualExecutor, jobTimeoutMs = 10_000, scheduler = nonFiringScheduler(), auditStore = audit)
         stores += store
         store.generator = { _, _, _, task ->
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
@@ -330,6 +333,25 @@ class JobStoreTest {
             assertEquals("round $round audit state must equal final CANCELLED state", job.state.name, settled[0].getString("state"))
             assertEquals("CANCELLED", settled[0].getString("state"))
         }
+    }
+
+    private fun nonFiringScheduler(): java.util.concurrent.ScheduledExecutorService {
+        val pool = object : java.util.concurrent.ScheduledThreadPoolExecutor(1) {
+            override fun schedule(command: Runnable, delay: Long, unit: TimeUnit): java.util.concurrent.ScheduledFuture<*> {
+                return object : java.util.concurrent.ScheduledFuture<Any?> {
+                    @Volatile private var cancelled = false
+                    override fun cancel(mayInterruptIfRunning: Boolean): Boolean { cancelled = true; return true }
+                    override fun isCancelled() = cancelled
+                    override fun isDone() = cancelled
+                    override fun get(): Any? = null
+                    override fun get(timeout: Long, unit: TimeUnit): Any? = null
+                    override fun getDelay(unit: TimeUnit): Long = unit.convert(1, TimeUnit.DAYS)
+                    override fun compareTo(other: java.util.concurrent.Delayed): Int = 0
+                }
+            }
+        }
+        pool.prestartCoreThread()
+        return pool
     }
 
     private fun store(output: RecordingOutput, timeoutMs: Long = 5_000) = JobStore(output, jobTimeoutMs = timeoutMs).also { stores += it }

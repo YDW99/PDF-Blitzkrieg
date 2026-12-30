@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 YDW99
 import type { ExtractionResult } from "./extractor";
-import { collectLayoutFormFields, collectStructuredLinks, layoutStructuredLinks } from "./structured";
+import { collectLayoutFormFields, collectStructuredLinks, layoutStructuredLinks, ownerSliceIndexInSlices } from "./structured";
 import type { StructuredLink, StructuredText } from "./structured";
 import { textNodeLines, visibleTextParent } from "./visual";
 import type { CaptureOptions } from "./visual";
@@ -35,18 +35,23 @@ export const MAX_RASTER_LAYOUT_ELEMENTS_TOTAL = 30_000;
 export const MAX_RASTER_LAYOUT_TEXT_CHARS = 600_000;
 
 /**
- * #77: Deterministically apply layout element/text budgets to one slice's raster underlay texts,
- * reserving one element slot for the raster image element when present. Cross-slice counters
- * (laidOutElements / laidOutTextChars) only include already-admitted slices.
+ * #77/#108: Deterministically apply layout element/text budgets to one slice's raster underlay texts.
+ * Reserves 1 element slot for THIS slice's raster image (when present and allowed) AND `futureRasterReserve`
+ * slots for all remaining planned slices' raster images so cumulative layout elements never exceed 30,000.
+ * `emitRaster` is false when the global element budget cannot even hold this slice's raster image slot.
  */
 export function applyRasterUnderlayBudget(
   candidates: StructuredText[],
   hasRasterImage: boolean,
   laidOutElements = 0,
   laidOutTextChars = 0,
-): { kept: StructuredText[]; omitted: number; textChars: number } {
-  const reserved = hasRasterImage ? 1 : 0;
-  const pageRoom = MAX_RASTER_LAYOUT_ELEMENTS_PER_PAGE - reserved;
+  futureRasterReserve = 0,
+): { kept: StructuredText[]; omitted: number; textChars: number; emitRaster: boolean } {
+  const futureReserve = Math.max(0, Math.floor(futureRasterReserve));
+  const budgetAfterPrior = Math.max(0, MAX_RASTER_LAYOUT_ELEMENTS_TOTAL - laidOutElements);
+  const emitRaster = Boolean(hasRasterImage) && budgetAfterPrior - futureReserve >= 1;
+  const reserved = (emitRaster ? 1 : 0) + futureReserve;
+  const pageRoom = MAX_RASTER_LAYOUT_ELEMENTS_PER_PAGE - (hasRasterImage ? 1 : 0);
   const totalRoom = Math.max(0, MAX_RASTER_LAYOUT_ELEMENTS_TOTAL - laidOutElements - reserved);
   const pageLimit = Math.max(0, Math.min(pageRoom, totalRoom));
   let textRoomLeft = Math.max(0, MAX_RASTER_LAYOUT_TEXT_CHARS - laidOutTextChars);
@@ -62,7 +67,7 @@ export function applyRasterUnderlayBudget(
     textChars += item.text.length;
     textRoomLeft -= item.text.length;
   }
-  return { kept, omitted, textChars };
+  return { kept, omitted, textChars, emitRaster };
 }
 const MAX_DOCUMENT_FRAMES = 400;
 const MAX_DETAILS_EXPAND = 500;
@@ -374,24 +379,30 @@ export async function captureVisualCompleteDocument(document: Document, options:
   freezeStyle.textContent = "*,*::before,*::after{animation-play-state:paused!important;transition:none!important}";
   (document.head || document.documentElement).appendChild(freezeStyle);
 
-  // #2: hide script UI before fixed->absolute conversion and before any screenshot.
+  // #2/#93: hide script UI ONLY inside each screenshot call so PDF never includes our UI, while keeping
+  // the cancel button (#pdf-blitzkrieg-generate) visible and clickable between screenshots and during encoding.
   const uiHideStyle = document.createElement("style");
   uiHideStyle.setAttribute("data-pdf-blitzkrieg-hide-ui", "1");
   uiHideStyle.textContent = `${OWN_UI_SELECTOR}{display:none!important}`;
-  (document.head || document.documentElement).appendChild(uiHideStyle);
-
-  const uiRestores: Array<() => void> = [];
-  for (const el of Array.from(document.querySelectorAll(OWN_UI_SELECTOR))) {
-    const htmlEl = el as HTMLElement;
-    if (!htmlEl.style) continue;
-    const oldDisplay = htmlEl.style.getPropertyValue("display");
-    const oldPriority = htmlEl.style.getPropertyPriority("display");
-    htmlEl.style.setProperty("display", "none", "important");
-    uiRestores.push(() => {
-      if (oldDisplay) htmlEl.style.setProperty("display", oldDisplay, oldPriority);
-      else htmlEl.style.removeProperty("display");
-    });
-  }
+  const withOwnUiHidden = async <T>(run: () => Promise<T>): Promise<T> => {
+    const saved: Array<{ el: HTMLElement; display: string; priority: string }> = [];
+    (document.head || document.documentElement).appendChild(uiHideStyle);
+    for (const el of Array.from(document.querySelectorAll(OWN_UI_SELECTOR))) {
+      const htmlEl = el as HTMLElement;
+      if (!htmlEl.style) continue;
+      saved.push({ el: htmlEl, display: htmlEl.style.getPropertyValue("display"), priority: htmlEl.style.getPropertyPriority("display") });
+      htmlEl.style.setProperty("display", "none", "important");
+    }
+    try {
+      return await run();
+    } finally {
+      for (const s of saved) {
+        if (s.display) s.el.style.setProperty("display", s.display, s.priority);
+        else s.el.style.removeProperty("display");
+      }
+      if (uiHideStyle.parentNode) uiHideStyle.parentNode.removeChild(uiHideStyle);
+    }
+  };
 
   const fixedRestores: Array<() => void> = [];
   const stickyRestores: Array<() => void> = [];
@@ -410,32 +421,65 @@ export async function captureVisualCompleteDocument(document: Document, options:
         if (!htmlEl.style) continue;
         if (cs.position === "fixed") {
           const r = htmlEl.getBoundingClientRect();
-          const oldPosition = htmlEl.style.getPropertyValue("position");
-          const oldTop = htmlEl.style.getPropertyValue("top");
-          const oldLeft = htmlEl.style.getPropertyValue("left");
-          const posPri = htmlEl.style.getPropertyPriority("position");
-          const topPri = htmlEl.style.getPropertyPriority("top");
-          const leftPri = htmlEl.style.getPropertyPriority("left");
+          // #94: position:absolute resolves against nearest positioned/transform-containing ancestor,
+          // whereas position:fixed resolves against viewport (or transform containing block). Convert
+          // document-space coordinates into the absolute containing block's padding box and preserve
+          // original size (clearing right/bottom so retained insets cannot stretch/shift the element).
+          const nonNone = (v: string | undefined | null): boolean => Boolean(v && v !== "none" && v !== "");
+          const isTransformCb = (st: CSSStyleDeclaration): boolean =>
+            nonNone(st.transform) || nonNone(st.filter) || nonNone(st.perspective) ||
+            /transform|filter|perspective/.test(st.willChange || "") ||
+            Boolean(st.contain && /\b(layout|paint|strict|content)\b/.test(st.contain));
+          let cbEl: HTMLElement | null = null;
+          let anc = htmlEl.parentElement;
+          while (anc && anc !== document.documentElement) {
+            let acs: CSSStyleDeclaration;
+            try { acs = view.getComputedStyle(anc); } catch { break; }
+            if ((acs.position && acs.position !== "static") || isTransformCb(acs)) { cbEl = anc; break; }
+            anc = anc.parentElement;
+          }
+          const docLeft = r.left + view.scrollX;
+          const docTop = r.top + view.scrollY;
+          let absLeft = docLeft, absTop = docTop;
+          if (cbEl) {
+            const cbRect = cbEl.getBoundingClientRect();
+            const cbStyle = view.getComputedStyle(cbEl);
+            const borderL = Number.parseFloat(cbStyle.borderLeftWidth) || 0;
+            const borderT = Number.parseFloat(cbStyle.borderTopWidth) || 0;
+            absLeft = docLeft - (cbRect.left + view.scrollX + borderL);
+            absTop = docTop - (cbRect.top + view.scrollY + borderT);
+          }
+          const props = ["position", "top", "left", "right", "bottom", "width", "height"] as const;
+          const savedProps = props.map(p => ({ p, v: htmlEl.style.getPropertyValue(p), pri: htmlEl.style.getPropertyPriority(p) }));
+          const px = (n: number): string => `${Math.round(n * 1000) / 1000}px`;
           htmlEl.style.setProperty("position", "absolute", "important");
-          htmlEl.style.setProperty("top", `${r.top + view.scrollY}px`, "important");
-          htmlEl.style.setProperty("left", `${r.left + view.scrollX}px`, "important");
+          htmlEl.style.setProperty("top", px(absTop), "important");
+          htmlEl.style.setProperty("left", px(absLeft), "important");
+          htmlEl.style.setProperty("right", "auto", "important");
+          htmlEl.style.setProperty("bottom", "auto", "important");
+          htmlEl.style.setProperty("width", px(Math.max(0.5, r.width)), "important");
+          htmlEl.style.setProperty("height", px(Math.max(0.5, r.height)), "important");
           fixedRestores.push(() => {
-            if (oldPosition) htmlEl.style.setProperty("position", oldPosition, posPri); else htmlEl.style.removeProperty("position");
-            if (oldTop) htmlEl.style.setProperty("top", oldTop, topPri); else htmlEl.style.removeProperty("top");
-            if (oldLeft) htmlEl.style.setProperty("left", oldLeft, leftPri); else htmlEl.style.removeProperty("left");
+            for (const s of savedProps) {
+              if (s.v) htmlEl.style.setProperty(s.p, s.v, s.pri); else htmlEl.style.removeProperty(s.p);
+            }
           });
         } else if (cs.position === "sticky") {
-          // #38: stickyMode="in-flow" means sticky chrome stays at its natural document-flow position
-          // (position:relative; top:auto) instead of sticking to viewport top on every scrolled frame.
-          const oldPosition = htmlEl.style.getPropertyValue("position");
-          const oldTop = htmlEl.style.getPropertyValue("top");
-          const posPri = htmlEl.style.getPropertyPriority("position");
-          const topPri = htmlEl.style.getPropertyPriority("top");
+          // #38/#101/#102: stickyMode="in-flow": position:relative with ALL insets auto (left/right/bottom
+          // must also be cleared so they cannot shift via relative offset rules) and z-index:0 when the
+          // computed z-index was auto so sticky's stacking context is preserved for its z-indexed children.
+          const stickyProps = ["position", "top", "right", "bottom", "left", "z-index"] as const;
+          const savedSticky = stickyProps.map(p => ({ p, v: htmlEl.style.getPropertyValue(p), pri: htmlEl.style.getPropertyPriority(p) }));
           htmlEl.style.setProperty("position", "relative", "important");
           htmlEl.style.setProperty("top", "auto", "important");
+          htmlEl.style.setProperty("right", "auto", "important");
+          htmlEl.style.setProperty("bottom", "auto", "important");
+          htmlEl.style.setProperty("left", "auto", "important");
+          if (!cs.zIndex || cs.zIndex === "auto") htmlEl.style.setProperty("z-index", "0", "important");
           stickyRestores.push(() => {
-            if (oldPosition) htmlEl.style.setProperty("position", oldPosition, posPri); else htmlEl.style.removeProperty("position");
-            if (oldTop) htmlEl.style.setProperty("top", oldTop, topPri); else htmlEl.style.removeProperty("top");
+            for (const s of savedSticky) {
+              if (s.v) htmlEl.style.setProperty(s.p, s.v, s.pri); else htmlEl.style.removeProperty(s.p);
+            }
           });
         }
       }
@@ -507,7 +551,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
         const targetScroll = Math.max(0, Math.min(y, capturedCssHeight - vpCssH));
         view.scrollTo(0, targetScroll);
         await wait(30);
-        const frame = await provider.captureViewport({ scrollX: 0, scrollY: targetScroll, width: cssWidth, height: Math.ceil(vpCssH) });
+        const frame = await withOwnUiHidden(() => provider.captureViewport({ scrollX: 0, scrollY: targetScroll, width: cssWidth, height: Math.ceil(vpCssH) }));
         if (!frame || !frame.dataUrl || frame.width < 1 || frame.height < 1) throw new Error("TRUSTED_FRAME_INVALID");
         const actualSy = Number.isFinite(frame.scrollY) ? frame.scrollY : targetScroll;
         const vpH = frame.viewportHeight || frame.height / (frame.width / (frame.viewportWidth || cssWidth));
@@ -536,7 +580,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
         if (options.shouldCancel?.()) throw new Error("CANCELLED");
         view.scrollTo(0, y);
         await wait(30);
-        const frame = await provider.captureViewport({ scrollX: 0, scrollY: y, width: cssWidth, height: Math.ceil(vpH) });
+        const frame = await withOwnUiHidden(() => provider.captureViewport({ scrollX: 0, scrollY: y, width: cssWidth, height: Math.ceil(vpH) }));
         if (!frame || !frame.dataUrl || frame.width < 1 || frame.height < 1) throw new Error("TRUSTED_FRAME_INVALID");
         const actualSy = Number.isFinite(frame.scrollY) ? frame.scrollY : y;
         const origVpH = frame.viewportHeight || frame.height / (frame.width / (frame.viewportWidth || cssWidth)) || vpH;
@@ -676,8 +720,12 @@ export async function captureVisualCompleteDocument(document: Document, options:
     const pages: ExtractionResult["contract"]["pages"] = [];
     let blankUniformSlices = 0;
     let budgetOmittedSlices = 0;
+    // #109: precompute unique half-open slice ownership for raster headings and form fields too.
+    const headingOwnerSlice = headings.map(h => ownerSliceIndexInSlices(slicesPlan, h.docY));
+    const formOwnerSlice = overlayForms.items.map(item => ownerSliceIndexInSlices(slicesPlan, item.docY));
     let cappedHeadingsForms = 0;
     let omittedUnderlayBudget = 0;
+    let rasterElementBudgetOmitted = 0;
     let outOfBoundsFormFields = 0;
     let laidOutElementTotal = 0;
     let laidOutTextCharTotal = 0;
@@ -766,26 +814,31 @@ export async function captureVisualCompleteDocument(document: Document, options:
           copy.width = Math.max(1, Math.round(Math.min(t.width, cssWidth - t.x) * 1000) / 1000);
           underlayCandidates.push(copy as unknown as StructuredText);
         }
+        // #108: reserve 1 future raster slot for each remaining planned slice so cumulative elements stay <=30,000.
         const underlayBudget = applyRasterUnderlayBudget(
           underlayCandidates,
           Boolean(encoded.resource),
           laidOutElementTotal,
           laidOutTextCharTotal,
+          Math.max(0, slicesPlan.length - 1 - i),
         );
         const underlay = underlayBudget.kept;
+        const emitRaster = Boolean(encoded.resource) && underlayBudget.emitRaster;
 
         const pageHeadings: LayoutHeading[] = [];
         let pageCappedHere = 0;
-        for (const h of headings) {
-          if (h.docY < s.top - 0.5 || h.docY >= s.top + sliceH) continue;
+        for (let hi = 0; hi < headings.length; hi++) {
+          if (headingOwnerSlice[hi] !== i) continue;
+          const h = headings[hi];
           if (pageHeadings.length >= 200) { pageCappedHere++; continue; }
           pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1000) / 1000 });
         }
 
         const formFields: LayoutFormField[] = [];
         const usedFormNames = new Set<string>();
-        for (const item of overlayForms.items) {
-          if (item.docY < s.top - 0.5 || item.docY >= s.top + sliceH) continue;
+        for (let fi = 0; fi < overlayForms.items.length; fi++) {
+          if (formOwnerSlice[fi] !== i) continue;
+          const item = overlayForms.items[fi];
           const rawX = item.field.rect.x;
           const rawW = item.field.rect.width;
           const ix0 = Math.max(0, rawX);
@@ -815,7 +868,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
           type: "layout", sourceWidth: cssWidth, sourceHeight: sliceH,
           elements: [
             ...underlay,
-            ...(encoded.resource ? [{ type: "image" as const, ref, x: 0, y: 0, width: cssWidth, height: sliceH, role: "raster" as const, fit: "fill" as const, radius: 0 }] : []),
+            ...(emitRaster && encoded.resource ? [{ type: "image" as const, ref, x: 0, y: 0, width: cssWidth, height: sliceH, role: "raster" as const, fit: "fill" as const, radius: 0 }] : []),
           ],
           links: linkLayout.links[i] || [],
           destinations: linkLayout.destinations[i] || [],
@@ -826,14 +879,14 @@ export async function captureVisualCompleteDocument(document: Document, options:
         // #64: enforce cumulative base64 and serialized JSON budgets BEFORE admitting any resource/page/slice loss.
         // Only pure ASCII base64 strings are concatenated into resources, so entry JSON byte lengths are exact.
         const pageJsonBytes = jsonEncoder.encode(JSON.stringify(candidatePage)).length;
-        const resourceEntryJsonBytes = encoded.resource
+        const resourceEntryJsonBytes = emitRaster && encoded.resource
           ? jsonEncoder.encode(JSON.stringify(ref)).length + 1 + jsonEncoder.encode(JSON.stringify(encoded.resource)).length
           : 0;
-        const nextResourcesJsonBytes = encoded.resource
+        const nextResourcesJsonBytes = emitRaster && encoded.resource
           ? resourcesJsonBytes + resourceEntryJsonBytes + (acceptedResourceCount > 0 ? 1 : 0)
           : resourcesJsonBytes;
         const nextPagesJsonBytes = pagesJsonBytes + pageJsonBytes + (pages.length > 0 ? 1 : 0);
-        const overBase64Budget = encoded.resource !== null &&
+        const overBase64Budget = emitRaster && encoded.resource !== null &&
           acceptedResourceBase64Chars + encoded.resource.data.length > MAX_RASTER_TOTAL_RESOURCE_BASE64_CHARS;
         const overJsonBudget =
           NON_RESOURCE_JSON_RESERVE_BYTES + nextResourcesJsonBytes + nextPagesJsonBytes > MAX_RASTER_REQUEST_JSON_BYTES;
@@ -858,9 +911,9 @@ export async function captureVisualCompleteDocument(document: Document, options:
         if (isBlankUniform) blankUniformSlices++;
         cappedHeadingsForms += pageCappedHere;
         omittedUnderlayBudget += underlayBudget.omitted;
-        laidOutElementTotal += underlay.length + (encoded.resource ? 1 : 0);
+        laidOutElementTotal += underlay.length + (emitRaster ? 1 : 0);
         laidOutTextCharTotal += underlayBudget.textChars;
-        if (encoded.resource) {
+        if (emitRaster && encoded.resource) {
           resources[ref] = encoded.resource;
           acceptedResourceBase64Chars += encoded.resource.data.length;
           acceptedResourceCount++;
@@ -873,6 +926,8 @@ export async function captureVisualCompleteDocument(document: Document, options:
               reason: `Slice ${i} exceeded 5 MiB at original encoding; re-encoded${encoded.quality !== null ? ` at JPEG quality ${encoded.quality}` : " as PNG"} with bitmap pixel scale ${encoded.pixelRatio} (spatial downsampling/lossy compression; sourceWidth/sourceHeight and CSS box unchanged via fit=fill)`,
             });
           }
+        } else if (encoded.resource && !underlayBudget.emitRaster) {
+          rasterElementBudgetOmitted++;
         } else {
           budgetOmittedSlices++;
           loss({
@@ -916,6 +971,13 @@ export async function captureVisualCompleteDocument(document: Document, options:
         reason: `${omittedUnderlayBudget} raster underlay text items omitted to enforce layout budgets (4000 elements/page incl. raster image, 30000 total elements, 600000 UTF-16 text chars)`,
       });
       warnings.push(`栅格底层文本超出元素/字符预算，已省略 ${omittedUnderlayBudget} 条并记 PAGE_BUDGET_REACHED（attestation 非 PASS）`);
+    }
+    if (rasterElementBudgetOmitted > 0) {
+      loss({
+        code: "PAGE_BUDGET_REACHED", count: rasterElementBudgetOmitted, bbox: null, mechanism: "M5", severity: "warn",
+        reason: `${rasterElementBudgetOmitted} raster image(s) omitted because global 30000 layout element budget is fully used by reserved raster slots`,
+      });
+      warnings.push(`栅格图元素超出全局 30000 布局元素预算，已省略 ${rasterElementBudgetOmitted} 张栅格元素并记 PAGE_BUDGET_REACHED（attestation 非 PASS）`);
     }
     if (outOfBoundsFormFields > 0) {
       loss({
@@ -987,7 +1049,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
     const finalLosses = finalizeLosses(losses);
     const attestation = {
-      status: budgetOmittedSlices > 0 || omittedUnderlayBudget > 0 ? ("PARTIAL" as const) : ("NOT_RUN" as const),
+      status: budgetOmittedSlices > 0 || omittedUnderlayBudget > 0 || rasterElementBudgetOmitted > 0 ? ("PARTIAL" as const) : ("NOT_RUN" as const),
       scope: "reference-raster" as const,
       referenceRasterizer: "",
       dpi: 0,
@@ -1031,9 +1093,6 @@ export async function captureVisualCompleteDocument(document: Document, options:
     }
     for (let i = stickyRestores.length - 1; i >= 0; i--) {
       try { stickyRestores[i](); } catch { /* ignore */ }
-    }
-    for (let i = uiRestores.length - 1; i >= 0; i--) {
-      try { uiRestores[i](); } catch { /* ignore */ }
     }
     for (let i = detailsRestores.length - 1; i >= 0; i--) {
       try { detailsRestores[i].el.open = detailsRestores[i].open; } catch { /* ignore */ }

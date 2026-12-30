@@ -31,8 +31,14 @@ Scope labels (exact, auditable per entry via `configurations`):
   esbuild, typescript and puppeteer-core execute code on CI/developer machines. They are covered by
   `--fail-on-executable-vuln` and `cleanExecutableScopes`.
 - metadata-or-internal-tooling: Maven GAV appearing ONLY in Gradle `_internal-*` test-platform
-  configurations and/or POM-only `*DependenciesMetadata` configurations (never packaged in APK and
-  never loaded as classes by JVM unit tests or the app).
+  configurations and/or POM-only `*DependenciesMetadata` configurations. These are NOT packaged
+  into the APK and are NOT on JVM unit-test or App runtime classpaths. However, `_internal-*`
+  (especially `_internal-unified-test-platform-*`) resolves UTP host plugins (e.g. host-retention,
+  emulator-control) that CAN be loaded and executed by UTP host processes on the build machine/CI
+  during instrumented test tasks (connectedAndroidTest). They are explicitly retained as residual
+  risk EXCLUDED from the `--fail-on-executable-vuln` hard gate (policy B), disclosed per finding via
+  `configurations` and summarized in report `excludedResidualRisk` (`includedInExecutableGate=false`,
+  `mayExecuteOnHostInUtpTasks=true`).
 
 `--runtime-gavs` JSON format: a JSON array of either `"group:name:version"` (or `"group:name@version"`)
 strings, or objects `{"group": "...", "name": "...", "version": "..."}`. When omitted, it is only
@@ -40,11 +46,12 @@ accepted for repositories with no Gradle lockfile Maven dependencies (pure npm r
 npm non-dev packages form `runtime`); otherwise the scan fails closed with `RUNTIME_SCOPE_UNKNOWN`.
 
 SBOM `dependency-inventory.json` written via `--inventory-out` contains:
-`generatedAt`, `npmLockIntegrityChecked`, `gradleLockFiles`, `dependencies` (list of
+`generatedAt`, `npmLockIntegrityChecked`, `gradleLockFiles`, `npmLockFiles`, `lockFileSha256`,
+`npmLockFileSha256`, `runtimeGavsSha256`, `runtimeGavsSource`, `dependencies` (list of
 `{ecosystem, name, version, scope, sourceLocks}` sorted by `(ecosystem, name, version)`), and
 `inventorySha256` = lowercase hex SHA-256 of `json.dumps(dependencies, sort_keys=True).encode("utf-8")`
 (Python `json.dumps` defaults: `sort_keys=True`, `ensure_ascii=True`, separators `(", ", ": ")`).
-Lockfile SHA-256 map (`lockFileSha256`) and OSV response hashes are stored in the `--out` scan report.
+OSV response hashes are stored in the `--out` scan report alongside the same lockfile/runtime hashes.
 """
 import concurrent.futures
 import datetime
@@ -169,14 +176,47 @@ def merge_and_classify_dependencies(pkgs: list, runtime_gavs: set[str] | None = 
     return unique_pkgs
 
 
-def collect_dependencies(repo: Path):
-    pkgs = []
+def discover_lockfiles(repo: Path):
+    """Single source of truth for supported Gradle and npm lockfile discovery (used by scan and audit)."""
     lock_files = sorted(
         set(repo.glob("*/gradle.lockfile"))
         | set(repo.glob("*/*/gradle.lockfile"))
         | set(repo.glob("gradle.lockfile"))
         | set(repo.glob("buildscript-gradle.lockfile"))
     )
+    npm_locks = []
+    for candidate in [repo / "userscript/package-lock.json", repo / "package-lock.json", repo / "benchmark/package-lock.json"]:
+        if candidate.is_file():
+            npm_locks.append(candidate)
+    return lock_files, npm_locks
+
+
+def build_excluded_residual_risk(findings: list | None = None) -> dict:
+    """#104 policy B: explicit, machine-readable disclosure of gate-excluded _internal/metadata residual risk."""
+    items = [f for f in (findings or []) if f.get("scope") == "metadata-or-internal-tooling"]
+    internal_cfg = [f for f in items if any(str(c).startswith("_internal") for c in (f.get("configurations") or []))]
+    pure_meta = [f for f in items if f.get("configurations") and all(str(c).endswith("DependenciesMetadata") for c in (f.get("configurations") or []))]
+    return {
+        "scope": "metadata-or-internal-tooling",
+        "includedInExecutableGate": False,
+        "packagedIntoApk": False,
+        "mayExecuteOnHostInUtpTasks": True,
+        "internalConfigurationPrefix": "_internal",
+        "utpConfigurationPrefix": "_internal-unified-test-platform-",
+        "residualFindingCount": len(items),
+        "internalConfigFindingCount": len(internal_cfg),
+        "pureMetadataConfigFindingCount": len(pure_meta),
+        "note": (
+            "Gradle _internal* / *DependenciesMetadata 残余未纳入 --fail-on-executable-vuln 硬门禁（策略 B：明确保留排除并醒目标注残余风险）。"
+            "这些记录不打入 APK、不在 JVM 单测/App 类路径；但 _internal-*（尤其 _internal-unified-test-platform-*）会解析在仪器测试宿主进程"
+            "加载执行的 UTP host plugins（如 host-retention/emulator-control），并非仅在元数据阶段出现，故如实列为不计入门禁的宿主可执行残余风险。"
+        ),
+    }
+
+
+def collect_dependencies(repo: Path):
+    pkgs = []
+    lock_files, npm_locks = discover_lockfiles(repo)
     rel_locks = []
     lock_file_sha256 = {}
     for lf in lock_files:
@@ -196,11 +236,6 @@ def collect_dependencies(repo: Path):
             group, name, version = parts
             cfgs = [c for c in right.split(",") if c]
             pkgs.append({"ecosystem": "Maven", "name": f"{group}:{name}", "version": version, "cfgs": cfgs, "sourceLock": rel})
-
-    npm_locks = []
-    for candidate in [repo / "userscript/package-lock.json", repo / "package-lock.json", repo / "benchmark/package-lock.json"]:
-        if candidate.is_file():
-            npm_locks.append(candidate)
 
     npm_integrity_missing = []
     npm_total_entries = 0
@@ -289,6 +324,7 @@ def _base_report(args, gradle_locks=None) -> dict:
         "lockFileSha256": {},
         "npmLockFiles": [],
         "npmLockFileSha256": {},
+        "excludedResidualRisk": build_excluded_residual_risk([]),
         "runtimeGavsSource": getattr(args, "runtime_gavs_source_value", None) or args.runtime_gavs or "unprovided",
         "runtimeGavsSha256": getattr(args, "runtime_gavs_sha256_value", ""),
         "batchResponseSha256": [],
@@ -329,7 +365,7 @@ def main():
     parser.add_argument("--proxy", default=os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or DEFAULT_PROXY)
     parser.add_argument("--timeout", type=float, default=25.0)
     parser.add_argument("--fail-on-executable-vuln", action="store_true",
-                        help="Exit non-zero (4) if any vulnerability is found in runtime or build-or-test scope (includes npm devDependencies such as esbuild/typescript/puppeteer-core; excludes metadata-only and Gradle _internal tooling). Input/scope errors always exit non-zero regardless of this flag.")
+                        help="Exit non-zero (4) if any vulnerability is found in runtime or build-or-test scope (includes npm devDependencies such as esbuild/typescript/puppeteer-core). EXCLUDES metadata-or-internal-tooling residual risk (Gradle _internal/*DependenciesMetadata, which includes UTP host plugins executable on the test host; see report excludedResidualRisk). Input/scope errors always exit non-zero regardless of this flag.")
     args = parser.parse_args()
 
     repo = Path(args.repo)
@@ -480,6 +516,7 @@ def main():
         "lockFileSha256": lock_file_sha256,
         "npmLockFiles": npm_lock_files,
         "npmLockFileSha256": npm_lock_file_sha256,
+        "excludedResidualRisk": build_excluded_residual_risk(findings),
         "batchResponseSha256": batch_hashes,
         "vulnerabilityDetailSha256": sorted(detail_hashes),
         "uniqueVulnerabilityCount": len(all_ids),
@@ -500,6 +537,8 @@ def main():
             "npmLockFiles": npm_lock_files,
             "lockFileSha256": lock_file_sha256,
             "npmLockFileSha256": npm_lock_file_sha256,
+            "runtimeGavsSha256": report["runtimeGavsSha256"],
+            "runtimeGavsSource": report["runtimeGavsSource"],
             "dependencies": inv_pkgs,
             "inventorySha256": inventory_sha256_hex(inv_pkgs),
         }

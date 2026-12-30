@@ -350,6 +350,7 @@ class SecurityAuditThreatModelAndSbomTests(unittest.TestCase):
             "npmLockFiles": ["userscript/package-lock.json"],
             "lockFileSha256": lock_hashes,
             "npmLockFileSha256": npm_hashes,
+            "runtimeGavsSha256": hashlib.sha256(b'["g:a@1"]').hexdigest(),
             "dependencies": deps,
             "inventorySha256": good_hash,
         }
@@ -358,6 +359,15 @@ class SecurityAuditThreatModelAndSbomTests(unittest.TestCase):
             p.write_text(json.dumps(inv, ensure_ascii=False, indent=2), encoding="utf-8")
             self.assertTrue(security_audit.check_sbom_inventory(p))
             self.assertTrue(security_audit.check_sbom_inventory(p, lock_file_hashes=lock_hashes, npm_lock_file_hashes=npm_hashes))
+            rg_sha = inv["runtimeGavsSha256"]
+            self.assertTrue(security_audit.check_sbom_inventory(p, lock_file_hashes=lock_hashes, npm_lock_file_hashes=npm_hashes, runtime_gavs_sha256=rg_sha))
+            self.assertFalse(security_audit.check_sbom_inventory(p, runtime_gavs_sha256="h" * 64))
+            self.assertFalse(security_audit.check_sbom_inventory(p, runtime_gavs_sha256="not-hex"))
+            legacy_rg = json.loads(json.dumps(inv))
+            legacy_rg.pop("runtimeGavsSha256")
+            p.write_text(json.dumps(legacy_rg, indent=2), encoding="utf-8")
+            self.assertFalse(security_audit.check_sbom_inventory(p, runtime_gavs_sha256=rg_sha))
+            p.write_text(json.dumps(inv, ensure_ascii=False, indent=2), encoding="utf-8")
 
             # #88: names match but recorded generation-time lock hashes differ from scan/current hashes -> must fail.
             other_inv = json.loads(json.dumps(inv))
@@ -370,7 +380,7 @@ class SecurityAuditThreatModelAndSbomTests(unittest.TestCase):
             self.assertFalse(security_audit.check_sbom_inventory(p, npm_lock_file_hashes=npm_hashes))
 
             # #88: legacy inventory missing recorded lock hashes fails closed when hash map is supplied.
-            legacy_inv = {k: v for k, v in inv.items() if k not in ("lockFileSha256", "npmLockFileSha256", "npmLockFiles")}
+            legacy_inv = {k: v for k, v in inv.items() if k not in ("lockFileSha256", "npmLockFileSha256", "npmLockFiles", "runtimeGavsSha256")}
             p.write_text(json.dumps(legacy_inv, indent=2), encoding="utf-8")
             self.assertFalse(security_audit.check_sbom_inventory(p, lock_file_hashes=lock_hashes))
             self.assertFalse(security_audit.check_sbom_inventory(p, npm_lock_file_hashes=npm_hashes))
@@ -401,6 +411,7 @@ class SecurityAuditThreatModelAndSbomTests(unittest.TestCase):
             results_dir / "dependency-inventory.json",
             cve.get("lockFileSha256"),
             cve.get("npmLockFileSha256"),
+            cve.get("runtimeGavsSha256"),
         ))
         self.assertTrue(security_audit.lock_hashes_match_now(REPO_ROOT, cve))
 
@@ -453,7 +464,7 @@ class CveScanHashBindingTests(unittest.TestCase):
             expected_lock_sha = hashlib.sha256(lock_bytes).hexdigest()
             self.assertEqual(report["lockFileSha256"].get("core/gradle.lockfile"), expected_lock_sha)
             self.assertNotEqual(report["lockFileSha256"]["core/gradle.lockfile"], hashlib.sha256(lock_path.read_bytes()).hexdigest())
-            self.assertTrue(security_audit.check_sbom_inventory(inv_out, report["lockFileSha256"], report.get("npmLockFileSha256")))
+            self.assertTrue(security_audit.check_sbom_inventory(inv_out, report["lockFileSha256"], report.get("npmLockFileSha256"), report.get("runtimeGavsSha256")))
             # npm lock files in this minimal repo: none -> npmLockFileSha256 is {}; adding one on disk must fail audit.
             npm_dir = root / "repo/userscript"
             npm_dir.mkdir(exist_ok=True)
@@ -627,6 +638,117 @@ class CveScanRound4BindingTests(unittest.TestCase):
             self.assertEqual(report_out["status"], "COMPLETED")
             self.assertEqual(report_out["runtimeGavsSource"], str(shared.resolve()))
             self.assertTrue(security_audit.check_runtime_gavs_source_hash(repo, report_out))
+
+
+class CveScanRound5BindingTests(unittest.TestCase):
+    """Round-5 #104/#105/#106: UTP residual risk disclosure, runtimeGavsSha256 binding, lockfile set checks."""
+
+    def _make_repo(self, root: Path) -> Path:
+        repo = root / "repo"
+        (repo / "core").mkdir(parents=True)
+        (repo / "core/gradle.lockfile").write_bytes(b"# lockfile\ncom.example:lib:1.0.0=compile,debugRuntimeClasspath\n")
+        rg = repo / "benchmark/v040/results/runtime-gavs.json"
+        rg.parent.mkdir(parents=True, exist_ok=True)
+        rg.write_bytes(b'["com.example:lib:1.0.0"]\n')
+        (repo / "userscript").mkdir(exist_ok=True)
+        (repo / "userscript/package-lock.json").write_bytes(json.dumps({
+            "lockfileVersion": 3,
+            "packages": {
+                "node_modules/left-pad": {"version": "1.3.0", "integrity": "sha512-" + "B" * 32, "dev": True},
+            },
+        }).encode("utf-8"))
+        return repo
+
+    def _scan(self, repo: Path, out: Path, inv_out: Path | None = None):
+        import contextlib
+        import io
+        from unittest import mock
+
+        def fake_post(opener, url, payload, timeout, retries=4):
+            return json.dumps({"results": [{"vulns": []} for _ in payload.get("queries", [])]}).encode("utf-8")
+
+        argv = ["cve_scan.py", "--repo", str(repo), "--out", str(out), "--runtime-gavs", "benchmark/v040/results/runtime-gavs.json"]
+        if inv_out is not None:
+            argv += ["--inventory-out", str(inv_out)]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(cve_scan, "post_json_with_retry", side_effect=fake_post):
+            with contextlib.redirect_stdout(io.StringIO()):
+                cve_scan.main()
+        return json.loads(out.read_text(encoding="utf-8"))
+
+    def test_104_utp_residual_policy_b_disclosure_and_corrected_wording(self):
+        # Docstring no longer claims _internal items are never loaded/executed; UTP disclosure is explicit.
+        self.assertNotIn("never loaded as classes", cve_scan.__doc__)
+        self.assertIn("UTP host plugins", cve_scan.__doc__)
+        self.assertIn("includedInExecutableGate=false", cve_scan.__doc__)
+        utp_dep = {"ecosystem": "Maven", "name": "com.example:utp-host", "version": "1.0", "cfgs": ["_internal-unified-test-platform-foo"]}
+        scope = cve_scan.classify_dependency_scope(utp_dep, set())
+        self.assertEqual(scope, "metadata-or-internal-tooling")
+        self.assertNotIn(scope, cve_scan.EXECUTABLE_SCOPES)
+        ex = cve_scan.build_excluded_residual_risk([
+            {"scope": scope, "configurations": ["_internal-unified-test-platform-foo"]},
+            {"scope": "metadata-or-internal-tooling", "configurations": ["testImplementationDependenciesMetadata"]},
+        ])
+        self.assertIs(ex["includedInExecutableGate"], False)
+        self.assertIs(ex["mayExecuteOnHostInUtpTasks"], True)
+        self.assertIs(ex["packagedIntoApk"], False)
+        self.assertEqual(ex["internalConfigFindingCount"], 1)
+        self.assertEqual(ex["pureMetadataConfigFindingCount"], 1)
+        self.assertNotIn("不加载执行", ex["note"])
+        self.assertNotIn("不加载执行", Path(security_audit.__file__).read_text(encoding="utf-8"))
+
+        # Real committed rescan output carries the explicit residual disclosure and audit notes reflect it.
+        results = REPO_ROOT / "benchmark/v040/results"
+        cve = json.loads((results / "cve-scan.json").read_text(encoding="utf-8"))
+        real_ex = cve.get("excludedResidualRisk") or {}
+        self.assertIs(real_ex.get("includedInExecutableGate"), False)
+        self.assertIs(real_ex.get("mayExecuteOnHostInUtpTasks"), True)
+        self.assertEqual(real_ex.get("residualFindingCount"), cve.get("findingsByScope", {}).get("metadata-or-internal-tooling"))
+        sa = json.loads((results / "security-audit.json").read_text(encoding="utf-8"))
+        for rule in sa.get("rules", []):
+            self.assertNotIn("不加载执行", rule.get("notes", ""))
+
+    def test_105_inventory_binds_runtime_gavs_hash_and_rejects_runtime_only_change(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            repo = self._make_repo(root)
+            out, inv_out = root / "cve.json", root / "inv.json"
+            rep = self._scan(repo, out, inv_out)
+            self.assertEqual(rep["status"], "COMPLETED")
+            rg_sha = rep["runtimeGavsSha256"]
+            self.assertTrue(security_audit.check_sbom_inventory(inv_out, rep["lockFileSha256"], rep["npmLockFileSha256"], rg_sha))
+
+            # Only change runtime-gavs.json on disk (lockfiles untouched) -> stale inventory fails new scan hash.
+            (repo / "benchmark/v040/results/runtime-gavs.json").write_bytes(b'[]\n')
+            out2, inv_out2 = root / "cve2.json", root / "inv2.json"
+            rep2 = self._scan(repo, out2, inv_out2)
+            self.assertNotEqual(rep2["runtimeGavsSha256"], rg_sha)
+            self.assertTrue(security_audit.check_sbom_inventory(inv_out2, rep2["lockFileSha256"], rep2["npmLockFileSha256"], rep2["runtimeGavsSha256"]))
+            # Old inventory vs new report's runtimeGavsSha256 must fail.
+            self.assertFalse(security_audit.check_sbom_inventory(inv_out, rep2["lockFileSha256"], rep2["npmLockFileSha256"], rep2["runtimeGavsSha256"]))
+
+    def test_106_new_lockfiles_after_scan_break_lock_hashes_match_now(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            repo = self._make_repo(root)
+            out, inv_out = root / "cve.json", root / "inv.json"
+            rep = self._scan(repo, out, inv_out)
+            self.assertTrue(security_audit.lock_hashes_match_now(repo, rep))
+            self.assertTrue(security_audit.check_sbom_inventory(inv_out, rep["lockFileSha256"], rep["npmLockFileSha256"], rep["runtimeGavsSha256"]))
+
+            # Add root package-lock.json WITHOUT modifying any existing lockfile -> set mismatch must fail.
+            (repo / "package-lock.json").write_text('{"lockfileVersion":3,"packages":{}}', encoding="utf-8")
+            self.assertFalse(security_audit.lock_hashes_match_now(repo, rep))
+
+            # Remove it, then add a new module gradle.lockfile -> must also fail set equality.
+            (repo / "package-lock.json").unlink()
+            self.assertTrue(security_audit.lock_hashes_match_now(repo, rep))
+            (repo / "app").mkdir(exist_ok=True)
+            (repo / "app/gradle.lockfile").write_text("com.other:x:1.0=compile\n", encoding="utf-8")
+            self.assertFalse(security_audit.lock_hashes_match_now(repo, rep))
+
+            # discover_lockfiles used by scan matches discover_lockfiles in audit.
+            gf, nf = cve_scan.discover_lockfiles(repo)
+            self.assertEqual(sorted(str(p.relative_to(repo)) for p in gf), sorted(rep["lockFileSha256"].keys() | {"app/gradle.lockfile"}))
 
 
 if __name__ == "__main__":

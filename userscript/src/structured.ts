@@ -443,6 +443,31 @@ interface FallbackTask {
 
 function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
 
+/** #111: Pure builder for open-shadow text truncation ledger entries (any non-empty entry forces PARTIAL attestation). */
+export function shadowTextBudgetLedgerEntries(
+  nodeCapOmitted: number,
+  incompleteLayoutCount: number,
+  charTruncatedCount: number,
+): Array<{ code: "PAGE_BUDGET_REACHED"; count: number; reason: string; warning: string }> {
+  const out: Array<{ code: "PAGE_BUDGET_REACHED"; count: number; reason: string; warning: string }> = [];
+  if (nodeCapOmitted > 0) out.push({
+    code: "PAGE_BUDGET_REACHED", count: nodeCapOmitted,
+    reason: `${nodeCapOmitted} open shadow DOM text nodes omitted after 2000-per-shadow-root node cap`,
+    warning: `open shadow 文本节点超出单根 2000 上限，已省略 ${nodeCapOmitted} 条并记 PAGE_BUDGET_REACHED（attestation=PARTIAL）`,
+  });
+  if (incompleteLayoutCount > 0) out.push({
+    code: "PAGE_BUDGET_REACHED", count: incompleteLayoutCount,
+    reason: `${incompleteLayoutCount} open shadow text nodes had incomplete line layout and may lose content`,
+    warning: `open shadow 文本行布局不完整 ${incompleteLayoutCount} 处，已记 PAGE_BUDGET_REACHED（attestation=PARTIAL）`,
+  });
+  if (charTruncatedCount > 0) out.push({
+    code: "PAGE_BUDGET_REACHED", count: charTruncatedCount,
+    reason: `${charTruncatedCount} open shadow text lines exceeded 2000 UTF-16 char line cap and were truncated`,
+    warning: `open shadow 文本行超出 2000 字符上限已截断 ${charTruncatedCount} 行（PAGE_BUDGET_REACHED，attestation=PARTIAL）`,
+  });
+  return out;
+}
+
 /** Unified half-open slice ownership [slice.top, nextSlice.top): every docY maps to at most one slice index. */
 export function ownerSliceIndexInSlices(slices: Array<{ top: number; height: number }>, docY: number): number {
   if (!slices.length) return -1;
@@ -986,7 +1011,7 @@ export function collectLayoutFormFields(
     checkpoint(options);
     index++;
     if (el.closest(OWN_UI) || (el as HTMLInputElement).disabled) continue;
-    if (!visibleTextParent(el, view)) continue;
+    if (!visibleTextParent(el, view, { ignoreAriaHidden: Boolean(options.ignoreAriaHidden) })) continue;
     const r = el.getBoundingClientRect();
     if (!(r.width >= 6 && r.height >= 6)) continue;
     const left = Math.max(0, Math.min(Math.max(0, canvasWidth - 1), r.left + view.scrollX));
@@ -3291,15 +3316,24 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const verticalLossHosts = new WeakSet<Element>();
   const transformLossHosts = new WeakSet<Element>();
   const trackLossHosts = new WeakSet<Element>();
+  let shadowTextNodeCapOmitted = 0;
+  let shadowIncompleteLayoutCount = 0;
+  let shadowCharTruncatedCount = 0;
   const collectOpenShadowText = (shadowRoot: ShadowRoot, host: Element): void => {
     const innerWalker = document.createTreeWalker(shadowRoot, 4 /* text */);
     let tNode = innerWalker.nextNode();
     let localCount = 0;
-    while (tNode && localCount++ < 2_000) {
+    // #111: after the 2,000 text-node cap keep counting non-empty nodes so omitted count is exact and ledgered.
+    while (tNode) {
       checkpoint(options);
       const tn = tNode as Text;
-      const p = tn.parentElement;
       tNode = innerWalker.nextNode();
+      if (localCount >= 2_000) {
+        if ((tn.textContent || "").trim()) shadowTextNodeCapOmitted++;
+        continue;
+      }
+      localCount++;
+      const p = tn.parentElement;
       if (!p || !(tn.textContent || "").trim()) continue;
       if (p.closest("script,style,noscript,svg,canvas") || !visibleTextParent(p, view, { ignoreAriaHidden })) continue;
       const st = view.getComputedStyle(p);
@@ -3309,10 +3343,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const ls = Number.isFinite(lsRaw) ? Math.max(-100, Math.min(100, lsRaw)) : 0;
       const tt = (st.textTransform || "").trim();
       const laid = textNodeLines(document, tn, options);
+      if (!laid.complete) shadowIncompleteLayoutCount++;
       for (const ln of laid.lines) {
         const lr = ln.rect;
         if (lr.width <= 0 || lr.height <= 0) continue;
-        const txt = truncateUtf16(applyCssTextTransform(ln.text, ["uppercase", "lowercase", "capitalize"].includes(tt) ? tt : ""), MAX_STRUCTURED_TEXT_LINE_CHARS);
+        const transformedFull = applyCssTextTransform(ln.text, ["uppercase", "lowercase", "capitalize"].includes(tt) ? tt : "");
+        const txt = truncateUtf16(transformedFull, MAX_STRUCTURED_TEXT_LINE_CHARS);
+        if (txt.length !== transformedFull.length || ln.text.length > MAX_STRUCTURED_TEXT_LINE_CHARS) shadowCharTruncatedCount++;
         if (!txt.trim()) continue;
         const out: StructuredText = {
           type: "text", text: txt, x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY),
@@ -3840,6 +3877,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     pushLoss({ code: "PAGE_BUDGET_REACHED", count: rasterizeFailedFallbacks, bbox: null, mechanism: "M5", reason: `${rasterizeFailedFallbacks} local fallbacks could not be rasterized or exceeded per-image limits` });
   }
   if (laidOut.truncated || truncatedText) pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M5", reason: "Structured element/text/JSON budget limit reached during slice layout" });
+  for (const entry of shadowTextBudgetLedgerEntries(shadowTextNodeCapOmitted, shadowIncompleteLayoutCount, shadowCharTruncatedCount)) {
+    pushLoss({ code: entry.code, count: entry.count, bbox: null, mechanism: "M5", severity: "warn", reason: entry.reason });
+    warnings.push(entry.warning);
+  }
   if (plan.linesCut > 0) pushLoss({ code: "PROTECTED_SPAN_CUT", count: plan.linesCut, bbox: { x: 0, y: 0, width, height: Math.max(1, Math.round(finalHeight)) }, mechanism: "M6", severity: "warn", category: "F4", reason: `${plan.linesCut} protected line/card spans crossed slice boundaries (protected-span warning, distinct from placed text bbox crossings)` });
   for (const cut of plan.forcedCuts) {
     pushLoss({
@@ -3880,7 +3921,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M12", reason: "Link/destination budget or cross-slice link layout limit reached" });
   }
 
-  const formData = collectLayoutFormFields(document, options);
+  const formData = collectLayoutFormFields(document, { ...options, ignoreAriaHidden });
   for (const item of formData.unsupported) {
     pushLoss({ code: "UNSUPPORTED_INTERACTION", count: 1, bbox: item.bbox, mechanism: "M3", severity: "warn", category: "F5", reason: item.reason });
   }

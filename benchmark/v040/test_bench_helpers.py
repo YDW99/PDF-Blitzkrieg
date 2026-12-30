@@ -206,15 +206,18 @@ class CdpWebSocketCallTests(unittest.TestCase):
                 c_sock, s_sock = socket.socketpair()
                 ws = self._make_client(c_sock, timeout=20.0)
                 stop_stall = threading.Event()
+                partial_sent = threading.Event()
+                server_errors = []
 
                 def server():
                     try:
                         s_sock.settimeout(5.0)
                         _recv_client_frame(s_sock)
                         s_sock.sendall(partial_bytes)
+                        partial_sent.set()
                         stop_stall.wait(4.0)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        server_errors.append(exc)
 
                 t = threading.Thread(target=server, daemon=True)
                 t.start()
@@ -223,6 +226,9 @@ class CdpWebSocketCallTests(unittest.TestCase):
                     with self.assertRaises(TimeoutError):
                         ws.call("Runtime.evaluate", {"expression": "1"}, timeout_s=1.0)
                     elapsed = time.monotonic() - t0
+                    # #97: prove fault was actually injected on server side before accepting client outcome.
+                    self.assertTrue(partial_sent.is_set(), "server must have sent partial frame bytes")
+                    self.assertEqual(server_errors, [], f"server thread raised: {server_errors}")
                     self.assertLess(elapsed, 3.0, f"call must honor ~1s overall deadline, took {elapsed:.3f}s")
                     self.assertGreaterEqual(elapsed, 0.8, f"call returned suspiciously early ({elapsed:.3f}s)")
                     self.assertTrue(ws.is_closed, "is_closed must be True after overall timeout")
@@ -234,6 +240,7 @@ class CdpWebSocketCallTests(unittest.TestCase):
                     s_sock.close()
                     t.join(timeout=2.0)
                     ws.close()
+                self.assertEqual(server_errors, [], f"server thread errors after join: {server_errors}")
 
     def test_69_send_phase_honors_call_timeout_and_closes_socket(self):
         c_sock, s_sock = socket.socketpair()
@@ -271,14 +278,17 @@ class CdpWebSocketCallTests(unittest.TestCase):
     def test_25_eof_mid_frame_closes_socket(self):
         c_sock, s_sock = socket.socketpair()
         ws = self._make_client(c_sock, timeout=20.0)
+        partial_sent = threading.Event()
+        server_errors = []
 
         def server():
             try:
                 s_sock.settimeout(5.0)
                 _recv_client_frame(s_sock)
                 s_sock.sendall(b"\x81\x05ab")
-            except Exception:
-                pass
+                partial_sent.set()
+            except Exception as exc:
+                server_errors.append(exc)
             finally:
                 s_sock.close()
 
@@ -287,11 +297,15 @@ class CdpWebSocketCallTests(unittest.TestCase):
         try:
             with self.assertRaises(ConnectionError):
                 ws.call("Runtime.evaluate", {"expression": "1"}, timeout_s=2.0)
+            self.assertTrue(partial_sent.is_set(), "server must have sent partial EOF frame bytes")
+            self.assertEqual(server_errors, [], f"server thread raised: {server_errors}")
             self.assertTrue(ws.is_closed)
             self.assertEqual(c_sock.fileno(), -1)
         finally:
             ws.close()
             t.join(timeout=2.0)
+        self.assertFalse(t.is_alive(), "server thread terminated")
+        self.assertEqual(server_errors, [])
 
     def test_25_normal_echo_returns_and_restores_timeout_and_stays_open(self):
         c_sock, s_sock = socket.socketpair()
@@ -490,6 +504,39 @@ class ValidateContractV4RulesTests(unittest.TestCase):
             {"blocks": [_layout_block_with(headings_count=200, fields_count=200)]},
         ]
         self.assertEqual(validate_contract_v4_rules(c3), [])
+
+    def test_resources_explicit_falsy_values_rejected_but_missing_or_none_default(self):
+        for bad_val in ([], "", False, 0, "x"):
+            with self.subTest(resources=repr(bad_val)):
+                c = minimal_valid_contract()
+                c["resources"] = bad_val
+                errs = validate_contract_v4_rules(c)
+                self.assertIn("resources must be an object", errs)
+                self._assert_sample_fails(c)
+        for mode in ("missing", "none"):
+            c = minimal_valid_contract()
+            if mode == "missing":
+                c.pop("resources", None)
+            else:
+                c["resources"] = None
+            self.assertEqual(validate_contract_v4_rules(c), [])
+
+    def test_global_headings_and_form_fields_2000_contract_limit(self):
+        # 10 pages x 200 = 2000 stays legal (per-page 200 and total 2000 both respected).
+        c_ok = minimal_valid_contract()
+        c_ok["pages"] = [{"blocks": [_layout_block_with(headings_count=200, fields_count=200)]} for _ in range(10)]
+        self.assertEqual(validate_contract_v4_rules(c_ok), [])
+
+        # 11 pages x 200 = 2200 <= per-page 200 per page, but exceeds contract-wide 2000.
+        c_h = minimal_valid_contract()
+        c_h["pages"] = [{"blocks": [_layout_block_with(headings_count=200, fields_count=0)]} for _ in range(11)]
+        errs_h = self._assert_sample_fails(c_h)
+        self.assertTrue(any("total layout headings" in e and "2000" in e for e in errs_h), errs_h)
+
+        c_f = minimal_valid_contract()
+        c_f["pages"] = [{"blocks": [_layout_block_with(headings_count=0, fields_count=200)]} for _ in range(11)]
+        errs_f = self._assert_sample_fails(c_f)
+        self.assertTrue(any("total layout formFields" in e and "2000" in e for e in errs_f), errs_f)
 
     def test_4_contract_geometry_pass_text_bbox_crossings(self):
         for tbc, ok in ((0, True), (None, True), (1, False), (5, False)):

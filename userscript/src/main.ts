@@ -144,8 +144,7 @@ export function enforceFinalRequestBudget(
   const encoder = new TextEncoder();
   const byteLen = (value: unknown): number => encoder.encode(JSON.stringify(value)).length;
   const bytesBefore = byteLen(extracted.contract);
-  let estimatedBytes = bytesBefore;
-  if (estimatedBytes < maxBytes) {
+  if (bytesBefore < maxBytes) {
     return { removedForms: 0, removedHeadings: 0, bytesBefore, bytesAfter: bytesBefore };
   }
   const formArrays: LayoutFormField[][] = [];
@@ -159,53 +158,69 @@ export function enforceFinalRequestBudget(
       if (Array.isArray(block.headings)) headingArrays.push(block.headings);
     }
   }
-  const drainPool = (pool: unknown[][]): number => {
-    let removed = 0;
-    for (const arr of pool) {
-      while (arr.length > 0 && estimatedBytes >= maxBytes) {
-        const item = arr[arr.length - 1];
-        arr.pop();
-        estimatedBytes -= byteLen(item) + (arr.length > 0 ? 1 : 0);
-        removed++;
-      }
-      if (estimatedBytes < maxBytes) break;
-    }
-    return removed;
-  };
+  const prevLosses = (extracted.contract.losses || []).filter(
+    l => !(l.code === "PAGE_BUDGET_REACHED" && typeof l.reason === "string" && l.reason.includes("Final request budget exceeded after loading images")),
+  );
+  const warnMarker = "最终请求体预算（含已加载图片）超出安全阈值";
+  extracted.warnings = (extracted.warnings || []).filter(w => !String(w).includes(warnMarker));
+
+  // #107: ledger entries themselves add UTF-8 JSON bytes to contract. Iteratively trim extras and
+  // refresh ledger counts, re-measuring AFTER every ledger update, until the FULL serialized contract
+  // is strictly below maxBytes. If even with all formFields/headings removed it cannot fit, refuse to send.
   let removedForms = 0;
   let removedHeadings = 0;
-  while (estimatedBytes >= maxBytes) {
-    const prevTotal = removedForms + removedHeadings;
-    removedForms += drainPool(formArrays);
-    estimatedBytes = byteLen(extracted.contract);
-    if (estimatedBytes >= maxBytes) {
-      removedHeadings += drainPool(headingArrays);
-      estimatedBytes = byteLen(extracted.contract);
+  for (let round = 0; round < 32; round++) {
+    let est = byteLen(extracted.contract);
+    const drainPool = (pool: unknown[][], isForm: boolean): void => {
+      for (const arr of pool) {
+        while (arr.length > 0 && est >= maxBytes) {
+          const item = arr[arr.length - 1];
+          arr.pop();
+          est -= byteLen(item) + (arr.length > 0 ? 1 : 0);
+          if (isForm) removedForms++;
+          else removedHeadings++;
+        }
+        if (est < maxBytes) break;
+      }
+    };
+    drainPool(formArrays, true);
+    est = byteLen(extracted.contract);
+    if (est >= maxBytes) drainPool(headingArrays, false);
+
+    if (removedForms > 0 || removedHeadings > 0) {
+      const added: LossItem[] = [];
+      if (removedForms > 0) {
+        added.push({
+          code: "PAGE_BUDGET_REACHED", count: removedForms, bbox: null, mechanism: "M5", severity: "warn",
+          reason: `Final request budget exceeded after loading images; omitted ${removedForms} form field(s) deterministically (last page backward) to keep POST body under ${maxBytes} bytes`,
+        });
+      }
+      if (removedHeadings > 0) {
+        added.push({
+          code: "PAGE_BUDGET_REACHED", count: removedHeadings, bbox: null, mechanism: "M5", severity: "warn",
+          reason: `Final request budget exceeded after loading images; omitted ${removedHeadings} heading(s) deterministically (last page backward) to keep POST body under ${maxBytes} bytes`,
+        });
+      }
+      extracted.contract.losses = finalizeLosses([...prevLosses, ...added]);
+    } else {
+      extracted.contract.losses = finalizeLosses(prevLosses);
     }
-    const allEmpty = formArrays.every(a => a.length === 0) && headingArrays.every(a => a.length === 0);
-    if (allEmpty || removedForms + removedHeadings === prevTotal) break;
-  }
-  const bytesAfter = byteLen(extracted.contract);
-  if (removedForms > 0 || removedHeadings > 0) {
-    const added: LossItem[] = [];
-    if (removedForms > 0) {
-      added.push({
-        code: "PAGE_BUDGET_REACHED", count: removedForms, bbox: null, mechanism: "M5", severity: "warn",
-        reason: `Final request budget exceeded after loading images; omitted ${removedForms} form field(s) deterministically (last page backward) to keep POST body under ${maxBytes} bytes`,
-      });
-    }
-    if (removedHeadings > 0) {
-      added.push({
-        code: "PAGE_BUDGET_REACHED", count: removedHeadings, bbox: null, mechanism: "M5", severity: "warn",
-        reason: `Final request budget exceeded after loading images; omitted ${removedHeadings} heading(s) deterministically (last page backward) to keep POST body under ${maxBytes} bytes`,
-      });
-    }
-    extracted.contract.losses = finalizeLosses([...(extracted.contract.losses || []), ...added]);
     if (extracted.contract.attestation) extracted.contract.attestation.status = "PARTIAL";
     else extracted.contract.attestation = { status: "PARTIAL", scope: "contract-geometry", referenceRasterizer: "", dpi: 0, mad: null, deltaGt8Ratio: null };
-    extracted.warnings.push(`最终请求体预算（含已加载图片）超出安全阈值，已从后往前确定性裁剪表单字段 ${removedForms} 项、标题 ${removedHeadings} 项（PAGE_BUDGET_REACHED，attestation=PARTIAL）`);
+
+    const bytesNow = byteLen(extracted.contract);
+    if (bytesNow < maxBytes) {
+      if (removedForms > 0 || removedHeadings > 0) {
+        extracted.warnings.push(`最终请求体预算（含已加载图片）超出安全阈值，已从后往前确定性裁剪表单字段 ${removedForms} 项、标题 ${removedHeadings} 项（PAGE_BUDGET_REACHED，attestation=PARTIAL，最终 ${bytesNow} B）`);
+      }
+      return { removedForms, removedHeadings, bytesBefore, bytesAfter: bytesNow };
+    }
+    const allEmpty = formArrays.every(a => a.length === 0) && headingArrays.every(a => a.length === 0);
+    if (allEmpty || round === 31) {
+      throw new Error("REQUEST_BUDGET_EXCEEDED");
+    }
   }
-  return { removedForms, removedHeadings, bytesBefore, bytesAfter };
+  throw new Error("REQUEST_BUDGET_EXCEEDED");
 }
 
 function pushContractLoss(extracted: ExtractionResult, entry: LossItem): void {

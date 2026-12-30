@@ -99,7 +99,7 @@ def compute_inventory_sha256(dependencies: list) -> str:
     return hashlib.sha256(json.dumps(dependencies, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def check_sbom_inventory(path: Path, lock_file_hashes: dict | None = None, npm_lock_file_hashes: dict | None = None) -> bool:
+def check_sbom_inventory(path: Path, lock_file_hashes: dict | None = None, npm_lock_file_hashes: dict | None = None, runtime_gavs_sha256: str | None = None) -> bool:
     """Validate dependency-inventory.json content, hashes and (optionally) generation-time lockfile hashes.
 
     Mirrors cve_scan.py inventory generation: `inventorySha256` is the lowercase hex SHA-256 of
@@ -156,17 +156,44 @@ def check_sbom_inventory(path: Path, lock_file_hashes: dict | None = None, npm_l
         inv_npm_locks = data.get("npmLockFiles")
         if not isinstance(inv_npm_locks, list) or inv_npm_locks != sorted(npm_lock_file_hashes.keys()):
             return False
+    if runtime_gavs_sha256 is not None:
+        if not isinstance(runtime_gavs_sha256, str) or not HEX64_RE.match(runtime_gavs_sha256):
+            return False
+        if data.get("runtimeGavsSha256") != runtime_gavs_sha256:
+            return False
     return True
 
 
 def lock_hashes_match_now(repo: Path, cve: dict) -> bool:
-    """True iff recorded Gradle AND npm lockfile hashes in cve-scan.json all match current disk files."""
-    cve_lock_hashes = cve.get("lockFileSha256") or {}
-    cve_npm_lock_hashes = cve.get("npmLockFileSha256") or {}
+    """True iff current lockfile SET and per-file hashes match cve-scan.json (Gradle and npm).
+
+    #106: set comparison first using cve_scan.discover_lockfiles so newly added lockfiles (e.g. root
+    package-lock.json or a new module gradle.lockfile) cannot bypass hash checks by being absent from
+    the old report's maps.
+    """
+    from cve_scan import discover_lockfiles
+
+    gradle_files, npm_files = discover_lockfiles(repo)
+    cur_gradle = sorted(str(p.relative_to(repo)) for p in gradle_files)
+    cur_npm = sorted(str(p.relative_to(repo)) for p in npm_files)
+
+    cve_lock_hashes = cve.get("lockFileSha256")
+    cve_npm_lock_hashes = cve.get("npmLockFileSha256")
+    cve_gradle_names = cve.get("gradleLockFiles")
+    cve_npm_names = cve.get("npmLockFiles")
+    if not isinstance(cve_lock_hashes, dict) or not isinstance(cve_npm_lock_hashes, dict):
+        return False
+    if not isinstance(cve_gradle_names, list) or not isinstance(cve_npm_names, list):
+        return False
+    if sorted(cve_gradle_names) != cur_gradle or sorted(cve_lock_hashes.keys()) != cur_gradle:
+        return False
+    if sorted(cve_npm_names) != cur_npm or sorted(cve_npm_lock_hashes.keys()) != cur_npm:
+        return False
+
     gradle_ok = bool(cve_lock_hashes) and all(
         (repo / rel).is_file() and sha256_file(repo / rel) == h for rel, h in cve_lock_hashes.items()
     )
-    npm_ok = bool(cve_npm_lock_hashes) and all(
+    npm_ok = all(
         (repo / rel).is_file() and sha256_file(repo / rel) == h for rel, h in cve_npm_lock_hashes.items()
     )
     return gradle_ok and npm_ok
@@ -252,12 +279,17 @@ def main() -> int:
     root_gradle = read(repo / "build.gradle.kts")
     cve_path = repo / "benchmark/v040/results/cve-scan.json"
     cve = json.loads(cve_path.read_text(encoding="utf-8")) if cve_path.is_file() else {}
+    from cve_scan import discover_lockfiles
     cve_lock_hashes = cve.get("lockFileSha256") or {}
     cve_npm_lock_hashes = cve.get("npmLockFileSha256") or {}
+    _gf, _nf = discover_lockfiles(repo)
+    cur_npm_rels = sorted(str(p.relative_to(repo)) for p in _nf)
     locks_match_now = lock_hashes_match_now(repo, cve)
-    npm_integrity_ok = (cve.get("npmLockIntegrity") or {}).get("missingIntegrity") == [] and bool(cve_npm_lock_hashes) and all(
+    npm_integrity_ok = (cve.get("npmLockIntegrity") or {}).get("missingIntegrity") == [] and bool(cve_npm_lock_hashes) and sorted(cve.get("npmLockFiles") or []) == cur_npm_rels and sorted(cve_npm_lock_hashes.keys()) == cur_npm_rels and all(
         (repo / rel).is_file() and sha256_file(repo / rel) == h for rel, h in cve_npm_lock_hashes.items()
     )
+    ex_res = cve.get("excludedResidualRisk")
+    excluded_residual_ok = isinstance(ex_res, dict) and ex_res.get("scope") == "metadata-or-internal-tooling" and ex_res.get("includedInExecutableGate") is False and ex_res.get("packagedIntoApk") is False and ex_res.get("mayExecuteOnHostInUtpTasks") is True
 
     no_webview_jsbridge = ("addJavascriptInterface" not in main_src_all) and ("android.webkit.WebView" not in main_src_all) and ("WebView(" not in main_src_all)
     import re as _re
@@ -372,12 +404,12 @@ def main() -> int:
              "gradleLockAllEnabledAndLockfilesPresent": "lockAllConfigurations()" in root_gradle and locks_ok,
              "npmIntegrityComplete": npm_integrity_ok,
              "osvScanCompletedCleanRuntime": cve.get("status") == "COMPLETED" and cve.get("cleanRuntime") is True,
-             "osvCleanExecutableScopes": cve.get("cleanExecutableScopes") is True,
+             "osvCleanExecutableScopes": cve.get("cleanExecutableScopes") is True and excluded_residual_ok,
              "scanMatchesCurrentLockfileHashes": locks_match_now,
              "cveScanToolCommitted": (repo / "verifier/tool/cve_scan.py").is_file(),
          }, False, {},
          ["build.gradle.kts", "core/gradle.lockfile", "bridge/gradle.lockfile", "app/gradle.lockfile", "verifier/tool/cve_scan.py", "benchmark/v040/results/cve-scan.json"],
-         f"实测 OSV 复扫：runtime 0 漏洞、可执行编译/测试类路径 0 漏洞，锁文件 SHA-256 与当前 lockfile 匹配；脚本保留 {cve.get('findingsByScope', {}).get('metadata-or-internal-tooling', 0)} 条仅元数据与 Gradle _internal 内部配置的残余记录并逐条列出 configurations（SPEC §9.3 如实披露，未宣称 lockfile 文本零命中）。"),
+         f"实测 OSV 复扫：runtime 0 漏洞、可执行编译/单测类路径（runtime + build-or-test）0 漏洞，锁文件集合与 SHA-256（含新增锁文件集合校验）与当前 lockfile 匹配；保留 {cve.get('findingsByScope', {}).get('metadata-or-internal-tooling', 0)} 条 Gradle _internal/*DependenciesMetadata 残余记录作为【不计入 --fail-on-executable-vuln 门禁的残余风险】逐条披露 configurations（excludedResidualRisk.includedInExecutableGate={str((cve.get('excludedResidualRisk') or {}).get('includedInExecutableGate')).lower()}、mayExecuteOnHostInUtpTasks={str((cve.get('excludedResidualRisk') or {}).get('mayExecuteOnHostInUtpTasks')).lower()}：其中 _internal-unified-test-platform-* 等会解析在仪器测试宿主加载执行的 UTP host plugins，不打入 APK 但并非仅在元数据阶段出现；SPEC §9.3 同步如实披露）。"),
 
         ("SD-11", "管理面隔离", "na", {}, True,
          {"onlyLocalBridgeServiceInManifest": manifest_checks["onlyOneBridgeService"], "noAdminPortInBridge": "47500..47510" in bridge_server},
@@ -445,12 +477,12 @@ def main() -> int:
         ("A06", "脆弱过时组件", "fail",
          {
              "runtimeCveZeroFromRealOsv": cve.get("cleanRuntime") is True and cve.get("status") == "COMPLETED",
-             "executableScopeCveZero": cve.get("cleanExecutableScopes") is True,
+             "executableScopeCveZero": cve.get("cleanExecutableScopes") is True and excluded_residual_ok,
              "bcBumpedFrom172To185": "bcprov-jdk18on:1.85" in read(repo / "core/build.gradle.kts") and all("jdk15to18" not in ln for ln in read(repo / "core/gradle.lockfile").splitlines() if ln and not ln.startswith("#") and any(c in ln.split("=", 1)[1].split(",") for c in ("debugRuntimeClasspath", "releaseRuntimeClasspath"))),
              "runtimeClasspathsCleanProvenByResolvedSet": check_runtime_gavs_source_hash(repo, cve) and locks_match_now,
          }, False, {},
          ["core/build.gradle.kts", "benchmark/v040/results/cve-scan.json", "verifier/tool/cve_scan.py"],
-         "首扫真发现并修复了打进 APK 的 BouncyCastle 1.72（13 个 CVE）与测试 guava/org.json、构建工具链 npm 漏洞；最终 runtime 与可执行类路径 OSV 0 命中（核验 runtimeGavsSha256 与当前 runtime-gavs 文件原始字节哈希一致且 lockFileSha256 匹配）。元数据与 Gradle _internal 内部配置的残余记录全量披露于 cve-scan.json 与 SPEC §9.3（不进 APK、不加载执行）。"),
+         "首扫真发现并修复了打进 APK 的 BouncyCastle 1.72（13 个 CVE）与测试 guava/org.json、构建工具链 npm 漏洞；最终 runtime 与纳入门禁的 build-or-test 可执行类路径 OSV 0 命中（核验 runtimeGavsSha256 与当前 runtime-gavs 文件原始字节哈希一致，且当前 Gradle/npm 锁文件集合与哈希全部与报告匹配）。Gradle _internal/*DependenciesMetadata 残余记录全量披露于 cve-scan.json、excludedResidualRisk 与 SPEC §9.3：不进 APK，但 _internal-unified-test-platform-* 会解析在仪器测试宿主进程执行的 UTP host plugins，属于明确保留排除出可执行硬门禁的残余风险（非‘从不执行’）。"),
 
         ("A07", "身份认证失败", "na", {}, True,
          {
@@ -463,7 +495,7 @@ def main() -> int:
         ("A08", "软件/数据完整性", "partial",
          {
              "dependencyLockfilesAndNpmIntegrity": locks_ok and npm_integrity_ok and "lockAllConfigurations()" in root_gradle,
-             "sbomInventoryPresentWithHash": locks_match_now and check_sbom_inventory(repo / "benchmark/v040/results/dependency-inventory.json", lock_file_hashes=cve_lock_hashes, npm_lock_file_hashes=cve_npm_lock_hashes),
+             "sbomInventoryPresentWithHash": locks_match_now and check_runtime_gavs_source_hash(repo, cve) and check_sbom_inventory(repo / "benchmark/v040/results/dependency-inventory.json", lock_file_hashes=cve_lock_hashes, npm_lock_file_hashes=cve_npm_lock_hashes, runtime_gavs_sha256=cve.get("runtimeGavsSha256")),
              "fontSha256EnforcedAtBuild": "verifyVisualTextFont" in read(repo / "core/build.gradle.kts") and "SHA-256" in read(repo / "core/build.gradle.kts"),
              "snapshotAndContentFingerprint": "snapshotId" in contract_v4 and "computeContentFingerprint" in read(repo / "userscript/src/contract-v4.ts"),
              "specReleaseHashPlan": "SHA-256" in spec_md and "scriptCommit" in spec_md,

@@ -217,6 +217,71 @@ class PdfSemanticPostProcessorTest {
         }
     }
 
+    @Test fun outlineLoneSurrogatesAndEmojiBoundaryAreNormalizedAndVerified() {
+        val context = RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        val workDir = File(folder.root, "outline-surrogate-work").apply { check(mkdirs()) }
+        val geometry = PageGeometry.DEFAULT
+        val nativePdf = File(workDir, "native.pdf")
+        val semanticPdf = File(workDir, "semantic.pdf")
+
+        PDDocument().use { doc ->
+            doc.addPage(PDPage(PDRectangle(geometry.pageWidth.toFloat(), geometry.pageHeight.toFloat())))
+            doc.save(nativePdf)
+        }
+
+        val r1 = "a".repeat(298) + "😀" // exactly 300 UTF-16 code units, complete pair at end
+        val r2 = "a".repeat(299) + "😀" // 301 units -> truncated to 299 before emoji
+        val r3 = "😀".repeat(150) // 300 units of valid surrogate pairs
+        val expectedTitles = listOf(
+            "\uFFFD", "\uFFFD", "前\uFFFD后", "前\uFFFD后", r1, r2, r3, "子\uFFFD项",
+        )
+        val inputs = listOf("\uD800", "\uDC00", "前\uD83D后", "前\uDE00后", r1, r2, r3)
+        val outlines = ArrayList<PreparedOutline>()
+        inputs.forEachIndexed { idx, s ->
+            outlines += PreparedOutline(1, s, 50f + idx * 20f)
+        }
+        outlines += PreparedOutline(2, "子\uDC80项", 500f)
+
+        val written = listOf(WrittenPage(links = emptyList(), destinations = emptyList(), outlines = outlines))
+        // process() runs internal verify() reloading saved PDF and comparing ExpectedOutline; must not throw.
+        val res = PdfSemanticPostProcessor.process(
+            nativePdf, semanticPdf, written, context, workDir, CancellationToken(), geometry,
+        )
+        assertEquals(expectedTitles.size, res.outlines)
+
+        DesktopPDDocument.load(semanticPdf).use { doc ->
+            val root = doc.documentCatalog.documentOutline
+            assertNotNull(root)
+            val topLevel = root!!.children().toList()
+            assertEquals(7, topLevel.size)
+            val readTitles = ArrayList<String>()
+            for (t in topLevel) {
+                readTitles += t.title
+                t.children().forEach { readTitles += it.title }
+            }
+            assertEquals(expectedTitles, readTitles)
+            for (t in readTitles) {
+                var i = 0
+                while (i < t.length) {
+                    val c = t[i]
+                    if (Character.isHighSurrogate(c)) {
+                        assertTrue(i + 1 < t.length && Character.isLowSurrogate(t[i + 1]))
+                        i += 2
+                    } else {
+                        assertFalse(Character.isLowSurrogate(c))
+                        i++
+                    }
+                }
+            }
+            assertEquals(r3.length, 300)
+            assertEquals(r1.length, 300)
+            assertEquals(r2.length, 301)
+            assertEquals(readTitles[4].length, 300)
+            assertEquals(readTitles[5].length, 299)
+        }
+    }
+
     @Test fun rejectsOutputOutsideWorkDirectory() {
         val context = RuntimeEnvironment.getApplication()
         val workDir = File(folder.root, "work2").apply { mkdirs() }

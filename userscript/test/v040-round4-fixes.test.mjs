@@ -515,19 +515,32 @@ test("#83 loadImages + generate enforces final POST body < 48 MiB by determinist
   assert.ok(extracted.warnings.some(w => w.includes("PAGE_BUDGET_REACHED")));
 
   // Pure helper unit checks: small budget + no-op below threshold + determinism.
-  const small = {
+  const makeSmall = () => ({
     contract: {
       pages: [{ blocks: [{ type: "layout", headings: [{ level: 2, text: "title-one", y: 1 }], formFields: [
-        { name: "a", fieldType: "text", value: "12345678901234567890", options: [] },
-        { name: "b", fieldType: "text", value: "12345678901234567890", options: [] },
+        { name: "a", fieldType: "text", value: "1234567890123456789012345678901234567890", options: [] },
+        { name: "b", fieldType: "text", value: "1234567890123456789012345678901234567890", options: [] },
+        { name: "c", fieldType: "text", value: "1234567890123456789012345678901234567890", options: [] },
       ] }] }],
-      resources: {}, losses: [], attestation: { status: "PASS" },
+      resources: {}, losses: [], attestation: { status: "PASS", scope: "contract-geometry" },
     },
     warnings: [],
-  };
-  const smallRes = enforceFinalRequestBudget(small, 150);
-  assert.ok(smallRes.bytesAfter < 150);
-  assert.equal(smallRes.removedForms + smallRes.removedHeadings >= 1, true);
+  });
+  // #103: measure minimum achievable post-ledger size on an independent clone, then set a budget slightly above
+  // it (tight enough that trimming is mandatory), and assert bytes via independent Buffer.byteLength AFTER losses.
+  const probe = makeSmall();
+  let minProbeErr = null;
+  try { enforceFinalRequestBudget(probe, 1); } catch (e) { minProbeErr = e; }
+  assert.ok(minProbeErr && /REQUEST_BUDGET_EXCEEDED/.test(minProbeErr.message), "impossible budget throws REQUEST_BUDGET_EXCEEDED");
+  const minAchievableBytes = Buffer.byteLength(JSON.stringify(probe.contract), "utf8");
+  const smallBudget = minAchievableBytes + 40;
+  const small = makeSmall();
+  const smallRes = enforceFinalRequestBudget(small, smallBudget);
+  const actualFinalBytes = Buffer.byteLength(JSON.stringify(small.contract), "utf8");
+  assert.ok(smallRes.removedForms + smallRes.removedHeadings >= 1, "tight budget actually trimmed fields");
+  assert.ok(actualFinalBytes < smallBudget, `independent serialized bytes ${actualFinalBytes} < budget ${smallBudget} after losses`);
+  assert.equal(smallRes.bytesAfter, actualFinalBytes, "returned bytesAfter equals final serialized contract bytes");
+  assert.equal(small.contract.attestation.status, "PARTIAL");
   const smallLossCount = small.contract.losses.filter(l => l.code === "PAGE_BUDGET_REACHED").reduce((s, l) => s + l.count, 0);
   assert.equal(smallLossCount, smallRes.removedForms + smallRes.removedHeadings);
   dom.window.close();

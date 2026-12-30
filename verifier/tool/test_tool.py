@@ -137,6 +137,31 @@ class FingerprintTests(unittest.TestCase):
             self.assertFalse(diff["equal"])
             self.assertIn("app/src/Injected.kt", diff["onlyInActual"])
 
+    def test_lockfiles_included_and_lockfile_only_change_detected(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "repo"
+            ws = Path(d) / "ws"
+            lock_rels = [
+                "app/gradle.lockfile", "core/gradle.lockfile", "bridge/gradle.lockfile",
+                "benchmark/runner/gradle.lockfile", "benchmark/inspector/gradle.lockfile",
+            ]
+            for rel in lock_rels:
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("g:a:1.0=debugCompileClasspath\n", encoding="utf-8")
+            import shutil
+            shutil.copytree(repo, ws)
+            m_repo = collect_build_inputs(repo)
+            m_ws = collect_build_inputs(ws)
+            for rel in lock_rels:
+                self.assertIn(rel, m_repo)
+            self.assertTrue(diff_manifests(m_repo, m_ws)["equal"])
+            # Only lockfile content changes (no source/build.gradle edit) -> must fail equivalence.
+            (ws / "core/gradle.lockfile").write_text("g:a:2.0=debugCompileClasspath\n", encoding="utf-8")
+            diff = diff_manifests(m_repo, collect_build_inputs(ws))
+            self.assertFalse(diff["equal"])
+            self.assertIn("core/gradle.lockfile", diff["hashMismatches"])
+
     def test_symlink_inside_source_root_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             repo = Path(d)
