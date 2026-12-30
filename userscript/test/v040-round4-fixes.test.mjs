@@ -517,11 +517,9 @@ test("#83 loadImages + generate enforces final POST body < 48 MiB by determinist
   // Pure helper unit checks: small budget + no-op below threshold + determinism.
   const makeSmall = () => ({
     contract: {
-      pages: [{ blocks: [{ type: "layout", headings: [{ level: 2, text: "title-one", y: 1 }], formFields: [
-        { name: "a", fieldType: "text", value: "1234567890123456789012345678901234567890", options: [] },
-        { name: "b", fieldType: "text", value: "1234567890123456789012345678901234567890", options: [] },
-        { name: "c", fieldType: "text", value: "1234567890123456789012345678901234567890", options: [] },
-      ] }] }],
+      pages: [{ blocks: [{ type: "layout", headings: [0, 1, 2].map(i => ({ level: 2, text: `h${i}-` + "h".repeat(200), y: i })), formFields: Array.from({ length: 10 }, (_, i) => (
+        { name: `f_${i}`, fieldType: "text", value: "x".repeat(300), options: [] }
+      )) }] }],
       resources: {}, losses: [], attestation: { status: "PASS", scope: "contract-geometry" },
     },
     warnings: [],
