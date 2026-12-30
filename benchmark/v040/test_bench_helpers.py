@@ -690,6 +690,20 @@ class ValidateContractV4RulesTests(unittest.TestCase):
         c_bad_scope["attestation"]["scope"] = "bogus-scope"
         self.assertTrue(any("bad attestation scope" in e for e in validate_contract_v4_rules(c_bad_scope)))
 
+    def test_saved_preference_risk_source_rules(self):
+        def with_risk(**risk_kw):
+            c = minimal_valid_contract()
+            base = {"riskFeatures": ["canvas-present"], "promptShown": False, "selectedMode": "semantic", "choiceSource": "saved-preference", "limitationsPresented": True}
+            base.update(risk_kw)
+            c["meta"]["risk"] = base
+            return c
+
+        self.assertEqual(validate_contract_v4_rules(with_risk()), [], validate_contract_v4_rules(with_risk()))
+        self.assertTrue(validate_contract_v4_rules(with_risk(promptShown=True)))
+        self.assertTrue(validate_contract_v4_rules(with_risk(limitationsPresented=False)))
+        self.assertTrue(validate_contract_v4_rules(with_risk(choiceSource="default-no-risk")))
+        self.assertTrue(validate_contract_v4_rules(with_risk(choiceSource="not-a-source")))
+
     def test_5_option_control_and_del_chars_rejected(self):
         base_field = {
             "name": "choice", "fieldType": "dropdown", "value": "a", "options": ["a", "b"],

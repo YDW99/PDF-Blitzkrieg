@@ -60,21 +60,271 @@ function truncateUtf16(value: string, max: number): string {
 }
 
 export interface SlicePlanOptions {
-  shouldCancel?: () => boolean;
+  shouldCancel?: () => void;
   /**
    * Preferred-keep (soft) spans: cards/tiles that should stay whole when a safe gap exists, but
-   * unlike text lines may be split when they are tall media cards (>= 42% of a page) and no other
-   * boundary fits. Keeping them out of the hard spans prevents half-empty pages before a board.
+   * unlike text lines may be split when even elastic stretch cannot keep them within page limits.
    */
   softSpans?: Array<{ top: number; bottom: number; atomic?: boolean }>;
+  /** Max normal elastic height above idealHeight (fraction; default 0.30 -> up to 1.30x ideal height). */
+  elasticOverflowRatio?: number;
+  /** Max elastic height allowed to complete a large card bottom on one page (default 0.45 -> 1.45x). */
+  cardElasticOverflowRatio?: number;
+  /** Soft target minimum page fill ratio for interior cuts (default 0.62; elastic balances trade-offs). */
+  minFillRatio?: number;
 }
 
-/** Tall cards may be split when no safe boundary exists; shorter cards remain atomic. */
+/** Tall cards may still be split only when even aggressive elastic stretch cannot keep them whole. */
 const SPLITTABLE_SOFT_SPAN_RATIO = 0.42;
 
+/** Default normal elastic stretch (+30% height -> native uniform scale >= 1/1.3 of width scale). */
+export const DEFAULT_ELASTIC_OVERFLOW_RATIO = 0.30;
+/** Default extra elastic stretch for completing a large card bottom (+45% max). */
+export const DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO = 0.45;
+/** Hard ceiling on slice.height / idealHeight anywhere in elastic pagination. */
+export const MAX_ELASTIC_SLICE_RATIO = 1.45;
+
+interface ElasticPlanConfig {
+  sourceHeight: number;
+  idealHeight: number;
+  limit: number;
+  sorted: number[];
+  sortedSet: Set<number>;
+  tinySlice: number;
+  normalCap: number;
+  maxCap: number;
+  minFill: number;
+  softTops: number[];
+  softBottomRounds: Map<number, number>;
+  check: () => void;
+  cutsTextLine: (c: number) => boolean;
+  softCutInfo: (c: number) => { cuts: boolean; hasShort: boolean; count: number };
+  countCutSpans: (c: number) => number;
+}
+
+interface ElasticEval {
+  end: number;
+  cost: number;
+  forced: boolean;
+}
+
+interface ElasticPlanNode {
+  pos: number;
+  cost: number;
+  prev: ElasticPlanNode | null;
+  forced: boolean;
+}
+
+function clampFinite(value: number | undefined, fallback: number, min: number, max: number): number {
+  const v = value === undefined || !Number.isFinite(value) ? fallback : value;
+  return Math.max(min, Math.min(max, v));
+}
+
+function buildMergedProtectedSpans(protectedSpans: Array<{ top: number; bottom: number }>, sourceHeight: number): Array<{ top: number; bottom: number }> {
+  const raw = protectedSpans
+    .filter(span => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top)
+    .map(span => ({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom) }))
+    .filter(span => span.bottom > span.top)
+    .sort((a, b) => a.top - b.top || a.bottom - b.bottom);
+  const merged: Array<{ top: number; bottom: number }> = [];
+  for (const span of raw) {
+    const last = merged[merged.length - 1];
+    if (last && span.top < last.bottom - 1e-6) last.bottom = Math.max(last.bottom, span.bottom);
+    else merged.push({ ...span });
+  }
+  return merged;
+}
+
+function lowerBoundNum(values: number[], target: number): number {
+  let lo = 0, hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (values[mid] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function createTextLineCutTester(merged: Array<{ top: number; bottom: number }>): (candidate: number) => boolean {
+  const mergedTops = merged.map(s => s.top);
+  return (candidate: number): boolean => {
+    if (!merged.length) return false;
+    const index = lowerBoundNum(mergedTops, candidate) - 1;
+    if (index < 0) return false;
+    const interval = merged[index];
+    return candidate > interval.top + 0.5 && candidate < interval.bottom - 0.5;
+  };
+}
+
+function createSoftCutEvaluator(softRaw: Array<{ top: number; bottom: number; atomic?: boolean }>, softTops: number[], idealHeight: number) {
+  return (candidate: number): { cuts: boolean; hasShort: boolean; count: number } => {
+    let idx = lowerBoundNum(softTops, candidate - 0.5) - 1;
+    let cuts = false, hasShort = false, count = 0, steps = 0;
+    while (idx >= 0 && steps < 64) {
+      const span = softRaw[idx];
+      if (span.bottom - 0.5 <= candidate) {
+        if (span.top + span.bottom < candidate - idealHeight) break;
+        idx--; steps++;
+        continue;
+      }
+      cuts = true;
+      count++;
+      if (span.atomic || span.bottom - span.top < idealHeight * SPLITTABLE_SOFT_SPAN_RATIO) hasShort = true;
+      idx--; steps++;
+    }
+    return { cuts, hasShort, count };
+  };
+}
+
+function capForSliceCut(top: number, end: number, cfg: ElasticPlanConfig): number {
+  let capH = cfg.idealHeight * cfg.normalCap;
+  const bottomSpanH = cfg.softBottomRounds.get(end);
+  if (bottomSpanH !== undefined && bottomSpanH >= cfg.idealHeight * 0.35 && end > top + cfg.idealHeight - 1) {
+    capH = cfg.idealHeight * cfg.maxCap;
+  }
+  return Math.min(cfg.sourceHeight, top + capH);
+}
+
+function evaluateSliceCandidate(top: number, rawEnd: number, isFinal: boolean, allowTextCut: boolean, cfg: ElasticPlanConfig): ElasticEval | null {
+  const end = isFinal ? cfg.sourceHeight : Math.round(rawEnd);
+  const h = end - top;
+  if (h <= 0.5) return null;
+  if (isFinal ? end !== cfg.sourceHeight : end >= cfg.sourceHeight - 0.5) return null;
+  if (h > capForSliceCut(top, end, cfg) - top + 0.5) return null;
+  if (!isFinal && h < cfg.tinySlice) return null;
+
+  const textCut = cfg.cutsTextLine(end);
+  let textPenalty = 0;
+  if (textCut) {
+    if (!allowTextCut || h > cfg.idealHeight + 0.5) return null;
+    textPenalty = 100_000 + cfg.countCutSpans(end) * 10_000;
+  }
+  const sc = cfg.softCutInfo(end);
+  const softPenalty = !isFinal && sc.cuts ? (sc.hasShort ? 600 * sc.count : 8 * sc.count) : 0;
+  const r = h / cfg.idealHeight;
+  const under = r < 1 ? (1 - r) * 2.6 : 0;
+  const over = r > 1 ? (r - 1) * (isFinal ? 3.6 : 3.2) : 0;
+  const minFillPen = r < cfg.minFill ? (cfg.minFill - r) * 40 : 0;
+  const tinyPen = isFinal && h < cfg.tinySlice && top > 0 ? 3 : 0;
+  const pagePen = isFinal ? 0 : 0.4;
+  const forced = !isFinal && (sc.cuts || textCut || !cfg.sortedSet.has(end));
+  return { end, cost: textPenalty + softPenalty + under + over + minFillPen + tinyPen + pagePen, forced };
+}
+
+function collectPoolCandidates(top: number, cfg: ElasticPlanConfig): number[] {
+  const pool = new Set<number>();
+  const maxInterior = cfg.sourceHeight - 0.5;
+  const add = (v: number) => { if (Number.isFinite(v) && v > top + 0.5 && v < maxInterior) pool.add(Math.round(v)); };
+  add(top + cfg.idealHeight);
+  add(top + cfg.idealHeight * cfg.normalCap);
+  add(top + cfg.idealHeight * cfg.minFill);
+  const hiY = Math.min(maxInterior, top + cfg.idealHeight * cfg.maxCap);
+  const loIdx = lowerBoundNum(cfg.sorted, top + cfg.tinySlice);
+  const hiIdx = lowerBoundNum(cfg.sorted, hiY);
+  if (hiIdx > loIdx) {
+    const idealIdx = lowerBoundNum(cfg.sorted, top + cfg.idealHeight);
+    for (let d = -12; d <= 12; d++) {
+      const idx = idealIdx + d;
+      if (idx >= loIdx && idx < hiIdx) pool.add(cfg.sorted[idx]);
+    }
+    const spanCount = hiIdx - loIdx;
+    for (let s = 0; s < 6; s++) {
+      const idx = loIdx + Math.min(spanCount - 1, Math.floor((spanCount * s) / 6));
+      pool.add(cfg.sorted[idx]);
+    }
+  }
+  return Array.from(pool);
+}
+
+const BRANCH_LIMIT = 10;
+const MAX_FRONTIER = 48;
+
+function runLayeredElasticPlan(cfg: ElasticPlanConfig, allowTextCut: boolean): { chain: ElasticPlanNode[]; complete: boolean } {
+  const root: ElasticPlanNode = { pos: 0, cost: 0, prev: null, forced: false };
+  let layer = new Map<number, ElasticPlanNode>([[0, root]]);
+  let bestEnd: { cost: number; node: ElasticPlanNode } | null = null;
+  let lastNonEmpty: ElasticPlanNode[] = [root];
+
+  for (let page = 0; page < cfg.limit; page++) {
+    cfg.check();
+    const current = Array.from(layer.values());
+    const nextMap = new Map<number, ElasticPlanNode>();
+    let stateIdx = 0;
+    for (const node of current) {
+      if (stateIdx++ % 16 === 0) cfg.check();
+      const pool = collectPoolCandidates(node.pos, cfg);
+      const scored: ElasticEval[] = [];
+      for (const raw of pool) {
+        const ev = evaluateSliceCandidate(node.pos, raw, false, allowTextCut, cfg);
+        if (ev) scored.push(ev);
+      }
+      scored.sort((a, b) => (a.cost - b.cost) || (Math.abs(a.end - node.pos - cfg.idealHeight) - Math.abs(b.end - node.pos - cfg.idealHeight)));
+      const branch = scored.slice(0, BRANCH_LIMIT);
+      for (const cand of branch) {
+        const nextNode: ElasticPlanNode = { pos: cand.end, cost: node.cost + cand.cost, prev: node, forced: cand.forced };
+        const prev = nextMap.get(cand.end);
+        if (!prev || nextNode.cost < prev.cost) nextMap.set(cand.end, nextNode);
+      }
+      const fin = evaluateCandidateFinal(node.pos, cfg, allowTextCut);
+      if (fin && (!bestEnd || node.cost + fin.cost < bestEnd.cost)) {
+        bestEnd = { cost: node.cost + fin.cost, node };
+      }
+    }
+    const sortedNext = Array.from(nextMap.values()).sort((a, b) => (a.cost - b.cost) || (a.pos - b.pos));
+    const keep = sortedNext.slice(0, MAX_FRONTIER);
+    layer = new Map(keep.map(n => [n.pos, n] as [number, ElasticPlanNode]));
+    if (layer.size === 0) break;
+    lastNonEmpty = Array.from(layer.values());
+  }
+
+  if (bestEnd) {
+    return { chain: collectNodeChain(bestEnd.node), complete: true };
+  }
+  // Page-cap truncation: keep the frontier node that covers the most source height (lowest cost tie-break).
+  let bestNode = lastNonEmpty[0] || root;
+  for (const n of lastNonEmpty) {
+    if (n.pos > bestNode.pos + 0.01 || (Math.abs(n.pos - bestNode.pos) <= 0.01 && n.cost < bestNode.cost)) bestNode = n;
+  }
+  return { chain: collectNodeChain(bestNode), complete: false };
+}
+
+function evaluateCandidateFinal(top: number, cfg: ElasticPlanConfig, allowTextCut: boolean): ElasticEval | null {
+  return evaluateSliceCandidate(top, cfg.sourceHeight, true, allowTextCut, cfg);
+}
+
+function collectNodeChain(terminal: ElasticPlanNode): ElasticPlanNode[] {
+  const chain: ElasticPlanNode[] = [];
+  for (let cur: ElasticPlanNode | null = terminal; cur && cur.prev; cur = cur.prev) chain.push(cur);
+  chain.reverse();
+  return chain;
+}
+
+function chainToSlices(chain: ElasticPlanNode[], complete: boolean, sourceHeight: number): { slices: VisualSlice[]; flags: boolean[] } {
+  const slices: VisualSlice[] = [];
+  const flags: boolean[] = [];
+  let top = 0;
+  for (const node of chain) {
+    const end = Math.min(sourceHeight, node.pos);
+    if (end - top > 0.01) {
+      slices.push({ top, height: end - top });
+      flags.push(node.forced);
+      top = end;
+    }
+  }
+  if (complete && sourceHeight - top > 0.001) {
+    slices.push({ top, height: sourceHeight - top });
+    flags.push(false);
+    top = sourceHeight;
+  }
+  return { slices, flags };
+}
+
 /**
- * Protected spans are merged into disjoint intervals first so overlapping em-boxes cannot
- * mutually block every cut point. Interval membership queries use binary search O(log n).
+ * Elastic structured pagination: DP over candidate cut positions restores aggressive elastic
+ * over-page height so cards/boards stay whole instead of being split into half-empty pages.
+ * Native `structuredTransform` scales any over-tall slice uniformly via min(widthScale, heightScale)
+ * and maps text, links, forms and outlines with the same transform.
+ * Pass 1 never cuts a protected text line; Pass 2 is an emergency fallback for unbreakable giant spans.
  */
 export function planStructuredSlices(
   sourceHeight: number,
@@ -87,263 +337,62 @@ export function planStructuredSlices(
   if (!Number.isFinite(sourceHeight) || sourceHeight < 1) return { slices: [], truncated: false, linesCut: 0, forcedCuts: [] };
   if (!Number.isFinite(idealHeight) || idealHeight <= 0) throw new Error("EMPTY_PAGE");
   const limit = Number.isFinite(maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(maxPages))) : MAX_STRUCTURED_PAGES;
-  const check = () => { if (options.shouldCancel?.()) throw new Error("CANCELLED"); };
+  const normalOver = clampFinite(options.elasticOverflowRatio, DEFAULT_ELASTIC_OVERFLOW_RATIO, 0, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
+  const cardOver = clampFinite(options.cardElasticOverflowRatio, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO, normalOver, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
+  const minFill = clampFinite(options.minFillRatio, 0.62, 0.3, 0.9);
+  const merged = buildMergedProtectedSpans(protectedSpans, sourceHeight);
   const rawSpans = protectedSpans
     .filter(span => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top)
     .map(span => ({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom) }))
-    .filter(span => span.bottom > span.top)
-    .sort((a, b) => a.top - b.top || a.bottom - b.bottom);
-  const merged: Array<{ top: number; bottom: number }> = [];
-  for (const span of rawSpans) {
-    const last = merged[merged.length - 1];
-    if (last && span.top <= last.bottom) last.bottom = Math.max(last.bottom, span.bottom);
-    else merged.push({ ...span });
-  }
+    .filter(span => span.bottom > span.top);
   const softRaw = (options.softSpans ?? [])
     .filter(span => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top)
     .map(span => ({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom), ...(span.atomic ? { atomic: true } : {}) }))
     .filter(span => span.bottom > span.top)
     .sort((a, b) => a.top - b.top || a.bottom - b.bottom);
-  const softCut = (candidate: number): { cuts: boolean; hasShort: boolean } => {
-    let cuts = false;
-    let hasShort = false;
-    for (const span of softRaw) {
-      if (span.top - candidate > 0.5) break;
-      if (!(span.top + 0.5 < candidate && candidate < span.bottom - 0.5)) continue;
-      cuts = true;
-      if (span.atomic || span.bottom - span.top < idealHeight * SPLITTABLE_SOFT_SPAN_RATIO) hasShort = true;
-    }
-    return { cuts, hasShort };
-  };
-  // Last interval index with interval.top < candidate.
-  const upperBoundTop = (candidate: number): number => {
-    let lo = 0, hi = merged.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (merged[mid].top < candidate) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo - 1;
-  };
-  const cutsTextLine = (candidate: number): boolean => {
-    if (!merged.length) return false;
-    const index = upperBoundTop(candidate);
-    if (index < 0) return false;
-    const interval = merged[index];
-    return candidate > interval.top + 0.5 && candidate < interval.bottom - 0.5;
-  };
-  const lowerBoundSorted = (values: number[], target: number): number => {
-    let lo = 0, hi = values.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (values[mid] < target) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  };
+  const softTops = softRaw.map(s => s.top);
+  const softBottomRounds = new Map<number, number>();
+  for (const span of softRaw) softBottomRounds.set(Math.round(span.bottom), span.bottom - span.top);
   const lineBottoms = merged.map(span => Math.ceil(span.bottom - 1e-6));
   const softEdges = softRaw.flatMap(span => [Math.round(span.top), Math.round(span.bottom)]);
   const sorted = Array.from(new Set([...boundaries, ...lineBottoms, ...softEdges]
     .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
     .map(value => Math.round(value)))).sort((a, b) => a - b);
-  // v0.3.21: below this height a slice is a phantom page (almost always just the page backdrop).
-  const tinySlice = Math.min(44, idealHeight * 0.08);
 
-  // INV-4 (#36): native structuredTransform maps every slice with one constant scale
-  // (contentWidth / sourceWidth), so a slice taller than idealHeight (contentHeight / scale)
-  // would be silently bottom-clipped. Every slice below is strictly bounded by idealHeight.
-  const computeCoreEnd = (pageTop: number): { end: number; forced: boolean } => {
-    const remaining = sourceHeight - pageTop;
-    const height = Math.min(idealHeight, remaining);
-    const minimum = Math.min(idealHeight * 0.72, remaining);
-    const startIndex = lowerBoundSorted(sorted, Math.max(pageTop + minimum, pageTop + 1.001));
-    let best: number | null = null;
-    let bestTallCard: number | null = null;
-    for (let index = startIndex; index < sorted.length; index++) {
-      if ((index - startIndex) % 64 === 0) check();
-      const candidate = sorted[index];
-      if (candidate > pageTop + height) break;
-      if (sourceHeight - candidate < 8) continue;
-      if (cutsTextLine(candidate)) continue;
-      const soft = softCut(candidate);
-      if (!soft.cuts) {
-        if (best === null || candidate > best) best = candidate;
-      } else if (!soft.hasShort) {
-        if (bestTallCard === null || candidate > bestTallCard) bestTallCard = candidate;
-      }
-    }
-    let end = best ?? bestTallCard ?? (pageTop + height);
-    if (best === null && bestTallCard === null && (merged.length || softRaw.length)) {
-      const ideal = pageTop + height;
-      const straddleIdx = upperBoundTop(ideal);
-      const straddle = straddleIdx >= 0 && merged[straddleIdx].bottom > ideal ? merged[straddleIdx] : null;
-      let fallback: number | null = null;
-      if (straddle) {
-        const safe = Math.floor(straddle.top);
-        if (safe > pageTop + 1 && !cutsTextLine(safe) && !softCut(safe).hasShort) fallback = safe;
-      }
-      if (fallback === null) {
-        const startSpan = Math.max(0, straddleIdx >= 0 ? straddleIdx : merged.length - 1);
-        for (let offset = 0; offset < 128; offset++) {
-          const candidates: number[] = [];
-          const back = startSpan - offset;
-          const fwd = startSpan + offset;
-          if (back >= 0 && back < merged.length) candidates.push(Math.floor(merged[back].top), Math.ceil(merged[back].bottom));
-          if (offset > 0 && fwd < merged.length) candidates.push(Math.floor(merged[fwd].top), Math.ceil(merged[fwd].bottom));
-          if (softRaw.length) {
-            for (const span of softRaw) {
-              if (span.bottom < pageTop + minimum || span.top > ideal) continue;
-              candidates.push(Math.floor(span.top), Math.ceil(span.bottom));
-            }
-          }
-          let chosen: number | null = null;
-          for (const candidate of candidates) {
-            if (candidate <= pageTop + Math.max(1, minimum) || candidate > ideal) continue;
-            if (cutsTextLine(candidate)) continue;
-            if (softCut(candidate).hasShort) continue;
-            if (chosen === null || candidate > chosen) chosen = candidate;
-          }
-          if (chosen !== null) { fallback = chosen; break; }
-        }
-      }
-      if (fallback !== null) end = fallback;
-    }
-    end = Math.min(sourceHeight, end, pageTop + idealHeight);
-    // Never cut a protected text line if a non-empty retreat point before it exists on this page.
-    if (end < sourceHeight - 0.01 && cutsTextLine(end)) {
-      const idx = upperBoundTop(end);
-      const span = idx >= 0 ? merged[idx] : null;
-      const safeTop = span ? Math.floor(span.top) : Number.NaN;
-      if (Number.isFinite(safeTop) && safeTop > pageTop + 0.5 && safeTop <= pageTop + idealHeight) end = safeTop;
-    }
-    if (end - pageTop <= 1e-6) end = Math.min(sourceHeight, pageTop + idealHeight);
-
-    const leftover = sourceHeight - end;
-    if (end - pageTop > 1e-6 && leftover > 0 && leftover < idealHeight * 0.22 && remaining >= idealHeight * 1.08) {
-      const midpoint = pageTop + remaining / 2;
-      let balanced: number | null = null;
-      for (const candidate of sorted) {
-        if (candidate <= pageTop + idealHeight * 0.5 || candidate > pageTop + idealHeight || candidate >= sourceHeight - 8) continue;
-        if (cutsTextLine(candidate)) continue;
-        if (softCut(candidate).hasShort) continue;
-        if (Math.abs(candidate - midpoint) > idealHeight * 0.12) continue;
-        if (balanced === null || Math.abs(candidate - midpoint) < Math.abs(balanced - midpoint)) balanced = candidate;
-      }
-      if (balanced !== null) end = balanced;
-    }
-    end = Math.min(sourceHeight, end, pageTop + idealHeight);
-    const forced = end > pageTop && end < sourceHeight - 0.5
-      && ((best === null && bestTallCard === null && end >= pageTop + height - 0.5) || softCut(end).cuts);
-    return { end, forced };
-  };
-
-  const slices: VisualSlice[] = [];
-  const sliceForcedFlags: boolean[] = [];
-  let top = 0;
   const countCutSpans = (cut: number) => rawSpans.reduce((count, span) =>
     count + (span.top < cut - 0.01 && span.bottom > cut + 0.01 ? 1 : 0), 0);
+  const cutsTextLine = createTextLineCutTester(merged);
 
-  // Split [previous.top, tailEnd] into two bounded slices when folding would exceed idealHeight.
-  const rebalanceWithPrevious = (tailEnd: number): number | null => {
-    const previous = slices[slices.length - 1];
-    if (!previous) return null;
-    const spanTotal = tailEnd - previous.top;
-    if (spanTotal > idealHeight * 2 || spanTotal <= idealHeight) return null;
-    const midpoint = previous.top + spanTotal / 2;
-    let bestCut: number | null = null;
-    let bestDist = Number.POSITIVE_INFINITY;
-    for (const candidate of sorted) {
-      if (candidate <= previous.top + 1 || candidate >= tailEnd - 1) continue;
-      if (candidate > previous.top + idealHeight || tailEnd - candidate > idealHeight) continue;
-      if (cutsTextLine(candidate) || softCut(candidate).hasShort) continue;
-      const dist = Math.abs(candidate - midpoint);
-      if (dist < bestDist) { bestDist = dist; bestCut = candidate; }
-    }
-    if (bestCut === null) {
-      const center = Math.round(midpoint);
-      for (let delta = 0; delta <= 64 && bestCut === null; delta++) {
-        for (const c of [center - delta, center + delta]) {
-          if (c <= previous.top + 1 || c >= tailEnd - 1) continue;
-          if (c > previous.top + idealHeight || tailEnd - c > idealHeight) continue;
-          if (!cutsTextLine(c) && !softCut(c).hasShort) { bestCut = c; break; }
-        }
-      }
-    }
-    if (bestCut === null) return null;
-    previous.height = bestCut - previous.top;
-    sliceForcedFlags[slices.length - 1] = softCut(bestCut).cuts;
-    return bestCut;
+  const cfg: ElasticPlanConfig = {
+    sourceHeight, idealHeight, limit, sorted, sortedSet: new Set(sorted),
+    tinySlice: Math.min(44, idealHeight * 0.08),
+    normalCap: 1 + normalOver, maxCap: 1 + cardOver, minFill,
+    softTops, softBottomRounds,
+    check: () => { if (options.shouldCancel?.()) throw new Error("CANCELLED"); },
+    cutsTextLine, softCutInfo: createSoftCutEvaluator(softRaw, softTops, idealHeight), countCutSpans,
   };
 
-  while (top < sourceHeight - 0.001 && slices.length < limit) {
-    check();
-    const remaining = sourceHeight - top;
-    if (remaining <= idealHeight) {
-      const previous = slices[slices.length - 1];
-      const mergedHeight = previous ? sourceHeight - previous.top : Infinity;
-      if (previous && remaining < idealHeight * 0.22 && mergedHeight > idealHeight) {
-        const reb = rebalanceWithPrevious(sourceHeight);
-        if (reb !== null) {
-          sliceForcedFlags.push(false);
-          slices.push({ top: reb, height: sourceHeight - reb });
-          top = sourceHeight;
-          break;
-        }
-      }
-      if (previous && remaining < tinySlice && mergedHeight <= idealHeight) {
-        previous.height = mergedHeight;
-        sliceForcedFlags[slices.length - 1] = false;
-        top = sourceHeight;
-        break;
-      }
-      slices.push({ top, height: remaining });
-      sliceForcedFlags.push(false);
-      top = sourceHeight;
-      break;
-    }
-    const step = computeCoreEnd(top);
-    let end = step.end;
-    let forced = step.forced;
-    const finalSoft = softCut(end);
-    if (finalSoft.cuts && finalSoft.hasShort) {
-      let retreat: number | null = null;
-      for (const span of softRaw) {
-        if (span.top >= end - 0.5) break;
-        if (end < span.bottom - 0.5 && span.top > top + 0.5 && (span.atomic || span.bottom - span.top < idealHeight * SPLITTABLE_SOFT_SPAN_RATIO)) {
-          if (retreat === null || span.top > retreat) retreat = span.top;
-        }
-      }
-      if (retreat !== null && retreat > top + 1 && !cutsTextLine(retreat)) { end = retreat; forced = softCut(retreat).cuts; }
-    }
-    end = Math.min(end, top + idealHeight, sourceHeight);
-    if (end - top <= 1e-6) end = Math.min(sourceHeight, top + idealHeight);
-    if (slices.length && end < sourceHeight - 0.5 && end - top < tinySlice) {
-      const previous = slices[slices.length - 1];
-      const mergedHeight = end - previous.top;
-      if (mergedHeight <= idealHeight && !cutsTextLine(end)) {
-        previous.height = mergedHeight;
-        sliceForcedFlags[slices.length - 1] = softCut(end).cuts;
-        top = end;
-        continue;
-      }
-    }
-    // #68: keep forced flag when cutting a protected span; linesCut separately accounts for
-    // PROTECTED_SPAN_CUT while forcedCuts must still emit FORCED_SPLIT for every forced cut.
-    slices.push({ top, height: end - top });
-    sliceForcedFlags.push(forced);
-    top = end;
+  const run1 = runLayeredElasticPlan(cfg, false);
+  let chosen = chainToSlices(run1.chain, run1.complete, sourceHeight);
+  if (!run1.complete) {
+    const run2 = runLayeredElasticPlan(cfg, true);
+    const alt = chainToSlices(run2.chain, run2.complete, sourceHeight);
+    const end1 = chosen.slices.length ? chosen.slices[chosen.slices.length - 1].top + chosen.slices[chosen.slices.length - 1].height : 0;
+    const end2 = alt.slices.length ? alt.slices[alt.slices.length - 1].top + alt.slices[alt.slices.length - 1].height : 0;
+    if (end2 > end1 + 0.01) chosen = alt;
   }
+
+  const { slices, flags } = chosen;
   let linesCut = 0;
   const forcedCuts: Array<{ sliceIndex: number; y: number }> = [];
-  // #129: include the final slice's cut point too — when maxPages truncates output, the last emitted
-  // slice still ends at an interior forced cut (< sourceHeight - 0.5) that must emit FORCED_SPLIT/linesCut.
   for (let i = 0; i < slices.length; i++) {
     const cutY = slices[i].top + slices[i].height;
     linesCut += countCutSpans(cutY);
-    if (sliceForcedFlags[i] && cutY < sourceHeight - 0.5) forcedCuts.push({ sliceIndex: i, y: cutY });
+    if (flags[i] && cutY < sourceHeight - 0.5) forcedCuts.push({ sliceIndex: i, y: cutY });
   }
-  if (sourceHeight - top <= 0.01) top = sourceHeight;
-  return { slices, truncated: top < sourceHeight - 0.5, linesCut, forcedCuts };
+  const lastEnd = slices.length ? slices[slices.length - 1].top + slices[slices.length - 1].height : 0;
+  const truncated = sourceHeight - lastEnd > 0.5;
+  return { slices, truncated, linesCut, forcedCuts };
 }
 
 export interface StructuredText {
@@ -3904,8 +3953,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const hCap = Number.isFinite(options.hCap) && (options.hCap as number) >= 64 ? Math.floor(options.hCap as number) : DEFAULT_H_CAP;
   const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages as number))) : DEFAULT_P_CAP;
   const plannedSourceHeight = Math.min(height, hCap);
-  // Keep 0.01 CSS px safety margin below width*contentRatio so Float32 (contentWidth/sourceWidth)
-  // multiplication in native structuredTransform can never push sourceHeight*scale above contentHeight.
+  // Base ideal height for normal slices (keeps a 0.01px margin for Float32). Elastic slices may exceed
+  // sliceIdealHeight up to planner caps; native structuredTransform scales over-tall slices uniformly.
   const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.01) * 1000) / 1000);
   const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter(b => b > 0 && b < plannedSourceHeight), pCap, keepSpans, {
     ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
@@ -3975,7 +4024,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       code: "FORCED_SPLIT", count: 1,
       bbox: { x: 0, y: Math.max(0, Math.min(Math.max(0, finalHeight - 0.5), rounded(cut.y))), width: Math.max(1, width), height: 1 },
       mechanism: "M6", severity: "warn", category: "F4", sliceIndex: cut.sliceIndex,
-      reason: `Forced structured slice cut at document y=${rounded(cut.y)}px within idealHeight limit (no clean non-protected boundary inside page height; uniform scale preserved without bottom clipping)`,
+      reason: `Forced structured slice cut at document y=${rounded(cut.y)}px (protected span unavoidable within elastic page limit; native uniform min-scale fit preserves aspect ratio)`,
     });
   }
   for (const item of collectedLinks.skippedItems) {

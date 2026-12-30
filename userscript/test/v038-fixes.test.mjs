@@ -72,14 +72,14 @@ test("v0.3.8: verticalFadeMask treats 180deg/-180deg as to-bottom and rejects 0d
   assert.equal(maskFor("90deg"), null);
 });
 
-test("v0.3.8 (#36): footer exceeding idealHeight splits into bounded slices without silent bottom clipping", () => {
+test("v0.3.8 (elastic): footer exceeding idealHeight merges into elastic slice(s) with uniform scale fit (no bottom clip)", () => {
   const plan = planStructuredSlices(1040, 998, []);
-  assert.equal(plan.slices.length, 2);
-  assert.deepEqual(plan.slices.map(s => s.height), [520, 520]);
-  assert.ok(plan.slices.every(s => s.height <= 998));
+  assert.equal(plan.slices.length, 1);
+  assert.equal(plan.slices[0].height, 1040);
+  assert.ok(plan.slices.every(s => s.height <= 998 * structured.MAX_ELASTIC_SLICE_RATIO));
   assert.equal(plan.slices.reduce((n, s) => n + s.height, 0), 1040);
   const over = planStructuredSlices(998 * 1.2, 998, []);
-  assert.equal(over.slices.length, 2);
-  assert.ok(over.slices.every(s => s.height <= 998));
+  assert.equal(over.slices.length, 1);
+  assert.ok(over.slices.every(s => s.height <= 998 * structured.MAX_ELASTIC_SLICE_RATIO));
   assert.ok(Math.abs(over.slices.reduce((n, s) => n + s.height, 0) - 998 * 1.2) < 1e-6);
 });

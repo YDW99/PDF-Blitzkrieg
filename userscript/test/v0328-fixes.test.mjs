@@ -29,10 +29,10 @@ test("v0.3.28 P1: link-only footer grid (div.lobby__about style) is kept whole",
   dom.window.close();
 });
 
-test("v0.3.28 P2 (#36): final slice never overflows idealHeight (rebalanced bounded pages, zero silent clip)", () => {
+test("v0.3.28 P2 (elastic): 677px tail merges into one elastic page instead of two half-empty pages (uniform scale fit)", () => {
   const result = planStructuredSlices(677, 616, [], 20, [], {});
-  assert.equal(result.slices.length, 2, JSON.stringify(result.slices));
-  assert.deepEqual(result.slices.map(s => s.height), [339, 338]);
-  assert.ok(result.slices.every(s => s.height <= 616));
+  assert.equal(result.slices.length, 1, JSON.stringify(result.slices));
+  assert.deepEqual(result.slices.map(s => s.height), [677]);
+  assert.ok(result.slices.every(s => s.height <= 616 * structured.MAX_ELASTIC_SLICE_RATIO));
   assert.equal(result.slices.reduce((sum, s) => sum + s.height, 0), 677);
 });

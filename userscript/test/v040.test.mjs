@@ -11,7 +11,7 @@ import cv4 from "./.build/contract-v4.cjs";
 
 globalThis.__PDF_BLITZKRIEG_NO_AUTOINSTALL = true;
 const main = (await import("./.build/main.cjs")).default ?? await import("./.build/main.cjs");
-const { Workflow } = main;
+const { Workflow, defaultPromptModeChoice } = main;
 const { captureStructuredDocument } = structured;
 
 function rect(left, top, width, height) {
@@ -140,6 +140,7 @@ test("Q1 risky page without prompt API fails closed MODE_PROMPT_REQUIRED and nev
     let structuredCalls = 0;
     const wf = new Workflow(button, baseWfDeps({
       detectRisks: riskyCanvas,
+      chooseMode: (a, m) => defaultPromptModeChoice(a, m),
       captureStructuredDocument: async () => { structuredCalls++; return fakeCapture(); },
     }));
     await assert.rejects(wf.loadContract(), /MODE_PROMPT_REQUIRED/);
@@ -162,6 +163,7 @@ test("Q1 default prompt user cancel aborts; user choosing 2 runs visual-complete
     globalThis.prompt = () => null;
     const wfCancel = new Workflow(button, baseWfDeps({
       detectRisks: riskyCanvas,
+      chooseMode: (a, m) => defaultPromptModeChoice(a, m),
       captureStructuredDocument: async () => { structuredCalls++; return fakeCapture(); },
       captureTrustedRaster: async () => { trustedCalls++; return fakeCapture("visual-complete", "visual-complete"); },
     }));
@@ -171,6 +173,7 @@ test("Q1 default prompt user cancel aborts; user choosing 2 runs visual-complete
     globalThis.prompt = () => "2";
     const wfTwo = new Workflow(button, baseWfDeps({
       detectRisks: riskyCanvas,
+      chooseMode: (a, m) => defaultPromptModeChoice(a, m),
       captureStructuredDocument: async () => { structuredCalls++; return fakeCapture(); },
       captureTrustedRaster: async (_doc, opts) => { trustedCalls++; const out = fakeCapture("visual-complete", "visual-complete"); out.contract.meta.trustedSurface = "chrome-cdp"; out.contract.meta.coverageClass = "U_ref"; assert.equal(opts.riskRecord.selectedMode, "visual-complete"); return out; },
     }));

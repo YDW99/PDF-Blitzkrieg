@@ -85,7 +85,7 @@ object ContractV4Schema {
     val STICKY_MODES = setOf("in-flow", "viewport")
     val FIXED_MODES = setOf("once-ledger", "per-viewport")
     val STOP_REASONS = setOf("complete", "h-cap", "p-cap", "viewport-end", "budget", "user")
-    val CHOICE_SOURCES = setOf("user", "explicit-menu", "default-no-risk", "benchmark-explicit")
+    val CHOICE_SOURCES = setOf("user", "explicit-menu", "default-no-risk", "benchmark-explicit", "saved-preference")
     val SELECTED_MODES = setOf("semantic", "visual-complete", "article")
     val SEVERITIES = setOf("info", "warn", "degraded", "opaque", "refused")
     val CATEGORIES = setOf("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8")
@@ -169,12 +169,17 @@ object ContractV4Schema {
         if (risk.semanticLimitCodes.size > 50 || risk.semanticLimitCodes.any { !lossCodeRegex.matches(it) }) {
             throw ContractException("Invalid semanticLimitCodes")
         }
+        if (risk.choiceSource == "saved-preference" && risk.promptShown) {
+            throw ContractException("saved-preference choice must record promptShown=false (explicit opt-out from prompts)")
+        }
         if (risk.riskFeatures.isNotEmpty()) {
-            if (!risk.promptShown) {
-                throw ContractException("Risk features require promptShown=true; silent mode selection is forbidden (Q1/Q2/Q8)")
-            }
-            if (risk.choiceSource == "default-no-risk") {
-                throw ContractException("default-no-risk choice is forbidden when risk features are detected")
+            if (risk.choiceSource != "saved-preference") {
+                if (!risk.promptShown) {
+                    throw ContractException("Risk features require promptShown=true; silent mode selection is forbidden (Q1/Q2/Q8)")
+                }
+                if (risk.choiceSource == "default-no-risk") {
+                    throw ContractException("default-no-risk choice is forbidden when risk features are detected")
+                }
             }
             if (risk.selectedMode == "semantic" && !risk.limitationsPresented) {
                 throw ContractException("Choosing semantic mode on a risky page requires limitationsPresented=true")

@@ -29,7 +29,7 @@ export interface ModeRiskRecord {
   riskFeatures: string[];
   promptShown: boolean;
   selectedMode: SelectedMode;
-  choiceSource: "user" | "explicit-menu" | "default-no-risk" | "benchmark-explicit";
+  choiceSource: "user" | "explicit-menu" | "default-no-risk" | "benchmark-explicit" | "saved-preference";
   limitationsPresented: boolean;
   semanticLimitCodes: string[];
 }

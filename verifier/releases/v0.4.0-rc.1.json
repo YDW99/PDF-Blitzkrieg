@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.1",
-    "sha256": "00bf62a2e5276290bfb43c10a035b59db9084efd13d2f8692ac92491c3f09325",
-    "bytes": 489564,
-    "gitBlob": "e717c98e8eea86322ada7594db6ce63bb5dabb54",
+    "sha256": "3ce503d6630e88470a792b817fa555610649b8bd7db3cddec32a61b998345d77",
+    "bytes": 500796,
+    "gitBlob": "32c7abf7204ae3e296878292b4615f19deb7d935",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,8 +29,8 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "f9dff3261e8e23f6259e318c7008b5ceaa5136b2a79b28640c996b670a3331cf",
-    "bytes": 20562642,
+    "sha256": "c754d28c52e28b7616d797b10bb27a74843f2dd92dbe58ba69185e3dd38b808a",
+    "bytes": 20565646,
     "certSha256": "bf634af8860f102b9ab9b5fe6c2ab0c89a8a5b44715f567e6b938ef55c3b9247",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "44",
@@ -39,8 +39,8 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/388-v040-clean-build-result.json",
-    "apk": "/tmp/pdfb-v040-clean-ws-r8-388/app/build/outputs/apk/debug/app-debug.apk",
+    "buildResult": "/workspace/verifier/runs/392-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-r9-392/app/build/outputs/apk/debug/app-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
@@ -62,7 +62,7 @@
   "unitTests": {
     "modules": {
       "core": {
-        "tests": 131,
+        "tests": 132,
         "failures": 0,
         "errors": 0,
         "skipped": 1
@@ -170,6 +170,7 @@
       "dev.pdfblitzkrieg.core.ContractV4Test#modeRiskForbidsSilentSelectionAndUnpresentedSemanticLimits",
       "dev.pdfblitzkrieg.core.ContractV4Test#pageLevelHeadingsAndFormFieldBudgetsAccumulateAcrossLayoutBlocks",
       "dev.pdfblitzkrieg.core.ContractV4Test#pathSafetyRejectsTraversalSymlinksAndEscapes",
+      "dev.pdfblitzkrieg.core.ContractV4Test#savedPreferenceModeChoiceAllowsOptOutButRequiresHonestFlagsAndLimitations",
       "dev.pdfblitzkrieg.core.ContractV4Test#sourceUrlOnlyAllowsCleanHttpHttps",
       "dev.pdfblitzkrieg.core.ContractV4Test#uRefRequiresTrustedSurfaceAndVisualCloneCannotClaimURef",
       "dev.pdfblitzkrieg.core.ContractV4Test#validCustomEnvelopeParses",
@@ -266,8 +267,8 @@
     ]
   },
   "scriptTests": {
-    "tests": 341,
-    "pass": 341,
+    "tests": 348,
+    "pass": 348,
     "fail": 0,
     "skipped": 0
   },
@@ -288,5 +289,5 @@
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
   "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
-  "containerRebuildNote": "Round-8 review fixes local clean build in current container (clean_build prefix 388-v040, ws=/tmp/pdfb-v040-clean-ws-r8-388, localOk=true, 112 inputs including npm package-lock.json and node_modules/.package-lock.json; benchmark 387-v040-run-benchmark-v2; official verify_release run 389-v040; explicit npm installed-tree gate 390-v040-verify-node-modules-install run after npm ci via verify_node_modules_install.py while test_tool.py unit self-tests only touch temp dirs). Local clean-build APK and script are on round-8 branch snapshot; NOT uploaded to any GitHub prerelease, and no tags/releases or the distribution repo were modified."
+  "containerRebuildNote": "User-directed semantic-mode improvements after v0.4.0-rc.3 (mode dialog with real checkbox \"下次不再弹出\" persisted as saved-preference with non-modal limitations banner; aggressive elastic DP pagination with normal/card elastic caps). Local clean build 392-v040 (ws=/tmp/pdfb-v040-clean-ws-r9-392, localOk=true, 112 inputs), benchmark 391-v040-run-benchmark-v2, official verify_release 393-v040, npm install gate 394-v040-verify-node-modules-install. Local 392 clean-build APK and script are NOT uploaded to any GitHub prerelease. Published rc.1/rc.2/rc.3 tags, prerelease assets (rc.3 stays bound to commit 01c5f29b), and distribution repo (scriptCommit 26857cb4) are all unchanged."
 }

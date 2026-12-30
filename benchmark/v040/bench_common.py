@@ -877,14 +877,21 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
         for f in rf:
             if not re.match(r"^[a-z0-9-]{1,64}$", str(f)):
                 errors.append(f"bad risk feature token {f}")
+    choice_source = risk.get("choiceSource", "default-no-risk")
     if rf:
-        if risk.get("promptShown") is not True:
-            errors.append("riskFeatures non-empty but promptShown != true")
-        if risk.get("choiceSource") == "default-no-risk":
-            errors.append("riskFeatures non-empty with default-no-risk choiceSource")
-        if risk.get("selectedMode") == "semantic" and risk.get("limitationsPresented") is not True:
-            errors.append("risky semantic without limitationsPresented")
-    if risk.get("choiceSource", "default-no-risk") not in ("user", "explicit-menu", "default-no-risk", "benchmark-explicit"):
+        if choice_source == "saved-preference":
+            if risk.get("promptShown") is not False:
+                errors.append("saved-preference risk choice requires promptShown=false")
+            if risk.get("selectedMode") == "semantic" and risk.get("limitationsPresented") is not True:
+                errors.append("risky semantic without limitationsPresented")
+        else:
+            if risk.get("promptShown") is not True:
+                errors.append("riskFeatures non-empty but promptShown != true")
+            if choice_source == "default-no-risk":
+                errors.append("riskFeatures non-empty with default-no-risk choiceSource")
+            if risk.get("selectedMode") == "semantic" and risk.get("limitationsPresented") is not True:
+                errors.append("risky semantic without limitationsPresented")
+    if choice_source not in ("user", "explicit-menu", "default-no-risk", "benchmark-explicit", "saved-preference"):
         errors.append("bad choiceSource")
 
     losses = c.get("losses", [])

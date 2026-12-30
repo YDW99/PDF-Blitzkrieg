@@ -16,9 +16,11 @@ test("v0.3.24 P1: tall soft cards may split to fill the page, short cards stay a
   assert.ok(tall.slices[0].height >= 540 && tall.slices[0].height <= 600, `first slice fills page: ${JSON.stringify(tall.slices)}`);
   assert.equal(tall.linesCut, 0);
 
-  // When a tall card has no boundary inside [minimum, ideal], cut at ideal (full page), not its top.
+  // Tall card with no interior boundary may use elastic page stretch to balance two slices (still cuts tall span, linesCut=0).
   const fill = planStructuredSlices(1400, 600, [], 200, [], { softSpans: [{ top: 200, bottom: 1100 }] });
-  assert.equal(fill.slices[0].height, 600, `page cut at ideal through tall card: ${JSON.stringify(fill.slices)}`);
+  assert.ok(fill.slices.length >= 2);
+  assert.ok(fill.slices[0].height >= 600 && fill.slices[0].height <= 600 * structured.MAX_ELASTIC_SLICE_RATIO, `elastic balanced tall-card page: ${JSON.stringify(fill.slices)}`);
+  assert.equal(fill.slices.reduce((s, x) => s + x.height, 0), 1400);
 
   // Short card (< 42% of page): its interior boundary must not be chosen.
   const short = planStructuredSlices(1600, 600, [350], 200, [], { softSpans: [{ top: 300, bottom: 440 }] });

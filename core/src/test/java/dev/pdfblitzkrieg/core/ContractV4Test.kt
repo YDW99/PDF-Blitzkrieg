@@ -141,6 +141,35 @@ class ContractV4Test {
         assertTrue(ok.meta.risk.limitationsPresented)
     }
 
+    @Test fun savedPreferenceModeChoiceAllowsOptOutButRequiresHonestFlagsAndLimitations() {
+        val ok = ContractParser.parse(withMeta {
+            put("risk", JSONObject().put("riskFeatures", JSONArray(listOf("canvas-present")))
+                .put("promptShown", false).put("selectedMode", "semantic").put("choiceSource", "saved-preference")
+                .put("limitationsPresented", true).put("semanticLimitCodes", JSONArray(listOf("OPAQUE_REGION"))))
+        })
+        assertEquals("saved-preference", ok.meta.risk.choiceSource)
+        assertFalse(ok.meta.risk.promptShown)
+
+        // saved-preference with promptShown=true would be a false audit claim -> rejected.
+        expectInvalid(withMeta {
+            put("risk", JSONObject().put("riskFeatures", JSONArray(listOf("canvas-present")))
+                .put("promptShown", true).put("selectedMode", "semantic").put("choiceSource", "saved-preference")
+                .put("limitationsPresented", true))
+        })
+        // Saved semantic preference on risky page still requires presented limitations.
+        expectInvalid(withMeta {
+            put("risk", JSONObject().put("riskFeatures", JSONArray(listOf("canvas-present")))
+                .put("promptShown", false).put("selectedMode", "semantic").put("choiceSource", "saved-preference")
+                .put("limitationsPresented", false))
+        })
+        // default-no-risk on risky pages remains forbidden even with promptShown=false.
+        expectInvalid(withMeta {
+            put("risk", JSONObject().put("riskFeatures", JSONArray(listOf("canvas-present")))
+                .put("promptShown", false).put("selectedMode", "semantic").put("choiceSource", "default-no-risk")
+                .put("limitationsPresented", true))
+        })
+    }
+
     @Test fun uRefRequiresTrustedSurfaceAndVisualCloneCannotClaimURef() {
         expectInvalid(withMeta { put("coverageClass", "U_ref") })
         expectInvalid(withMeta { put("captureMode", "visual-complete") })

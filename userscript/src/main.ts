@@ -25,6 +25,7 @@ import {
 } from "./print-options";
 
 export const SCRIPT_VERSION = "0.4.0-rc.1";
+export const MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
 const BUTTON_ID = "pdf-blitzkrieg-generate";
 const STYLE_ID = "pdf-blitzkrieg-style";
 const IMAGE_CONCURRENCY = 4;
@@ -36,7 +37,7 @@ const TOTAL_BUDGET_MS = 8 * 60_000;
 
 export type LayoutMode = "structured" | "visual-complete" | "article";
 type StoredLayoutMode = LayoutMode;
-export interface ModeChoiceDecision { mode: SelectedMode; limitationsPresented?: boolean }
+export interface ModeChoiceDecision { mode: SelectedMode; limitationsPresented?: boolean; optOut?: boolean }
 type Job = Record<string, any>;
 type BridgeTransport = {
   findBridge: () => Promise<number | null>;
@@ -58,6 +59,7 @@ export interface WorkflowDependencies {
   detectRisks?: (doc: Document) => RiskAssessment;
   chooseMode?: (assessment: RiskAssessment, currentMode: StoredLayoutMode) => ModeChoiceDecision | null | Promise<ModeChoiceDecision | null>;
   notifyLimitations?: (assessment: RiskAssessment) => boolean;
+  presentLimitationsBanner?: (assessment: RiskAssessment) => boolean;
   captureTrustedRaster?: (doc: Document, options: RasterCaptureOptions) => Promise<ExtractionResult>;
   trustedRasterProvider?: TrustedRasterProvider;
   rasterImageFormat?: "png" | "jpeg";
@@ -75,7 +77,7 @@ function layoutMode(): LayoutMode {
   return saved === "article" || saved === "visual-complete" ? saved : "structured";
 }
 
-/** Default interactive prompt (Q1): throws MODE_PROMPT_REQUIRED if host has no prompt rather than silently picking. */
+/** Legacy native prompt fallback (kept exported for hosts/tests). */
 export function defaultPromptModeChoice(assessment: RiskAssessment, currentMode: LayoutMode): ModeChoiceDecision | null {
   const globalPrompt = typeof prompt === "function" ? prompt.bind(globalThis) : null;
   const windowPrompt = typeof window !== "undefined" && typeof window.prompt === "function" ? window.prompt.bind(window) : null;
@@ -129,6 +131,151 @@ export function defaultNotifyLimitations(assessment: RiskAssessment, doc?: Docum
     } catch { /* DOM unavailable */ }
   }
   return shown;
+}
+
+export function modePromptOptOutEnabled(): boolean {
+  return readValue<boolean>(MODE_PROMPT_OPT_OUT_KEY, false) === true;
+}
+
+function limitationBannerMessage(assessment: RiskAssessment): string {
+  return [
+    "你已选择语义模式（含已记住的选择）。本页命中需要视觉保真或受信任栅格面的特征，语义模式的限制如下：",
+    ...assessment.features.map(f => `- ${assessment.reasons[f] || f}`),
+    "语义模式只承诺文本可搜、链接可点、排版几何与 losses 账本，不承诺与原网页像素一致；不可得区域写入 losses 账本。",
+  ].join("\n");
+}
+
+/** Non-modal on-page limitations banner (OWN_UI-excluded from capture). Never calls alert()/prompt(). */
+export function presentLimitationsBanner(assessment: RiskAssessment, doc?: Document): boolean {
+  const d = doc || (typeof document !== "undefined" ? document : null);
+  if (!d || !d.documentElement) return false;
+  try {
+    const prior = d.getElementById("pdf-blitzkrieg-limitations");
+    if (prior && prior.parentNode) prior.parentNode.removeChild(prior);
+    const panel = d.createElement("div");
+    panel.id = "pdf-blitzkrieg-limitations";
+    panel.setAttribute("role", "status");
+    panel.setAttribute("data-blitzkrieg-limitations", "1");
+    panel.style.cssText = "position:fixed;left:12px;bottom:64px;max-width:min(90vw,520px);max-height:35vh;overflow:auto;z-index:2147483646;background:#17243b;color:#fff;padding:12px 14px;border-radius:10px;font:13px/1.5 system-ui;white-space:pre-wrap";
+    panel.textContent = limitationBannerMessage(assessment);
+    d.documentElement.appendChild(panel);
+    const timer = setTimeout(() => { try { panel.remove(); } catch { /* ignore */ } }, 12_000);
+    (timer as unknown as { unref?: () => void }).unref?.();
+    return true;
+  } catch { return false; }
+}
+
+function makeDialogNode(doc: Document, tag: string, css: string, text?: string): HTMLElement {
+  const node = doc.createElement(tag);
+  node.style.cssText = css;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/**
+ * Accessible DOM mode dialog with radio choices, inline semantic limitations and a real
+ * "下次不再弹出" checkbox. Removed synchronously before resolving so it can never enter PDF capture.
+ */
+export function openModeChoiceModal(assessment: RiskAssessment, currentMode: LayoutMode, doc: Document): Promise<ModeChoiceDecision | null> {
+  if (!doc || !doc.documentElement || typeof doc.createElement !== "function") {
+    throw new Error("MODE_PROMPT_REQUIRED");
+  }
+  return new Promise<ModeChoiceDecision | null>((resolve) => {
+    let done = false;
+    const overlay = makeDialogNode(doc, "div",
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(8,15,28,0.62);display:flex;align-items:center;justify-content:center;padding:16px");
+    overlay.id = "pdf-blitzkrieg-mode-dialog";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("data-pdf-blitzkrieg-own-ui", "1");
+
+    const panel = makeDialogNode(doc, "div",
+      "max-width:min(94vw,520px);max-height:86vh;overflow:auto;background:#0f172a;color:#eef4ff;border-radius:14px;padding:18px 18px 14px;font:14px/1.55 system-ui,sans-serif;box-shadow:0 18px 50px rgba(0,0,0,0.45)");
+    const title = makeDialogNode(doc, "div", "font-size:18px;font-weight:700;margin-bottom:6px", "选择 PDF 生成模式");
+    const intro = makeDialogNode(doc, "div", "color:#cbd5e1;margin-bottom:10px",
+      assessment.risky
+        ? `本页检测到 ${assessment.features.length} 类需视觉保真的内容特征（${assessment.features.join("、")}）。请选择模式：`
+        : "请选择本次生成使用的模式：");
+    panel.appendChild(title);
+    panel.appendChild(intro);
+
+    const initialValue: SelectedMode = currentMode === "article" ? "article" : currentMode === "visual-complete" ? "visual-complete" : "semantic";
+    const options: Array<{ value: SelectedMode; title: string; desc: string }> = [
+      { value: "semantic", title: "语义模式（推荐，纯油猴可用）", desc: "文本可选可搜、链接可点、有书签与部分表单域、体积小；不承诺像素一致。" },
+      { value: "visual-complete", title: "视觉完备模式（需受信任截图面）", desc: "像素原样+文字层，但需要扩展截图或 CDP 调试协议入口；纯油猴不可用。" },
+      { value: "article", title: "正文重排（文章模式）", desc: "重排为标题/段落/表格，不保留原网页布局。" },
+    ];
+    const radioInputs: HTMLInputElement[] = [];
+    for (const opt of options) {
+      const row = makeDialogNode(doc, "label", "display:flex;gap:10px;align-items:flex-start;padding:8px;border:1px solid #334155;border-radius:8px;margin-bottom:7px;cursor:pointer");
+      const radio = doc.createElement("input");
+      radio.type = "radio";
+      radio.name = "pdfb-mode-choice-radio";
+      radio.value = opt.value;
+      radio.checked = opt.value === initialValue;
+      radio.style.marginTop = "4px";
+      radioInputs.push(radio);
+      const textWrap = makeDialogNode(doc, "div", "");
+      textWrap.appendChild(makeDialogNode(doc, "div", "font-weight:700", opt.title));
+      textWrap.appendChild(makeDialogNode(doc, "div", "font-size:12px;color:#cbd5e1", opt.desc));
+      row.appendChild(radio);
+      row.appendChild(textWrap);
+      panel.appendChild(row);
+    }
+
+    const limitBox = makeDialogNode(doc, "div", "background:#172554;color:#dbeafe;border-radius:8px;padding:8px 10px;font-size:12px;margin:6px 0 10px",
+      `语义模式限制说明（选择语义模式即表示已知悉）：${assessment.features.length ? assessment.features.map(f => assessment.reasons[f] || f).join("；") + "。" : ""}不承诺与原网页像素一致，复杂局部按 losses 账本显式降级记录。`);
+    limitBox.id = "pdf-blitzkrieg-modal-limitations";
+    panel.appendChild(limitBox);
+
+    const optOutLabel = makeDialogNode(doc, "label", "display:flex;align-items:center;gap:8px;margin:8px 0 14px;cursor:pointer;font-weight:600");
+    const checkbox = doc.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.id = "pdf-blitzkrieg-mode-optout";
+    checkbox.setAttribute("data-role", "mode-opt-out");
+    optOutLabel.appendChild(checkbox);
+    optOutLabel.appendChild(makeDialogNode(doc, "span", "", "下次不再弹出（记住本次选择作为默认模式）"));
+    panel.appendChild(optOutLabel);
+
+    const btnRow = makeDialogNode(doc, "div", "display:flex;justify-content:flex-end;gap:10px");
+    const cancelBtn = makeDialogNode(doc, "button", "padding:8px 14px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;cursor:pointer", "取消") as HTMLButtonElement;
+    cancelBtn.type = "button";
+    cancelBtn.setAttribute("data-role", "mode-cancel");
+    const okBtn = makeDialogNode(doc, "button", "padding:8px 18px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;cursor:pointer", "确定") as HTMLButtonElement;
+    okBtn.type = "button";
+    okBtn.setAttribute("data-role", "mode-confirm");
+    btnRow.appendChild(cancelBtn);
+    btnRow.appendChild(okBtn);
+    panel.appendChild(btnRow);
+    overlay.appendChild(panel);
+
+    const finish = (value: ModeChoiceDecision | null) => {
+      if (done) return;
+      done = true;
+      try { doc.removeEventListener("keydown", onKey, true); } catch { /* ignore */ }
+      try { overlay.remove(); } catch { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+      resolve(value);
+    };
+    const onKey = (ev: Event) => {
+      if ((ev as KeyboardEvent).key === "Escape") { ev.preventDefault(); finish(null); }
+    };
+    cancelBtn.addEventListener("click", () => finish(null));
+    okBtn.addEventListener("click", () => {
+      const chosen = radioInputs.find(r => r.checked);
+      const mode: SelectedMode = chosen?.value === "article" || chosen?.value === "visual-complete" ? chosen.value : "semantic";
+      // Semantic limitations box is rendered inside the dialog before confirmation.
+      finish({ mode, optOut: checkbox.checked, limitationsPresented: mode === "semantic" });
+    });
+    doc.addEventListener("keydown", onKey, true);
+    doc.documentElement.appendChild(overlay);
+  });
+}
+
+export async function defaultInteractiveModeChoice(assessment: RiskAssessment, currentMode: LayoutMode): Promise<ModeChoiceDecision | null> {
+  if (typeof document !== "undefined" && document && document.documentElement) {
+    return openModeChoiceModal(assessment, currentMode, document);
+  }
+  return defaultPromptModeChoice(assessment, currentMode);
 }
 
 /**
@@ -317,7 +464,15 @@ export function install(): void {
     });
     GM_registerMenuCommand("正文重排（文章模式）", () => {
       writeValue("layoutMode", "article");
-      alert("已选择正文重排：适合文章阅读，重排为标题/段落/表格，不保留网页原版布局");
+      alert("已选择正文重排：适合文章阅读，重排为标题/段落/表格，不保留网页原版布局。若已开启“下次不再弹出”，后续将直接使用此模式。");
+    });
+    GM_registerMenuCommand("模式问卷：开关“下次不再弹出”（点击切换）", () => {
+      const next = !modePromptOptOutEnabled();
+      writeValue(MODE_PROMPT_OPT_OUT_KEY, next);
+      const modeLabel = layoutMode() === "article" ? "正文重排" : layoutMode() === "visual-complete" ? "视觉完备模式" : "语义模式";
+      alert(next
+        ? `已开启“下次不再弹出”：后续生成不再弹出模式问卷，直接使用当前默认模式「${modeLabel}」（选语义模式遇风险页仅在页面角落显示非阻塞限制提示，不弹窗）。如需恢复问卷，再次点击本菜单即可。`
+        : "已恢复每次生成弹出模式选择问卷（弹窗内可重新勾选“下次不再弹出”）。");
     });
     GM_registerMenuCommand("包络策略（document 默认／viewport-sequence）", () => {
       const ans = prompt("选择包络策略：\n1 = document（默认稳健：滚动懒加载回顶、fixed 只留一份、H_cap=20000px 或 200 页）\n2 = viewport-sequence（逐屏视口策略，固定层按屏呈现）", readValue<string>("envelopeStrategy", "document") === "viewport-sequence" ? "2" : "1");
@@ -418,6 +573,7 @@ export class Workflow {
   private readonly detectRisksFn: (doc: Document) => RiskAssessment;
   private readonly chooseModeFn?: WorkflowDependencies["chooseMode"];
   private readonly notifyLimitationsFn: (assessment: RiskAssessment) => boolean;
+  private readonly presentLimitationsBannerFn: (assessment: RiskAssessment) => boolean;
   private readonly captureTrustedRasterFn: (doc: Document, options: RasterCaptureOptions) => Promise<ExtractionResult>;
   private readonly trustedRasterProvider?: TrustedRasterProvider;
   private readonly rasterImageFormat: "png" | "jpeg";
@@ -442,6 +598,7 @@ export class Workflow {
     this.detectRisksFn = deps.detectRisks ?? detectCaptureRisks;
     this.chooseModeFn = deps.chooseMode;
     this.notifyLimitationsFn = deps.notifyLimitations ?? ((a: RiskAssessment) => defaultNotifyLimitations(a, document));
+    this.presentLimitationsBannerFn = deps.presentLimitationsBanner ?? ((a: RiskAssessment) => presentLimitationsBanner(a, document));
     this.captureTrustedRasterFn = deps.captureTrustedRaster ?? captureVisualCompleteDocument;
     this.trustedRasterProvider = deps.trustedRasterProvider;
     this.rasterImageFormat = deps.rasterImageFormat ?? "png";
@@ -577,20 +734,25 @@ export class Workflow {
             // Host/benchmark caller explicitly supplied the choice on its own behalf via this hook.
             promptShown = true;
             choiceSource = "benchmark-explicit";
+          } else if (modePromptOptOutEnabled()) {
+            // User checked "下次不再弹出": run stored layoutMode without prompting; record promptShown=false honestly.
+            const current = layoutMode();
+            chosenMode = current === "article" ? "article" : current === "visual-complete" ? "visual-complete" : "semantic";
+            promptShown = false;
+            choiceSource = "saved-preference";
           } else if (assessment.risky) {
-            let decision: ModeChoiceDecision | null = null;
-            if (this.chooseModeFn) {
-              decision = await this.chooseModeFn(assessment, layoutMode());
-              promptShown = true;
-              choiceSource = this.benchmarkExplicitChoice ? "benchmark-explicit" : "user";
-            } else {
-              decision = defaultPromptModeChoice(assessment, layoutMode());
-              promptShown = true;
-              choiceSource = "user";
-            }
+            const decision = this.chooseModeFn
+              ? await this.chooseModeFn(assessment, layoutMode())
+              : await defaultInteractiveModeChoice(assessment, layoutMode());
             if (!decision) throw new Error("CANCELLED");
             chosenMode = decision.mode;
             decisionLimitations = Boolean(decision.limitationsPresented);
+            promptShown = true;
+            choiceSource = this.benchmarkExplicitChoice ? "benchmark-explicit" : "user";
+            if (decision.optOut === true) {
+              writeValue("layoutMode", chosenMode === "article" ? "article" : chosenMode === "visual-complete" ? "visual-complete" : "structured");
+              writeValue(MODE_PROMPT_OPT_OUT_KEY, true);
+            }
           } else {
             const current = layoutMode();
             chosenMode = current === "article" ? "article" : current === "visual-complete" ? "visual-complete" : "semantic";
@@ -599,7 +761,9 @@ export class Workflow {
 
           let limitationsPresented = false;
           if (assessment.risky && chosenMode === "semantic") {
-            limitationsPresented = decisionLimitations || this.notifyLimitationsFn(assessment);
+            limitationsPresented = choiceSource === "saved-preference"
+              ? this.presentLimitationsBannerFn(assessment)
+              : (decisionLimitations || this.notifyLimitationsFn(assessment));
             if (!limitationsPresented) throw new Error("MODE_LIMITATIONS_NOT_SHOWN");
           }
           activeRiskRecord = buildModeRiskRecord(assessment, chosenMode, promptShown, choiceSource, limitationsPresented);
@@ -671,7 +835,9 @@ export class Workflow {
             if (assessment.risky) {
               pushContractLoss(structured, {
                 code: "MODE_SEMANTIC_LIMIT", count: 1, bbox: null, mechanism: "M1", severity: "warn", category: "F1",
-                reason: `User explicitly chose semantic mode after semantic-mode limitations were presented for: ${assessment.features.join(", ")}`,
+                reason: choiceSource === "saved-preference"
+                ? `User selected semantic mode via saved preference ("next time do not ask"); non-modal limitations banner presented for: ${assessment.features.join(", ")}`
+                : `User explicitly chose semantic mode after semantic-mode limitations were presented for: ${assessment.features.join(", ")}`,
               });
             }
             return attachPrint(structured);

@@ -572,8 +572,8 @@ test("planStructuredSlices never cuts through protected text lines even when car
   const plan = planStructuredSlices(900, 300, [290, 600], 10, protectedSpans);
   assert.ok(plan.slices.length >= 3, JSON.stringify(plan.slices));
   for (const slice of plan.slices) {
-    // #36: native scale is constant (contentWidth/sourceWidth); slices never exceed idealHeight.
-    assert.ok(slice.height <= 300, `slice exceeds idealHeight: ${JSON.stringify(slice)}`);
+    // Elastic policy: slices stay within the elastic ceiling and never cut protected text lines.
+    assert.ok(slice.height <= 300 * structured.MAX_ELASTIC_SLICE_RATIO, `slice exceeds elastic cap: ${JSON.stringify(slice)}`);
     for (const span of protectedSpans) {
       const cut = span.top < slice.top + slice.height - 0.01 && span.bottom > slice.top + slice.height + 0.01;
       assert.equal(cut, false, `slice boundary ${slice.top + slice.height} cuts text line ${JSON.stringify(span)}`);

@@ -9,13 +9,13 @@
 | 样本 | coverageClass | loss 条目 / 总 count | loss code（mechanism） | attestation（scope/status） | 核心实测指标摘要 | 本地检查 |
 |---|---|---|---|---|---|---|
 | probe-color | U_sem | 1 / 1 | WIDE_GAMUT_L2(M9) | contract-geometry/PARTIAL | sRGBProbePassCount=6；stackConsistent=True；textBboxCrossings=0 | PASS |
-| B1-semantic-reconstructed | U_sem | 2 / 2 | UNSUPPORTED_INTERACTION(M3) | contract-geometry/PARTIAL | domTextNodeExactRecallInContract=1；linkCoverage=1.0 | PASS |
+| B1-semantic-reconstructed | U_sem | 3 / 3 | FORCED_SPLIT(M6)、UNSUPPORTED_INTERACTION(M3) | contract-geometry/PARTIAL | domTextNodeExactRecallInContract=1；linkCoverage=1.0 | PASS |
 | A1-adv-isolated | U_sem | 3 / 3 | OPAQUE_REGION(M1) | contract-geometry/PARTIAL | PDF页=2, maxMediaBoxH=583.0pt, E_vis(PyMuPDF/PDFBox)=True/True, 最差MADnorm=0.0 | PASS |
 | A2-adv-modern-css | U_sem | 2 / 2 | PAGE_BUDGET_REACHED(M5)、WIDE_GAMUT_L2(M9) | contract-geometry/PARTIAL | PDF页=2, maxMediaBoxH=563.0pt, E_vis(PyMuPDF/PDFBox)=True/True, 最差MADnorm=0.0 | PASS |
 | A3-adv-webgl | U_sem | 2 / 2 | OPAQUE_TEXT(M1)、PAGE_BUDGET_REACHED(M5) | contract-geometry/PARTIAL | PDF页=2, maxMediaBoxH=583.0pt, E_vis(PyMuPDF/PDFBox)=True/True, 最差MADnorm=0.0 | PASS |
 | A4-adv-taint | U_sem | 2 / 2 | IMAGE_RESOURCE_SKIPPED(M4)、OPAQUE_TEXT(M1) | contract-geometry/PARTIAL | PDF页=2, maxMediaBoxH=583.0pt, E_vis(PyMuPDF/PDFBox)=True/True, 最差MADnorm=0.0 | PASS |
 | A5-adv-chaos | U_sem | 0 / 0 | — | contract-geometry/PASS | frozenHashesEqual=True | PASS |
-| A6-adv-infinite | U_ref | 1 / 1 | CONTENT_TRUNCATED(M5) | reference-raster/NOT_RUN | visualCoverageRatio=0.5657708628005658 | PASS |
+| A6-adv-infinite | U_ref | 1 / 1 | CONTENT_TRUNCATED(M5) | reference-raster/NOT_RUN | visualCoverageRatio=0.5963821368004523 | PASS |
 | A7-adv-tall-largePage | U_ref | 2 / 2 | CONTENT_TRUNCATED(M5)、FORCED_SPLIT(M6) | reference-raster/NOT_RUN | sliceHeightsPx=[12500, 7500]；forcedSplitLossEntries=1；expectedInteriorCuts=1；strategy=large-page 12500pt target with FORCED_SPLIT ledger (1 CSS px = 1 pt harness page | PASS |
 
 ## 负面集（各 ≥1）

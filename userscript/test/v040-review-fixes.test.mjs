@@ -290,6 +290,7 @@ test("Sonar S3403: defaultPromptModeChoice distinguishes null cancel, undefined 
         const wf = new Workflow(document.createElement("button"), {
           preparePage: async () => ({ mutations: 0, scrollRounds: 0, truncated: false }),
           detectRisks: () => assessment,
+          chooseMode: (a, m) => defaultPromptModeChoice(a, m),
           captureStructuredDocument: async () => { producerCalls++; throw new Error("SHOULD_NOT_RUN"); },
           transport: { jsonRequest: async () => ({ status: 200, body: {} }) },
         });
@@ -816,9 +817,16 @@ test("#68 planStructuredSlices keeps forced flag for forced cut through protecte
   assert.equal(safe.forcedCuts.length, 0, `clean boundary cut at 500 must not be FORCED_SPLIT: ${JSON.stringify(safe.forcedCuts)}`);
 });
 
-test("#72 planStructuredSlices rebalanceWithPrevious preserves forced flag inside tall soft span", () => {
+test("#72 elastic planner keeps soft span whole via elastic final slice instead of forced split", () => {
   const p = planStructuredSlices(1292, 616, [], 200, [], { softSpans: [{ top: 600, bottom: 1292 }] });
-  assert.ok(p.forcedCuts.some(f => Math.abs(f.y - 946) < 0.01), `rebalanced cut at 946 inside soft span must be forced: ${JSON.stringify(p.forcedCuts)} slices=${JSON.stringify(p.slices)}`);
+  assert.equal(p.truncated, false);
+  assert.equal(p.forcedCuts.length, 0, `no forced split needed when elastic page keeps card whole: ${JSON.stringify(p)}`);
+  for (const s of p.slices.slice(0, -1)) {
+    const cut = s.top + s.height;
+    assert.ok(!(cut > 600.5 && cut < 1291.5), `soft span [600,1292] kept whole, cut=${cut}`);
+    assert.ok(s.height <= 616 * structured.MAX_ELASTIC_SLICE_RATIO);
+  }
+  assert.equal(p.slices.reduce((sum, s) => sum + s.height, 0), 1292);
 });
 
 test("#74 planVisualSlices reports truncated=true when hCap cuts exactly 1px and no false positive when height<=hCap", () => {
@@ -1356,7 +1364,7 @@ test("#36 production slices satisfy slice.height * scale <= contentHeight, textB
   for (const c of cases) {
     const p = planStructuredSlices(c.sh, c.ih, c.bounds, 50, [], { softSpans: c.spans });
     assert.ok(p.slices.length > 0);
-    for (const s of p.slices) assert.ok(s.height <= c.ih, `planner slice height ${s.height} must be <= idealHeight ${c.ih}`);
+    for (const s of p.slices) assert.ok(s.height <= c.ih * structured.MAX_ELASTIC_SLICE_RATIO, `planner slice height ${s.height} must be <= elastic cap of ${c.ih}`);
   }
 
   // Full capture integration: paragraphs + tall cards.
@@ -1370,7 +1378,7 @@ test("#36 production slices satisfy slice.height * scale <= contentHeight, textB
     const blocks = r.contract.pages.flatMap(p => p.blocks);
     assert.ok(blocks.length >= 3, "multi-page capture");
     for (const b of blocks) {
-      const scale = contentWidth / b.sourceWidth;
+      const scale = Math.min(contentWidth / b.sourceWidth, (contentRatio * contentWidth) / b.sourceHeight); // native minOf transform
       assert.ok(b.sourceHeight * scale <= contentRatio * contentWidth + 1e-6, `sourceHeight*scale=${b.sourceHeight * scale} exceeds contentHeight=${contentRatio * contentWidth}`);
       assert.ok(b.headings.length <= 200 && b.formFields.length <= 200);
       for (const e of b.elements) {

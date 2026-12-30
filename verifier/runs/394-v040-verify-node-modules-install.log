@@ -1,0 +1,14 @@
+UTC start: 2026-12-30T10:54:05.128Z
+COMMAND: /tmp/v040-venv/bin/python verifier/tool/verify_node_modules_install.py --repo /workspace
+{
+  "status": "PASSED",
+  "pass": true,
+  "checked": true,
+  "packagesChecked": 69,
+  "mismatches": [],
+  "lockSha256": "99bc5e70eb4e9ea5aebd55d8112404bedda6a1a17644511b164f5f36425c2bde",
+  "hiddenLockSha256": "489015f80e4b01e54591f4d6eeb7e3a529c03de1efd34318ff01f4009b7fc9bf"
+}
+
+UTC end: 2026-12-30T10:54:05.319Z
+EXIT_CODE=0
