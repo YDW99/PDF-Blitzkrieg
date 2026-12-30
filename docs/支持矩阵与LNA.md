@@ -42,7 +42,7 @@ License: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)
 
 ## 独立元素与局部降级边界
 
-浏览器采集的是实际 DOM 文本行框，不是 OCR，也不从截图猜测文字。不可见节点被排除；每行只分配给一个切片；跨页图片和装饰保留完整几何并由 Android 页面裁剪，横向画布外的元素裁剪到画布或跳过。链接与可见元素共用源坐标到页面坐标的 transform（`scale = contentWidth / sourceWidth`、`textScaleX = 1`），多行链接逐行生成无外观 PDF 注解。超出节点、元素、字符、链接或序列化预算时会截断并显示警告（仅局部单页满额不会错误阻断后续有空位的页面切片）。结构化路径失败时默认 fail-closed 报错（抛出结构化采集错误），不自动降级为 article 正文重排；仅当调用方显式设置 `allowArticleFallbackOnError: true` 时才转入 article 并记录 `MODE_FALLBACK_EXPLICIT` 账本与告警，任何情况下都不自动退回整页快照。
+浏览器采集的是实际 DOM 文本行框，不是 OCR，也不从截图猜测文字。不可见节点被排除；每行只分配给一个切片；跨页图片和装饰保留完整几何并由 Android 页面裁剪，横向画布外的元素裁剪到画布或跳过。链接与可见元素共用源坐标到页面坐标的 transform（`scale = min(contentWidth / sourceWidth, contentHeight / sourceHeight)`，高度比仅在切片高度超过内容区高度时生效；普通切片 `sourceHeight × scale ≤ contentHeight` 时即为恒定的 `contentWidth / sourceWidth`，对照 `PreparedPage.kt` `structuredTransform` INV-4；`textScaleX = 1`），多行链接逐行生成无外观 PDF 注解。超出节点、元素、字符、链接或序列化预算时会截断并显示警告（仅局部单页满额不会错误阻断后续有空位的页面切片）。结构化路径失败时默认 fail-closed 报错（抛出结构化采集错误），不自动降级为 article 正文重排；仅当调用方显式设置 `allowArticleFallbackOnError: true` 时才转入 article 并记录 `MODE_FALLBACK_EXPLICIT` 账本与告警，任何情况下都不自动退回整页快照。
 
 以下情况需要目标设备与阅读器人工复核：复杂 BiDi 和组合字符、竖排、CSS `::before`／`::after`、Shadow DOM／iframe、跨页浮动元素、Web Font 度量差异、canvas 安全限制、未加载或需登录的资源。纯图片或局部 fallback 不被描述为独立可选择文本。
 
@@ -58,7 +58,7 @@ App 的 Android 网络安全配置默认禁止所有明文流量，仅为不带�
 
 支持 `pdfblitzkrieg://connect` 与旧 `blitzkrieg://generate` 两个深链 scheme：
 
-- 携带与当前一致的合法 token：直接启动本地桥（`START_ONLY`），供已配对一键拉起使用；不带 token 或 token 格式无效：不自动启动本地桥（`MANUAL_START_REQUIRED`），仅 Toast 提示用户手动点击「启动本地桥」或确认配对。
+- 携带与当前一致的合法 token：直接启动本地桥（`START_ONLY`），供已配对一键拉起使用；不带 token 或 token 格式无效：不自动启动本地桥（`MANUAL_START_REQUIRED`），仅 Toast 提示用户手动点击「启动本地桥」或确认配对。非 `START_ONLY` 深链（含无令牌、无效令牌及待确认新令牌 `CONFIRM_REQUIRED`）还会在本次前台会话内（含旋转重建保存/恢复的标记）抑制 `MainActivity.onCreate`/`onResume` 的 `manual=false` 自动恢复，防止“用户此前已启用、被系统回收”的桥被无令牌/无效令牌深链拉回前台后自动开启；正常桌面图标等非深链入口进入前台时，若此前已由用户启用（`manuallyStopped=false`）且未手动停止，仍允许前台自动恢复。桥启动失败（`startForegroundService` 被拒或 `onStartCommand` 内启动异常）会将 `manuallyStopped` 重置为 `true`，避免失败后自动重启。
 - 携带不同合法 token：App 弹出确认框说明来源与令牌尾号，只有用户点“替换并启动”后才 `adopt` 新 token；“保留原令牌启动”或“取消”都不会修改令牌。无确认的 Intent（包括第三方 App 显式拉起）无法改变 `TokenStore`。
 - 深链 iframe 隐藏加载可能被页面 CSP `frame-src` 或无用户手势策略拦截：脚本提供回退点击/菜单指引与打开 App 提示。深链被拦截、令牌重新生成或跨端手动设置时，可在脚本菜单“设置本地桥令牌”输入，或在 App“手动配对令牌”中粘贴。错误 token 收到 401，不能通过关闭鉴权绕过。
 

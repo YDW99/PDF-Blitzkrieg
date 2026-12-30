@@ -638,10 +638,19 @@ class CdpChrome:
             err_code = re.sub(r"[^A-Za-z0-9_.:-]", "", str(nav_res["errorText"]))[:80] or "UNKNOWN"
             raise RuntimeError(f"Page.navigate failed with errorText={err_code}")
 
+        # #155: pass the remaining navigation budget into every Runtime.evaluate so a blocked
+        # renderer cannot stall polling past timeout_s by the default 60s evaluate timeout.
         deadline = time.monotonic() + timeout_s
         complete = False
-        while time.monotonic() < deadline:
-            if self.evaluate("document.readyState === 'complete'") is True:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                ready = self.evaluate("document.readyState === 'complete'", timeout_s=remaining)
+            except TimeoutError as exc:
+                raise TimeoutError(f"Navigation did not reach readyState complete within {timeout_s}s") from exc
+            if ready is True:
                 complete = True
                 break
             time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
@@ -649,7 +658,16 @@ class CdpChrome:
             raise TimeoutError(f"Navigation did not reach readyState complete within {timeout_s}s")
 
         time.sleep(0.15)
-        final_url = self.evaluate("location.href")
+        # Small bounded grace window after readyState=complete only for reading location.href,
+        # never the default 60s budget and never extending an uncompleted load.
+        url_deadline = time.monotonic() + min(1.0, max(0.25, timeout_s * 0.05))
+        remaining_url = url_deadline - time.monotonic()
+        if remaining_url <= 0:
+            raise TimeoutError(f"Navigation timed out before reading final URL within {timeout_s}s")
+        try:
+            final_url = self.evaluate("location.href", timeout_s=remaining_url)
+        except TimeoutError as exc:
+            raise TimeoutError(f"Navigation timed out reading location.href after {timeout_s}s") from exc
         if not isinstance(final_url, str) or not final_url:
             raise RuntimeError("Navigation completed but location.href is unavailable")
 
@@ -781,6 +799,11 @@ def _estimate_decoded_base64_bytes(data: str) -> int:
     return (n // 4) * 3 - pad if n % 4 == 0 else (n * 3) // 4
 
 
+def _attestation_scope(att: dict) -> str:
+    """#156: single default-scope source so omitted scope always means contract-geometry."""
+    return att.get("scope", "contract-geometry")
+
+
 def validate_contract_v4_rules(c: dict) -> list[str]:
     """Mirror of Kotlin ContractV4Schema / validateLayout cross checks so benchmark fails fast
     if any TS producer emits a contract that App ContractParser would reject."""
@@ -890,16 +913,16 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
     att = c.get("attestation") or {}
     if att.get("status", "NOT_RUN") not in ("PASS", "PARTIAL", "NOT_RUN", "REFUSED"):
         errors.append("bad attestation status")
-    if att.get("scope", "contract-geometry") not in ("contract-geometry", "reference-raster"):
+    if _attestation_scope(att) not in ("contract-geometry", "reference-raster"):
         errors.append("bad attestation scope")
-    if att.get("status") == "PASS" and att.get("scope") == "reference-raster":
+    if att.get("status") == "PASS" and _attestation_scope(att) == "reference-raster":
         mad = att.get("mad")
         d8 = att.get("deltaGt8Ratio")
         if not att.get("referenceRasterizer") or not (att.get("dpi") or 0) > 0 or mad is None or d8 is None:
             errors.append("reference-raster PASS missing measured fields")
         elif mad > (1.0 / 255.0) + 1e-9 or d8 > 0.001 or att.get("blankFallbacksAccepted", 0) != 0:
             errors.append("reference-raster PASS exceeds pixel thresholds")
-    if att.get("scope") == "contract-geometry" and att.get("status") == "PASS":
+    if _attestation_scope(att) == "contract-geometry" and att.get("status") == "PASS":
         tbc = att.get("textBboxCrossings")
         if isinstance(tbc, (int, float)) and not isinstance(tbc, bool) and tbc > 0:
             errors.append(f"contract-geometry PASS contradicts textBboxCrossings={tbc} > 0")

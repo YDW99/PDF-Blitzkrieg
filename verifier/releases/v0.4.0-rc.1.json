@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.1",
-    "sha256": "2ebaa923e7e0036c49d962224fec5c4d548b7eea9a263e327a0ca39a725ec191",
-    "bytes": 488394,
-    "gitBlob": "91eef9deb93471d35c4e4ca6bd4297b0479280ad",
+    "sha256": "00bf62a2e5276290bfb43c10a035b59db9084efd13d2f8692ac92491c3f09325",
+    "bytes": 489564,
+    "gitBlob": "e717c98e8eea86322ada7594db6ce63bb5dabb54",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,9 +29,9 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "714c83558087680f81d01374f770425814df183b36cfcbeefc7e1bb9f9ba8e95",
-    "bytes": 20561718,
-    "certSha256": "78994a67b47cde6485e1cfbed9de95bfa53001da67e942e99e35f70f815424bd",
+    "sha256": "f9dff3261e8e23f6259e318c7008b5ceaa5136b2a79b28640c996b670a3331cf",
+    "bytes": 20562642,
+    "certSha256": "bf634af8860f102b9ab9b5fe6c2ab0c89a8a5b44715f567e6b938ef55c3b9247",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "44",
     "appVersion": "0.4.0-rc.1",
@@ -39,8 +39,8 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/385-v040-clean-build-result.json",
-    "apk": "/tmp/pdfb-v040-clean-ws-r7-385/app/build/outputs/apk/debug/app-debug.apk",
+    "buildResult": "/workspace/verifier/runs/388-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-r8-388/app/build/outputs/apk/debug/app-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
@@ -74,7 +74,7 @@
         "skipped": 0
       },
       "app": {
-        "tests": 5,
+        "tests": 6,
         "failures": 0,
         "errors": 0,
         "skipped": 0
@@ -86,6 +86,7 @@
     "requiredTestCases": [
       "dev.pdfblitzkrieg.PairingAndShareTest#differentDeepLinkTokenNeverAutoAdoptsBeforeConfirmation",
       "dev.pdfblitzkrieg.PairingAndShareTest#largeSharedPayloadIsChunkedIntoBoundedPagesAndBlocks",
+      "dev.pdfblitzkrieg.PairingAndShareTest#nonStartOnlyDeepLinkSuppressesForegroundAutoRestore",
       "dev.pdfblitzkrieg.PairingAndShareTest#onlyMatchingExplicitTokenStartsFromDeepLink",
       "dev.pdfblitzkrieg.PairingAndShareTest#singleHugeParagraphAndSurrogateBoundaryAreSafe",
       "dev.pdfblitzkrieg.PairingAndShareTest#tokenValidatorAcceptsOnlyAsciiBase64UrlAlphabet",
@@ -265,8 +266,8 @@
     ]
   },
   "scriptTests": {
-    "tests": 337,
-    "pass": 337,
+    "tests": 341,
+    "pass": 341,
     "fail": 0,
     "skipped": 0
   },
@@ -275,8 +276,8 @@
     "bytes": 13253900
   },
   "toolSelfTests": {
-    "minTests": 47,
-    "expectedRan": 47
+    "minTests": 48,
+    "expectedRan": 48
   },
   "protectedEvidence": {
     "in117Path": "verifier/runs/117-v016-portal-contract.json",
@@ -287,5 +288,5 @@
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
   "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
-  "containerRebuildNote": "Round-7 review fixes local clean build in current container (clean_build prefix 385-v040, ws=/tmp/pdfb-v040-clean-ws-r7-385, localOk=true, 112 inputs including npm package-lock.json and node_modules/.package-lock.json; benchmark 384-v040-run-benchmark-v2; official verify_release run 386-v040; runtime GAVs re-exported by hardened export_runtime_gavs.py rejecting UnresolvedDependencyResult and re-scanned via OSV). Local clean-build APK and script are on round-7 branch snapshot; NOT uploaded to any GitHub prerelease, and no tags/releases or the distribution repo were modified."
+  "containerRebuildNote": "Round-8 review fixes local clean build in current container (clean_build prefix 388-v040, ws=/tmp/pdfb-v040-clean-ws-r8-388, localOk=true, 112 inputs including npm package-lock.json and node_modules/.package-lock.json; benchmark 387-v040-run-benchmark-v2; official verify_release run 389-v040; explicit npm installed-tree gate 390-v040-verify-node-modules-install run after npm ci via verify_node_modules_install.py while test_tool.py unit self-tests only touch temp dirs). Local clean-build APK and script are on round-8 branch snapshot; NOT uploaded to any GitHub prerelease, and no tags/releases or the distribution repo were modified."
 }

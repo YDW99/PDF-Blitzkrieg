@@ -383,6 +383,104 @@ class NavigateTests(unittest.TestCase):
                         with self.assertRaises(RuntimeError):
                             c.navigate(target, timeout_s=1.0)
 
+    def test_155_poll_and_final_url_evaluate_receive_bounded_remaining_timeouts(self):
+        target = "http://127.0.0.1:12345/probe-color.html"
+        c = self._bare_chrome()
+        c.cdp.call.return_value = {"loaderId": "L1", "frameId": "F1"}
+        calls = []
+
+        def fake_eval(expr, **kw):
+            calls.append((expr, dict(kw)))
+            if "timeout_s" not in kw:
+                raise AssertionError(f"evaluate must receive explicit timeout_s budget: {expr}")
+            return True if "readyState" in expr else target
+
+        c.evaluate = fake_eval
+        t0 = time.monotonic()
+        self.assertEqual(c.navigate(target, timeout_s=5.0), target)
+        self.assertLess(time.monotonic() - t0, 2.0)
+        self.assertGreaterEqual(len(calls), 2)
+        poll_calls = [kw for expr, kw in calls if "readyState" in expr]
+        url_calls = [kw for expr, kw in calls if "location.href" in expr]
+        self.assertTrue(poll_calls and url_calls)
+        for kw in poll_calls:
+            self.assertGreater(kw["timeout_s"], 0)
+            self.assertLessEqual(kw["timeout_s"], 5.0)
+        for kw in url_calls:
+            self.assertGreater(kw["timeout_s"], 0)
+            self.assertLessEqual(kw["timeout_s"], 1.0, "location.href must use bounded grace budget, never default 60s")
+
+    def test_155_blocked_runtime_evaluate_times_out_within_navigation_budget_real_ws(self):
+        # Real CdpWebSocket over socketpair: Page.navigate answered, Runtime.evaluate never answered.
+        c_sock, s_sock = socket.socketpair()
+        ws = CdpWebSocket.__new__(CdpWebSocket)
+        ws.sock = c_sock
+        ws._closed = False
+        ws._default_timeout = 60.0  # old bug: evaluate() defaulted to 60s and hung here
+        ws._leftover = b""
+        ws._next_id = 1
+        c_sock.settimeout(60.0)
+        c = CdpChrome.__new__(CdpChrome)
+        c.cdp = ws
+
+        def server():
+            try:
+                s_sock.settimeout(5.0)
+                req1 = _recv_client_frame(s_sock)
+                s_sock.sendall(_ws_frame_unmasked(json.dumps({"id": req1["id"], "result": {"loaderId": "L1"}}).encode("utf-8")))
+                _recv_client_frame(s_sock)  # Runtime.evaluate arrives; deliberately never reply
+                time.sleep(2.0)
+            except Exception:
+                pass
+            finally:
+                try:
+                    s_sock.close()
+                except OSError:
+                    pass
+
+        t = threading.Thread(target=server, daemon=True)
+        t.start()
+        outcome = []
+
+        def run_nav():
+            try:
+                c.navigate("http://127.0.0.1:12345/probe-color.html", timeout_s=0.4)
+                outcome.append("no-error")
+            except BaseException as exc:
+                outcome.append(exc)
+
+        th = threading.Thread(target=run_nav, daemon=True)
+        t0 = time.monotonic()
+        th.start()
+        th.join(timeout=3.0)
+        elapsed = time.monotonic() - t0
+        try:
+            self.assertFalse(th.is_alive(), f"navigate must fail within navigation budget, still blocked after {elapsed:.2f}s (default 60s evaluate bug)")
+            self.assertTrue(outcome and isinstance(outcome[0], TimeoutError), f"expected TimeoutError, got {outcome}")
+            self.assertLess(elapsed, 2.0, f"blocked Runtime.evaluate must respect ~0.4s budget, took {elapsed:.3f}s")
+        finally:
+            ws.close()
+            s_sock.close()
+            t.join(timeout=2.5)
+
+    def test_155_final_url_timeout_wrapped_as_timeout_error(self):
+        target = "http://127.0.0.1:12345/probe-color.html"
+        c = self._bare_chrome()
+        c.cdp.call.return_value = {"loaderId": "L1"}
+        seen = []
+
+        def fake_eval(expr, **kw):
+            seen.append((expr, kw))
+            if "readyState" in expr:
+                return True
+            raise TimeoutError("CDP call Runtime.evaluate timed out")
+
+        c.evaluate = fake_eval
+        with mock.patch.object(bench_common.time, "sleep", return_value=None):
+            with self.assertRaises(TimeoutError):
+                c.navigate(target, timeout_s=2.0)
+        self.assertTrue(any("location.href" in e and "timeout_s" in kw for e, kw in seen))
+
 
 def minimal_valid_contract() -> dict:
     return {
@@ -554,6 +652,44 @@ class ValidateContractV4RulesTests(unittest.TestCase):
         c_partial["attestation"]["textBboxCrossings"] = 3
         self.assertFalse(any("contradicts textBboxCrossings" in e for e in validate_contract_v4_rules(c_partial)))
 
+    def test_156_default_scope_used_consistently_in_consistency_checks(self):
+        # Omitted scope defaults to contract-geometry everywhere: PASS + crossings=1 must be rejected.
+        for explicit_scope in (False, True):
+            for tbc_mode in ("zero", "absent", "none", "one"):
+                with self.subTest(explicit_scope=explicit_scope, tbc=tbc_mode):
+                    c = minimal_valid_contract()
+                    if explicit_scope:
+                        c["attestation"]["scope"] = "contract-geometry"
+                    else:
+                        c["attestation"].pop("scope", None)
+                    if tbc_mode == "zero":
+                        c["attestation"]["textBboxCrossings"] = 0
+                    elif tbc_mode == "absent":
+                        c["attestation"].pop("textBboxCrossings", None)
+                    elif tbc_mode == "none":
+                        c["attestation"]["textBboxCrossings"] = None
+                    else:
+                        c["attestation"]["textBboxCrossings"] = 1
+                    errs = validate_contract_v4_rules(c)
+                    if tbc_mode == "one":
+                        self.assertTrue(any("textBboxCrossings" in e for e in errs), f"omitted/default scope must reject crossings=1: {errs}")
+                        self._assert_sample_fails(c)
+                    else:
+                        self.assertEqual(errs, [], f"crossings {tbc_mode} with contract-geometry scope must pass: {errs}")
+
+        # Explicit reference-raster scope is not subject to contract-geometry crossings==0 rule,
+        # and omitted scope must never be misclassified as reference-raster even with pixel metrics present.
+        c_ref = minimal_valid_contract()
+        c_ref["attestation"].update({
+            "scope": "reference-raster", "referenceRasterizer": "pdfbox", "dpi": 96,
+            "mad": 0.001, "deltaGt8Ratio": 0.0, "blankFallbacksAccepted": 0, "textBboxCrossings": 1,
+        })
+        self.assertEqual(validate_contract_v4_rules(c_ref), [], validate_contract_v4_rules(c_ref))
+
+        c_bad_scope = minimal_valid_contract()
+        c_bad_scope["attestation"]["scope"] = "bogus-scope"
+        self.assertTrue(any("bad attestation scope" in e for e in validate_contract_v4_rules(c_bad_scope)))
+
     def test_5_option_control_and_del_chars_rejected(self):
         base_field = {
             "name": "choice", "fieldType": "dropdown", "value": "a", "options": ["a", "b"],
@@ -673,6 +809,38 @@ class CdpSessionReconnectTests(unittest.TestCase):
                 rb.rebuild_cdp_browser_if_closed(cur, bad_factory)
             except Exception:
                 self.fail("CdpSessionRebuildError must bypass sample-level except Exception")
+
+    def test_157_report_chrome_ws_tracks_rebuilt_browser_session(self):
+        class WsBrowser:
+            def __init__(self, ws_url, closed=False):
+                self.browser_ws_url = ws_url
+                self._closed = closed
+
+            @property
+            def is_closed(self):
+                return self._closed
+
+            def close(self):
+                self._closed = True
+
+        old_b = WsBrowser("ws://127.0.0.1:1/devtools/browser/old-session")
+        chrome_ws = rb.current_chrome_browser_ws(old_b)
+        self.assertIn("old-session", chrome_ws)
+
+        # Session closes; ensure_browser_open rebuilds and syncs chrome_ws; summary reads live URL.
+        old_b.close()
+        new_b = WsBrowser("ws://127.0.0.1:2/devtools/browser/new-session")
+        cur, rebuilt = rb.rebuild_cdp_browser_if_closed(old_b, lambda: new_b)
+        self.assertTrue(rebuilt)
+        if rebuilt:
+            chrome_ws = rb.current_chrome_browser_ws(cur, chrome_ws)
+        self.assertEqual(chrome_ws, "ws://127.0.0.1:2/devtools/browser/new-session")
+        # Summary-time resolution must never fall back to stale pre-rebuild URL while browser is alive.
+        summary_ws = rb.current_chrome_browser_ws(cur, "ws://127.0.0.1:1/devtools/browser/old-session")
+        self.assertEqual(summary_ws, cur.browser_ws_url)
+        self.assertNotIn("old-session", summary_ws)
+        # Fallback only used if current browser lacks a ws URL.
+        self.assertEqual(rb.current_chrome_browser_ws(object(), "ws://fallback"), "ws://fallback")
 
     def test_cdp_chrome_is_closed_property(self):
         from types import SimpleNamespace

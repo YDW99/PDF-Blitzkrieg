@@ -119,6 +119,8 @@ class BridgeForegroundService : Service() {
             } catch (error: Throwable) {
                 synchronized(stateLock) {
                     startInFlight = false
+                    // #154: a failed bridge bind/start must never leave manual=false auto-resume armed.
+                    manuallyStopped = true
                     lastError = "本地桥启动失败（错误类别 ${error.javaClass.simpleName}），请确认无其他实例占用端口"
                     if (activeServer === server) activeServer = null
                     server = null
@@ -219,6 +221,8 @@ class BridgeForegroundService : Service() {
             try {
                 context.startForegroundService(intent)
             } catch (error: Exception) {
+                // #154: rejected foreground-service start resets manuallyStopped to default-off state.
+                manuallyStopped = true
                 lastError = "系统限制了后台启动，请打开 App 后点击「启动本地桥」（${error.javaClass.simpleName}）"
                 Log.w(TAG, "startForegroundService rejected: ${error.javaClass.simpleName}")
                 Handler(Looper.getMainLooper()).post {

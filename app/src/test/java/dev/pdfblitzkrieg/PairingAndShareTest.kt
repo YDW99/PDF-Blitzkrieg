@@ -69,6 +69,36 @@ class PairingAndShareTest {
         assertEquals("U".repeat(43), different.candidateToken)
     }
 
+    @Test fun nonStartOnlyDeepLinkSuppressesForegroundAutoRestore() {
+        val current = "K".repeat(43)
+        // Non-deep-link foreground entry never suppresses recovery (policy only applies to deep links).
+        for (mode in listOf(PairingMode.START_ONLY, PairingMode.MANUAL_START_REQUIRED, PairingMode.CONFIRM_REQUIRED, null)) {
+            assertFalse(deepLinkSuppressesForegroundAutoRestore(false, mode))
+        }
+        // START_ONLY deep link explicitly starts bridge itself -> no suppression needed.
+        assertFalse(deepLinkSuppressesForegroundAutoRestore(true, PairingMode.START_ONLY))
+        // Tokenless, invalid, confirmation-pending, or undecided generate deep links suppress auto-restore.
+        for (mode in listOf(PairingMode.MANUAL_START_REQUIRED, PairingMode.CONFIRM_REQUIRED, null)) {
+            assertTrue(deepLinkSuppressesForegroundAutoRestore(true, mode))
+        }
+        assertTrue(deepLinkSuppressesForegroundAutoRestore(true, decideBridgePairing(current, null).mode))
+        assertTrue(deepLinkSuppressesForegroundAutoRestore(true, decideBridgePairing(current, "bad").mode))
+        assertFalse(deepLinkSuppressesForegroundAutoRestore(true, decideBridgePairing(current, current).mode))
+
+        // Exact #154 regression scenario: user enabled bridge earlier (manuallyStopped=false), service
+        // reclaimed, then tokenless/invalid deep link brings MainActivity to foreground -> NO auto start.
+        val tokenlessSuppressed = deepLinkSuppressesForegroundAutoRestore(true, PairingMode.MANUAL_START_REQUIRED)
+        assertFalse(
+            "Tokenless deep link must not trigger foreground auto-restore even when manuallyStopped=false",
+            shouldAutoRestoreBridgeOnForeground(bridgeRunning = false, manuallyStopped = false, deepLinkForegroundSuppressed = tokenlessSuppressed),
+        )
+        // Ordinary launcher foreground recovery when user previously enabled bridge is still allowed.
+        assertTrue(shouldAutoRestoreBridgeOnForeground(bridgeRunning = false, manuallyStopped = false, deepLinkForegroundSuppressed = false))
+        // Manual stop or already-running bridge never auto-starts regardless of suppression flag.
+        assertFalse(shouldAutoRestoreBridgeOnForeground(bridgeRunning = false, manuallyStopped = true, deepLinkForegroundSuppressed = false))
+        assertFalse(shouldAutoRestoreBridgeOnForeground(bridgeRunning = true, manuallyStopped = false, deepLinkForegroundSuppressed = false))
+    }
+
     @Test fun largeSharedPayloadIsChunkedIntoBoundedPagesAndBlocks() {
         val paragraphs = (0 until 5_000).joinToString("\n\n") { "第 $it 段 " + "内容测试 ".repeat(20) }
         val contract = SharedPayload("长文分享标题", paragraphs).toContract()

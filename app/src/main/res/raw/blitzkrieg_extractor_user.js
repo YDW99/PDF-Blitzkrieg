@@ -4174,14 +4174,25 @@ ${JSON.stringify(items)}`;
       if (!visibleTextParent(el, view, { ignoreAriaHidden: Boolean(options.ignoreAriaHidden) })) continue;
       const r = el.getBoundingClientRect();
       if (!(r.width >= 6 && r.height >= 6)) continue;
-      const rawLeft = r.left + view.scrollX;
-      const rawRight = rawLeft + r.width;
+      const visBox = visibleElementClipBox(document2, el);
+      if (!visBox) {
+        const safeX = rounded2(Math.max(0, Math.min(Math.max(0, canvasWidth - 1), r.left + view.scrollX)));
+        unsupported.push({
+          bbox: { x: safeX, y: Math.max(0, rounded2(r.top + view.scrollY)), width: 1, height: Math.max(1, rounded2(r.height)) },
+          reason: "Form control fully clipped by ancestor overflow area; omitted"
+        });
+        continue;
+      }
+      const rawLeft = visBox.left + view.scrollX;
+      const rawRight = visBox.right + view.scrollX;
       const ix0 = Math.max(0, rawLeft);
       const ix1 = Math.min(canvasWidth, rawRight);
+      const docY = visBox.top + view.scrollY;
+      const heightCss = Math.max(0, visBox.bottom - visBox.top);
       if (ix1 - ix0 < 0.5) {
         const safeX = rounded2(Math.max(0, Math.min(Math.max(0, canvasWidth - 1), rawLeft)));
         unsupported.push({
-          bbox: { x: safeX, y: Math.max(0, rounded2(r.top + view.scrollY)), width: 1, height: Math.max(1, rounded2(r.height)) },
+          bbox: { x: safeX, y: Math.max(0, rounded2(docY)), width: 1, height: Math.max(1, rounded2(heightCss)) },
           reason: "Form control outside horizontal page bounds; omitted"
         });
         continue;
@@ -4189,15 +4200,14 @@ ${JSON.stringify(items)}`;
       const boxX = rounded2(ix0);
       const bbox = {
         x: boxX,
-        y: Math.max(0, rounded2(r.top + view.scrollY)),
+        y: Math.max(0, rounded2(docY)),
         width: Math.min(Math.max(0.5, canvasWidth - boxX), Math.max(0.5, rounded2(ix1 - ix0))),
-        height: Math.max(1, Math.round(r.height))
+        height: Math.max(1, Math.round(heightCss))
       };
       const rawName = (el.getAttribute("name") || el.getAttribute("id") || "").replace(/[^A-Za-z0-9_.:-]/g, "_");
       const name = /^[A-Za-z0-9_.:-]{1,128}$/.test(rawName) ? rawName : `field_${index}`;
       const label = cleanSingleLine(el.getAttribute("aria-label") || el.title || "", 200, "");
       const base = __spreadValues({ name, rect: bbox }, label ? { label } : {});
-      const docY = r.top + view.scrollY;
       if (el.tagName === "SELECT") {
         const sel = el;
         if (sel.multiple) {
@@ -4211,24 +4221,24 @@ ${JSON.stringify(items)}`;
         }
         const current = cleanVal(sel.value || "");
         if (opts.length > 0 && current && opts.includes(current)) {
-          pushItem({ field: __spreadProps(__spreadValues({}, base), { fieldType: "dropdown", value: current, options: opts }), docY, heightCss: r.height });
+          pushItem({ field: __spreadProps(__spreadValues({}, base), { fieldType: "dropdown", value: current, options: opts }), docY, heightCss });
         } else {
           unsupported.push({ bbox, reason: "Dropdown current value is not among safely exportable options; appearance kept, no partial form field emitted" });
         }
       } else if (el.tagName === "TEXTAREA") {
-        pushItem({ field: __spreadProps(__spreadValues({}, base), { fieldType: "text", value: cleanVal(el.value || "") }), docY, heightCss: r.height }, el);
+        pushItem({ field: __spreadProps(__spreadValues({}, base), { fieldType: "text", value: cleanVal(el.value || "") }), docY, heightCss }, el);
       } else {
         const input = el;
         const type = (input.type || "text").toLowerCase();
         if (type === "checkbox") {
-          pushItem({ field: __spreadProps(__spreadValues({}, base), { fieldType: "checkbox", value: input.checked ? "true" : "false" }), docY, heightCss: r.height });
+          pushItem({ field: __spreadProps(__spreadValues({}, base), { fieldType: "checkbox", value: input.checked ? "true" : "false" }), docY, heightCss });
         } else if (type === "radio") {
           const key = input.name || name;
           const existing = radioGroups.get(key);
           if (existing) existing.count++;
           else radioGroups.set(key, { bbox, count: 1 });
         } else if (["text", "search", "email", "url", "tel", "number"].includes(type)) {
-          pushItem({ field: __spreadProps(__spreadValues({}, base), { fieldType: "text", value: cleanVal(input.value || "") }), docY, heightCss: r.height }, el);
+          pushItem({ field: __spreadProps(__spreadValues({}, base), { fieldType: "text", value: cleanVal(input.value || "") }), docY, heightCss }, el);
         } else {
           const why = type === "password" ? "Password input value intentionally not exported (privacy)" : type === "file" ? "File picker cannot be reproduced inside PDF" : type === "button" || type === "submit" || type === "reset" ? "Button actions rely on page JS and are not PDF form values" : `input[type=${type}] is outside the supported AcroForm subset`;
           unsupported.push({ bbox, reason: `${why}; visual appearance retained` });
@@ -6194,9 +6204,9 @@ ${JSON.stringify(items)}`;
       }
       return idx;
     };
-    const addControlText = (element, tag, style, rect, textVisible) => {
+    const addControlText = (element, tag, style, rect, textVisible, clipBox) => {
       var _a2;
-      if (!textVisible || rect.width < 2 || rect.height < 2) return;
+      if (!textVisible || rect.width < 2 || rect.height < 2 || clipBox === null) return;
       let raw = "";
       let placeholder3 = false;
       if (tag === "INPUT") {
@@ -6223,10 +6233,14 @@ ${JSON.stringify(items)}`;
         const n = Number.parseFloat(value);
         return Number.isFinite(n) ? n : 0;
       };
-      const left = rect.left + px(style.borderLeftWidth) + px(style.paddingLeft);
-      const right = rect.right - px(style.borderRightWidth) - px(style.paddingRight);
-      const top = rect.top + px(style.borderTopWidth) + px(style.paddingTop);
-      const bottom = rect.bottom - px(style.borderBottomWidth) - px(style.paddingBottom);
+      const origLeft = rect.left + px(style.borderLeftWidth) + px(style.paddingLeft);
+      const origRight = rect.right - px(style.borderRightWidth) - px(style.paddingRight);
+      const origTop = rect.top + px(style.borderTopWidth) + px(style.paddingTop);
+      const origBottom = rect.bottom - px(style.borderBottomWidth) - px(style.paddingBottom);
+      const left = clipBox ? Math.max(origLeft, clipBox.left) : origLeft;
+      const right = clipBox ? Math.min(origRight, clipBox.right) : origRight;
+      const top = clipBox ? Math.max(origTop, clipBox.top) : origTop;
+      const bottom = clipBox ? Math.min(origBottom, clipBox.bottom) : origBottom;
       if (right - left < 2 || bottom - top < 2) return;
       let fontSize = Number.parseFloat(style.fontSize);
       if (!Number.isFinite(fontSize) || fontSize < 1 || fontSize > 512) return;
@@ -6271,11 +6285,17 @@ ${JSON.stringify(items)}`;
       const lineHeightCss = Number.parseFloat(style.lineHeight);
       const lineHeight = Number.isFinite(lineHeightCss) && lineHeightCss > 0 ? lineHeightCss : fontSize * 1.25;
       const contentWidth = right - left;
-      const contentHeight = bottom - top;
-      const startY = tag === "TEXTAREA" ? top : top + Math.max(0, (contentHeight - lineHeight) / 2);
+      const origContentHeight = origBottom - origTop;
+      const startY = tag === "TEXTAREA" ? origTop : origTop + Math.max(0, (origContentHeight - lineHeight) / 2);
       let align = style.textAlign || "left";
       if (align === "start") align = style.direction === "rtl" ? "right" : "left";
       for (let index = 0; index < lines.length && index < 20; index++) {
+        const lineTop = startY + index * lineHeight;
+        const lineBot = lineTop + lineHeight;
+        if (lineTop >= bottom) break;
+        const visLineTop = Math.max(lineTop, top);
+        const visLineBot = Math.min(lineBot, bottom);
+        if (visLineBot - visLineTop < 2) continue;
         const lineText = truncateUtf162(lines[index], MAX_STRUCTURED_TEXT_LINE_CHARS);
         if (!lineText.trim()) continue;
         const measured = estimateControlTextWidth(lineText, fontSize, style.fontFamily, bold, italic);
@@ -6285,15 +6305,13 @@ ${JSON.stringify(items)}`;
         if (align === "center") x = left + (contentWidth - width2) / 2 + indent;
         else if (align === "right" || align === "end") x = right - width2;
         if (x + width2 > right + 0.5) x = Math.max(left, right - width2);
-        const y = startY + index * lineHeight;
-        if (y >= bottom) break;
         record({
           type: "text",
           text: lineText,
           x: rounded2(x + view.scrollX),
-          y: rounded2(y + view.scrollY),
+          y: rounded2(visLineTop + view.scrollY),
           width: rounded2(Math.min(width2, right - x)),
-          height: rounded2(Math.min(lineHeight, bottom - y)),
+          height: rounded2(visLineBot - visLineTop),
           fontSize,
           bold,
           italic,
@@ -6714,7 +6732,7 @@ ${JSON.stringify(items)}`;
         }
       }
       if (textVisible && (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT")) {
-        addControlText(element, tag, style, rect, textVisible);
+        addControlText(element, tag, style, rect, textVisible, visibleElementClipBox(document2, element));
       }
       current = walker.nextNode();
     }
@@ -7784,7 +7802,7 @@ ${JSON.stringify(items)}`;
     const maskCandidates = [];
     const withOwnUiHidden = async (run) => {
       const saved = [];
-      const savedTextColor = [];
+      const savedGlyphFill = [];
       (document2.head || document2.documentElement).appendChild(uiHideStyle);
       for (const el of Array.from(document2.querySelectorAll(OWN_UI_SELECTOR2))) {
         const htmlEl = el;
@@ -7795,24 +7813,24 @@ ${JSON.stringify(items)}`;
       for (const m of maskCandidates) {
         const htmlEl = m.el;
         if (!htmlEl.style) continue;
-        savedTextColor.push({
+        savedGlyphFill.push({
           el: htmlEl,
-          color: htmlEl.style.getPropertyValue("color"),
-          colorPri: htmlEl.style.getPropertyPriority("color"),
           fill: htmlEl.style.getPropertyValue("-webkit-text-fill-color"),
-          fillPri: htmlEl.style.getPropertyPriority("-webkit-text-fill-color")
+          fillPri: htmlEl.style.getPropertyPriority("-webkit-text-fill-color"),
+          caret: htmlEl.style.getPropertyValue("caret-color"),
+          caretPri: htmlEl.style.getPropertyPriority("caret-color")
         });
-        htmlEl.style.setProperty("color", "transparent", "important");
         htmlEl.style.setProperty("-webkit-text-fill-color", "transparent", "important");
+        htmlEl.style.setProperty("caret-color", "transparent", "important");
       }
       try {
         return await run();
       } finally {
-        for (const s of savedTextColor) {
-          if (s.color) s.el.style.setProperty("color", s.color, s.colorPri);
-          else s.el.style.removeProperty("color");
+        for (const s of savedGlyphFill) {
           if (s.fill) s.el.style.setProperty("-webkit-text-fill-color", s.fill, s.fillPri);
           else s.el.style.removeProperty("-webkit-text-fill-color");
+          if (s.caret) s.el.style.setProperty("caret-color", s.caret, s.caretPri);
+          else s.el.style.removeProperty("caret-color");
         }
         for (const s of saved) {
           if (s.display) s.el.style.setProperty("display", s.display, s.priority);
@@ -8052,11 +8070,12 @@ ${JSON.stringify(items)}`;
         if (!el || item.field.fieldType !== "text") continue;
         const value = String(item.field.value || "");
         if (!value.trim()) continue;
-        const r = el.getBoundingClientRect();
-        const docX = r.left + view.scrollX;
+        const docX = item.field.rect.x;
+        const docW = item.field.rect.width;
         const docY = item.docY;
-        if (docY + r.height <= 0 || docY >= capturedCssHeight) continue;
-        if (Math.min(cssWidth, docX + r.width) - Math.max(0, docX) < 0.5) continue;
+        const docH = item.heightCss;
+        if (docY + docH <= 0 || docY >= capturedCssHeight) continue;
+        if (Math.min(cssWidth, docX + docW) - Math.max(0, docX) < 0.5) continue;
         const cs = view.getComputedStyle(el);
         const fsParsed = Number.parseFloat(cs.fontSize);
         maskCandidates.push({
@@ -8064,9 +8083,9 @@ ${JSON.stringify(items)}`;
           value: value.slice(0, 2e3),
           docX,
           docY,
-          vpTop: r.top,
-          w: r.width,
-          h: r.height,
+          vpTop: docY - view.scrollY,
+          w: docW,
+          h: docH,
           color: cs.color || "#000000",
           fontSize: Number.isFinite(fsParsed) && fsParsed > 0 ? fsParsed : 12,
           fontWeight: cs.fontWeight || "400",

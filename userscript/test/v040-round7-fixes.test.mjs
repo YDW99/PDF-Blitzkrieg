@@ -235,6 +235,8 @@ test("#141 disabled controls are never color-masked; dropped per-page 200th+ fie
   const f0 = document.getElementById("f0");
   const fillTexts = [];
   const disColorsDuring = [];
+  const disInlineFillsDuring = [];
+  const f0FillsDuring = [];
   const f0ColorsDuring = [];
   const restoreCanvas = installCanvasMock(view, { onFillText: (t) => fillTexts.push(t) });
   try {
@@ -243,14 +245,18 @@ test("#141 disabled controls are never color-masked; dropped per-page 200th+ fie
         width: 400, vpH: 300,
         onCall: () => {
           disColorsDuring.push(view.getComputedStyle(dis).color);
+          disInlineFillsDuring.push(dis.style.getPropertyValue("-webkit-text-fill-color"));
+          f0FillsDuring.push(view.getComputedStyle(f0).getPropertyValue("-webkit-text-fill-color"));
           f0ColorsDuring.push(view.getComputedStyle(f0).color);
         },
       }),
       contentWidth: 400, contentHeightPt: 500, sleepMs: async () => {},
       decodeFrame: async () => ({ naturalWidth: 400, naturalHeight: 300 }),
     });
-    assert.ok(disColorsDuring.length > 0 && disColorsDuring.every(c => c !== "transparent" && c !== "rgba(0, 0, 0, 0)"), `disabled input not color-masked during capture: ${disColorsDuring}`);
-    assert.ok(f0ColorsDuring.length > 0 && f0ColorsDuring.every(c => c === "transparent" || c === "rgba(0, 0, 0, 0)"), "eligible text input masked during capture");
+    assert.ok(disColorsDuring.length > 0 && disColorsDuring.every(c => c !== "transparent" && c !== "rgba(0, 0, 0, 0)"), `disabled input color untouched during capture: ${disColorsDuring}`);
+    assert.ok(disInlineFillsDuring.every(f => f === ""), `disabled input text-fill inline untouched during capture: ${disInlineFillsDuring}`);
+    assert.ok(f0FillsDuring.length > 0 && f0FillsDuring.every(c => c === "transparent" || c === "rgba(0, 0, 0, 0)"), `eligible text input glyph fill masked during capture: ${f0FillsDuring}`);
+    assert.ok(f0ColorsDuring.every(c => c === "rgb(18, 52, 86)"), `#159: eligible text input color kept intact for currentColor while glyphs masked: ${f0ColorsDuring}`);
 
     const fields = allFormFields(res.contract);
     assert.ok(fields.length <= 200, `per-page form cap respected, got ${fields.length}`);
@@ -306,21 +312,31 @@ test("#144 viewport-sequence fixed goto link binds real document target (not cur
       for (const d of blk.destinations || []) docDests.push({ id: d.id, docY: pageTop + d.y, pageIdx: i, localY: d.y });
       pageTop += blk.sourceHeight;
     }
-    let foundFixedGoto = 0;
-    for (const pg of res.contract.pages) {
-      for (const l of (pg.blocks[0].links || [])) {
-        if (l.action && l.action.type === "goto") {
-          const dest = docDests.find(d => d.id === l.action.destination);
-          assert.ok(dest, `goto destination ${l.action.destination} must exist in retained pages`);
-          if (l.fragments && l.fragments[0] && l.fragments[0].y === 20) {
-            foundFixedGoto++;
-            assert.ok(Math.abs(dest.docY - 1650) <= 2, `fixed goto must land at real target docY≈1650, got ${JSON.stringify(dest)}`);
-            assert.notEqual(dest.pageIdx, 0, "target must NOT be substituted onto page 0 bottom");
+    const assertPerPageFixedGoto = (pages) => {
+      for (let pageIdx = 0; pageIdx < pages.length; pageIdx++) {
+        let pageFixedGoto = 0;
+        for (const l of (pages[pageIdx].blocks[0].links || [])) {
+          if (l.action && l.action.type === "goto") {
+            const dest = docDests.find(d => d.id === l.action.destination);
+            assert.ok(dest, `goto destination ${l.action.destination} must exist in retained pages`);
+            if (l.fragments && l.fragments[0] && l.fragments[0].y === 20) {
+              pageFixedGoto++;
+              assert.ok(Math.abs(dest.docY - 1650) <= 2, `fixed goto must land at real target docY≈1650, got ${JSON.stringify(dest)}`);
+              assert.notEqual(dest.pageIdx, 0, "target must NOT be substituted onto page 0 bottom");
+            }
           }
         }
+        // #162: each of the 4 pages must have exactly one fixed goto (total >= 3 could hide a missing page).
+        assert.equal(pageFixedGoto, 1, `page ${pageIdx} must contain exactly one fixed goto at y=20, got ${pageFixedGoto}`);
       }
-    }
-    assert.ok(foundFixedGoto >= 3, `fixed link goto present on multiple viewport pages, found ${foundFixedGoto}`);
+    };
+    assertPerPageFixedGoto(res.contract.pages);
+    // Counterexample: removing fixed goto on page 1 alone must make the assertion fail.
+    const brokenPages = res.contract.pages.map((pg) => JSON.parse(JSON.stringify(pg)));
+    brokenPages[1].blocks[0].links = (brokenPages[1].blocks[0].links || []).filter(
+      l => !(l.action && l.action.type === "goto" && l.fragments && l.fragments[0] && l.fragments[0].y === 20),
+    );
+    assert.throws(() => assertPerPageFixedGoto(brokenPages), /page 1 must contain exactly one fixed goto/);
   } finally { restoreCanvas(); dom.window.close(); }
 });
 

@@ -360,7 +360,7 @@ test("#115/#128 screenshot timeout and cancellation race clean up UI/fixed style
   }
 });
 
-test("#127 text editable control value hidden from raster via transparent color while background/border/value stay intact", async () => {
+test("#127/#159 text editable control value hidden via transparent text-fill only while color/border/background/value stay intact", async () => {
   const { dom, document, view } = makeDom(
     `<input id="t1" name="edit1" type="text" value="OLD_VAL" style="background-color:#2b3a55;color:#ffffff!important;border:2px solid #123456;width:180px;height:28px;font-size:16px">
      <textarea id="ta1" name="editTa" style="background-color:#e6d2b5;color:#203040;width:180px;height:40px;font-size:16px">AREA_OLD</textarea>
@@ -373,6 +373,8 @@ test("#127 text editable control value hidden from raster via transparent color 
   t1.getBoundingClientRect = () => rect(20, 40, 180, 28);
   ta1.getBoundingClientRect = () => rect(20, 90, 180, 40);
   cb1.getBoundingClientRect = () => rect(20, 150, 16, 16);
+  const beforeBorder = view.getComputedStyle(t1).borderTopColor;
+  const beforeInlineColor = t1.style.getPropertyValue("color");
   const isTransparent = (v) => v === "transparent" || v === "rgba(0, 0, 0, 0)" || v === "rgba(0,0,0,0)";
   const during = [];
   const restoreCanvas = installCanvasMock(view);
@@ -383,11 +385,16 @@ test("#127 text editable control value hidden from raster via transparent color 
         onCall: () => {
           during.push({
             t1Color: view.getComputedStyle(t1).color,
+            t1ColorInline: t1.style.getPropertyValue("color"),
+            t1BorderColor: view.getComputedStyle(t1).borderTopColor,
             t1Fill: view.getComputedStyle(t1).getPropertyValue("-webkit-text-fill-color"),
+            t1CaretInline: t1.style.getPropertyValue("caret-color"),
             t1Bg: view.getComputedStyle(t1).backgroundColor,
             t1Val: t1.value,
             taColor: view.getComputedStyle(ta1).color,
+            taFill: view.getComputedStyle(ta1).getPropertyValue("-webkit-text-fill-color"),
             cbColor: view.getComputedStyle(cb1).color,
+            cbFillInline: cb1.style.getPropertyValue("-webkit-text-fill-color"),
           });
         },
       }),
@@ -396,16 +403,24 @@ test("#127 text editable control value hidden from raster via transparent color 
     });
     assert.ok(during.length > 0);
     for (const s of during) {
-      assert.ok(isTransparent(s.t1Color), `input text color transparent during screenshot, got ${s.t1Color}`);
+      assert.equal(s.t1Color, "rgb(255, 255, 255)", "#159: input color must NOT be turned transparent (currentColor preservation)");
+      assert.equal(s.t1ColorInline, beforeInlineColor, "inline color value untouched during capture");
+      assert.equal(s.t1BorderColor, beforeBorder, "border color unchanged during capture");
+      assert.ok(!isTransparent(s.t1BorderColor));
       assert.ok(isTransparent(s.t1Fill), `input -webkit-text-fill-color transparent during screenshot, got ${s.t1Fill}`);
+      assert.equal(s.t1CaretInline, "transparent", "caret-color hidden during capture");
       assert.equal(s.t1Bg, "rgb(43, 58, 85)", `dark non-white control background preserved (not filled white), got ${s.t1Bg}`);
       assert.equal(s.t1Val, "OLD_VAL", "DOM input value untouched");
-      assert.ok(isTransparent(s.taColor), "textarea text color also transparent during screenshot");
+      assert.equal(s.taColor, "rgb(32, 48, 64)", "textarea color unchanged during screenshot");
+      assert.ok(isTransparent(s.taFill), "textarea -webkit-text-fill-color transparent during screenshot");
       assert.equal(s.cbColor, "rgb(34, 34, 34)", "checkbox glyph color not masked");
+      assert.equal(s.cbFillInline, "", "checkbox text-fill inline style not touched");
     }
     assert.equal(view.getComputedStyle(t1).color, "rgb(255, 255, 255)");
     assert.equal(t1.style.getPropertyPriority("color"), "important");
     assert.equal(t1.style.getPropertyValue("-webkit-text-fill-color"), "");
+    assert.equal(t1.style.getPropertyValue("caret-color"), "");
+    assert.equal(t1.style.getPropertyPriority("caret-color"), "");
     assert.equal(view.getComputedStyle(ta1).color, "rgb(32, 48, 64)");
     assert.equal(t1.value, "OLD_VAL");
     const formFields = res.contract.pages.flatMap(p => p.blocks.flatMap(b => b.formFields || []));
@@ -621,7 +636,14 @@ test("#114 viewport-sequence fixed links clickable on every page while flow link
       const fixedLinks = links.filter(l => l.action && l.action.type === "uri" && l.action.uri === "https://fixed.test/menu");
       assert.equal(fixedLinks.length, 1, `page ${i} must contain clickable fixed menu link, got ${JSON.stringify(links)}`);
       const frag = fixedLinks[0].fragments[0];
-      assert.ok(frag && frag.width > 0 && frag.height > 0 && frag.y >= 0, `fixed link fragment in page-local coordinates on page ${i}: ${JSON.stringify(frag)}`);
+      // #161: exact page-local coordinates [16, 12, 140, 24] on every page (not just width>0/y>=0).
+      assert.ok(frag && fixedLinks[0].fragments.length === 1, `exactly one fixed link fragment on page ${i}`);
+      assert.deepEqual([frag.x, frag.y, frag.width, frag.height], [16, 12, 140, 24],
+        `fixed link page-local rect on page ${i} must be [16, 12, 140, 24], got ${JSON.stringify(frag)}`);
+      const blk = res.contract.pages[i].blocks[0];
+      assert.ok(frag.y >= 0 && frag.x >= 0 && frag.y + frag.height <= blk.sourceHeight && frag.y + frag.height <= 300,
+        `fixed link fragment within page height ${blk.sourceHeight}: ${JSON.stringify(frag)}`);
+      assert.ok(frag.x + frag.width <= blk.sourceWidth, `fixed link fragment within page width ${blk.sourceWidth}: ${JSON.stringify(frag)}`);
       flowCount += links.filter(l => l.action && l.action.type === "uri" && l.action.uri === "https://flow.test/a").length;
     }
     assert.equal(flowCount, 1, "flow link must appear on exactly ONE page, never repeated on all viewport pages");

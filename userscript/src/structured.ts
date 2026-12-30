@@ -18,7 +18,7 @@ import {
   visibleTextParent,
   withExpandedPage,
 } from "./visual";
-import type { CaptureOptions, VisualSlice } from "./visual";
+import type { CaptureOptions, ElementClipBox, VisualSlice } from "./visual";
 import {
   DEFAULT_H_CAP, DEFAULT_P_CAP, applyCssTextTransform, buildDefaultEnvelope,
   cleanSingleLine, finalizeLosses, fingerprintText, safeSourceUrl,
@@ -1037,31 +1037,47 @@ export function collectLayoutFormFields(
     if (!visibleTextParent(el, view, { ignoreAriaHidden: Boolean(options.ignoreAriaHidden) })) continue;
     const r = el.getBoundingClientRect();
     if (!(r.width >= 6 && r.height >= 6)) continue;
+    // #160: intersect with every clipping ancestor's overflow padding box first. A control scrolled
+    // outside an overflow:hidden/scroll/auto box must not emit a ghost interactive field, enter the
+    // raster mask candidate set, or leave static fallback text.
+    const visBox = visibleElementClipBox(document, el);
+    if (!visBox) {
+      const safeX = rounded(Math.max(0, Math.min(Math.max(0, canvasWidth - 1), r.left + view.scrollX)));
+      unsupported.push({
+        bbox: { x: safeX, y: Math.max(0, rounded(r.top + view.scrollY)), width: 1, height: Math.max(1, rounded(r.height)) },
+        reason: "Form control fully clipped by ancestor overflow area; omitted",
+      });
+      continue;
+    }
     // #121: intersect original left/right with [0, canvasWidth) BEFORE clamping; an entirely off-canvas
     // control must not be shifted to x=0 with its full width and emitted as an interactive field.
-    const rawLeft = r.left + view.scrollX;
-    const rawRight = rawLeft + r.width;
+    const rawLeft = visBox.left + view.scrollX;
+    const rawRight = visBox.right + view.scrollX;
     const ix0 = Math.max(0, rawLeft);
     const ix1 = Math.min(canvasWidth, rawRight);
+    // Keep page-top [0, ∞) intersection in the downstream slice assembly (#146) so out-of-page-top
+    // omissions keep their PAGE_BUDGET_REACHED ledger contract; here docY/heightCss carry the exact
+    // ancestor-overflow-clipped document interval (heightCss > 0.5 guaranteed by visibleElementClipBox).
+    const docY = visBox.top + view.scrollY;
+    const heightCss = Math.max(0, visBox.bottom - visBox.top);
     if (ix1 - ix0 < 0.5) {
       const safeX = rounded(Math.max(0, Math.min(Math.max(0, canvasWidth - 1), rawLeft)));
       unsupported.push({
-        bbox: { x: safeX, y: Math.max(0, rounded(r.top + view.scrollY)), width: 1, height: Math.max(1, rounded(r.height)) },
+        bbox: { x: safeX, y: Math.max(0, rounded(docY)), width: 1, height: Math.max(1, rounded(heightCss)) },
         reason: "Form control outside horizontal page bounds; omitted",
       });
       continue;
     }
     const boxX = rounded(ix0);
     const bbox: SourceRect = {
-      x: boxX, y: Math.max(0, rounded(r.top + view.scrollY)),
+      x: boxX, y: Math.max(0, rounded(docY)),
       width: Math.min(Math.max(0.5, canvasWidth - boxX), Math.max(0.5, rounded(ix1 - ix0))),
-      height: Math.max(1, Math.round(r.height)),
+      height: Math.max(1, Math.round(heightCss)),
     };
     const rawName = (el.getAttribute("name") || el.getAttribute("id") || "").replace(/[^A-Za-z0-9_.:-]/g, "_");
     const name = /^[A-Za-z0-9_.:-]{1,128}$/.test(rawName) ? rawName : `field_${index}`;
     const label = cleanSingleLine(el.getAttribute("aria-label") || (el as HTMLElement).title || "", 200, "");
     const base = { name, rect: bbox, ...(label ? { label } : {}) };
-    const docY = r.top + view.scrollY;
     if (el.tagName === "SELECT") {
       const sel = el as HTMLSelectElement;
       if (sel.multiple) {
@@ -1075,24 +1091,24 @@ export function collectLayoutFormFields(
       }
       const current = cleanVal(sel.value || "");
       if (opts.length > 0 && current && opts.includes(current)) {
-        pushItem({ field: { ...base, fieldType: "dropdown", value: current, options: opts }, docY, heightCss: r.height });
+        pushItem({ field: { ...base, fieldType: "dropdown", value: current, options: opts }, docY, heightCss });
       } else {
         unsupported.push({ bbox, reason: "Dropdown current value is not among safely exportable options; appearance kept, no partial form field emitted" });
       }
     } else if (el.tagName === "TEXTAREA") {
-      pushItem({ field: { ...base, fieldType: "text", value: cleanVal((el as HTMLTextAreaElement).value || "") }, docY, heightCss: r.height }, el as HTMLElement);
+      pushItem({ field: { ...base, fieldType: "text", value: cleanVal((el as HTMLTextAreaElement).value || "") }, docY, heightCss }, el as HTMLElement);
     } else {
       const input = el as HTMLInputElement;
       const type = (input.type || "text").toLowerCase();
       if (type === "checkbox") {
-        pushItem({ field: { ...base, fieldType: "checkbox", value: input.checked ? "true" : "false" }, docY, heightCss: r.height });
+        pushItem({ field: { ...base, fieldType: "checkbox", value: input.checked ? "true" : "false" }, docY, heightCss });
       } else if (type === "radio") {
         const key = input.name || name;
         const existing = radioGroups.get(key);
         if (existing) existing.count++;
         else radioGroups.set(key, { bbox, count: 1 });
       } else if (["text", "search", "email", "url", "tel", "number"].includes(type)) {
-        pushItem({ field: { ...base, fieldType: "text", value: cleanVal(input.value || "") }, docY, heightCss: r.height }, el as HTMLElement);
+        pushItem({ field: { ...base, fieldType: "text", value: cleanVal(input.value || "") }, docY, heightCss }, el as HTMLElement);
       } else {
         const why = type === "password" ? "Password input value intentionally not exported (privacy)"
           : type === "file" ? "File picker cannot be reproduced inside PDF"
@@ -3168,8 +3184,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (idx === undefined) { idx = controlStaticTextOwners.length; controlStaticTextIndex.set(el, idx); controlStaticTextOwners.push(el); }
     return idx;
   };
-  const addControlText = (element: Element, tag: string, style: CSSStyleDeclaration, rect: DOMRect, textVisible: boolean): void => {
-    if (!textVisible || rect.width < 2 || rect.height < 2) return;
+  const addControlText = (element: Element, tag: string, style: CSSStyleDeclaration, rect: DOMRect, textVisible: boolean, clipBox?: ElementClipBox | null): void => {
+    if (!textVisible || rect.width < 2 || rect.height < 2 || clipBox === null) return;
     let raw = "";
     let placeholder = false;
     if (tag === "INPUT") {
@@ -3194,10 +3210,16 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       .map(line => line.trim()).filter(Boolean);
     if (!lines.length) return;
     const px = (value: string): number => { const n = Number.parseFloat(value); return Number.isFinite(n) ? n : 0; };
-    const left = rect.left + px(style.borderLeftWidth) + px(style.paddingLeft);
-    const right = rect.right - px(style.borderRightWidth) - px(style.paddingRight);
-    const top = rect.top + px(style.borderTopWidth) + px(style.paddingTop);
-    const bottom = rect.bottom - px(style.borderBottomWidth) - px(style.paddingBottom);
+    // #160: lay out lines in the original content box (browser text does not re-center into a clip
+    // strip), then emit only the visible intersection with ancestor overflow clip bounds.
+    const origLeft = rect.left + px(style.borderLeftWidth) + px(style.paddingLeft);
+    const origRight = rect.right - px(style.borderRightWidth) - px(style.paddingRight);
+    const origTop = rect.top + px(style.borderTopWidth) + px(style.paddingTop);
+    const origBottom = rect.bottom - px(style.borderBottomWidth) - px(style.paddingBottom);
+    const left = clipBox ? Math.max(origLeft, clipBox.left) : origLeft;
+    const right = clipBox ? Math.min(origRight, clipBox.right) : origRight;
+    const top = clipBox ? Math.max(origTop, clipBox.top) : origTop;
+    const bottom = clipBox ? Math.min(origBottom, clipBox.bottom) : origBottom;
     if (right - left < 2 || bottom - top < 2) return;
     let fontSize = Number.parseFloat(style.fontSize);
     if (!Number.isFinite(fontSize) || fontSize < 1 || fontSize > 512) return;
@@ -3241,12 +3263,18 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       ? lineHeightCss
       : fontSize * 1.25;
     const contentWidth = right - left;
-    const contentHeight = bottom - top;
-    // Single-line controls center their text inside the content box; textarea lines start at the top.
-    const startY = tag === "TEXTAREA" ? top : top + Math.max(0, (contentHeight - lineHeight) / 2);
+    const origContentHeight = origBottom - origTop;
+    // Single-line controls center their text inside the original content box; textarea lines start at original top.
+    const startY = tag === "TEXTAREA" ? origTop : origTop + Math.max(0, (origContentHeight - lineHeight) / 2);
     let align = style.textAlign || "left";
     if (align === "start") align = style.direction === "rtl" ? "right" : "left";
     for (let index = 0; index < lines.length && index < 20; index++) {
+      const lineTop = startY + index * lineHeight;
+      const lineBot = lineTop + lineHeight;
+      if (lineTop >= bottom) break;
+      const visLineTop = Math.max(lineTop, top);
+      const visLineBot = Math.min(lineBot, bottom);
+      if (visLineBot - visLineTop < 2) continue;
       const lineText = truncateUtf16(lines[index], MAX_STRUCTURED_TEXT_LINE_CHARS);
       if (!lineText.trim()) continue;
       const measured = estimateControlTextWidth(lineText, fontSize, style.fontFamily, bold, italic);
@@ -3257,12 +3285,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       if (align === "center") x = left + (contentWidth - width) / 2 + indent;
       else if (align === "right" || align === "end") x = right - width;
       if (x + width > right + 0.5) x = Math.max(left, right - width);
-      const y = startY + index * lineHeight;
-      if (y >= bottom) break;
       record({
         type: "text", text: lineText,
-        x: rounded(x + view.scrollX), y: rounded(y + view.scrollY),
-        width: rounded(Math.min(width, right - x)), height: rounded(Math.min(lineHeight, bottom - y)),
+        x: rounded(x + view.scrollX), y: rounded(visLineTop + view.scrollY),
+        width: rounded(Math.min(width, right - x)), height: rounded(visLineBot - visLineTop),
         fontSize, bold, italic, color, clipX: true,
         __ctlIdx: ctlOwnerIdx(element),
       } as unknown as StructuredElement, element);
@@ -3669,7 +3695,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       }
     }
     if (textVisible && (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT")) {
-      addControlText(element, tag, style, rect, textVisible);
+      addControlText(element, tag, style, rect, textVisible, visibleElementClipBox(document, element));
     }
     current = walker.nextNode();
   }

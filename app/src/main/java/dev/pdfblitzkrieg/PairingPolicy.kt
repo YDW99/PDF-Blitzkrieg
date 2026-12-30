@@ -37,3 +37,18 @@ fun decideBridgePairing(currentToken: String, rawTokenParam: String?): PairingDe
     rawTokenParam == currentToken -> PairingDecision(PairingMode.START_ONLY, null, false)
     else -> PairingDecision(PairingMode.CONFIRM_REQUIRED, rawTokenParam, false)
 }
+
+/**
+ * #154 foreground policy: non-START_ONLY deep links (tokenless, invalid token, or unconfirmed
+ * token replacement) never auto-start the bridge, and also suppress onCreate/onResume manual=false
+ * foreground auto-restore for the current foreground session (persisted across rotation). Ordinary
+ * non-deep-link foreground entry may still restore a bridge the user previously enabled.
+ */
+fun deepLinkSuppressesForegroundAutoRestore(isGenerateDeepLink: Boolean, mode: PairingMode?): Boolean =
+    isGenerateDeepLink && mode != PairingMode.START_ONLY
+
+fun shouldAutoRestoreBridgeOnForeground(
+    bridgeRunning: Boolean,
+    manuallyStopped: Boolean,
+    deepLinkForegroundSuppressed: Boolean,
+): Boolean = !bridgeRunning && !manuallyStopped && !deepLinkForegroundSuppressed

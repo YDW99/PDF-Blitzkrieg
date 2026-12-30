@@ -466,7 +466,9 @@ export async function captureVisualCompleteDocument(document: Document, options:
   const maskCandidates: TextMaskCandidate[] = [];
   const withOwnUiHidden = async <T>(run: () => Promise<T>): Promise<T> => {
     const saved: Array<{ el: HTMLElement; display: string; priority: string }> = [];
-    const savedTextColor: Array<{ el: HTMLElement; color: string; colorPri: string; fill: string; fillPri: string }> = [];
+    // #159: only mask glyph fill + caret; NEVER touch `color`, because `color` drives `currentColor`
+    // for border/outline/background/box-shadow and hiding it erased control chrome in screenshots.
+    const savedGlyphFill: Array<{ el: HTMLElement; fill: string; fillPri: string; caret: string; caretPri: string }> = [];
     (document.head || document.documentElement).appendChild(uiHideStyle);
     for (const el of Array.from(document.querySelectorAll(OWN_UI_SELECTOR))) {
       const htmlEl = el as HTMLElement;
@@ -477,22 +479,22 @@ export async function captureVisualCompleteDocument(document: Document, options:
     for (const m of maskCandidates) {
       const htmlEl = m.el;
       if (!htmlEl.style) continue;
-      savedTextColor.push({
+      savedGlyphFill.push({
         el: htmlEl,
-        color: htmlEl.style.getPropertyValue("color"), colorPri: htmlEl.style.getPropertyPriority("color"),
         fill: htmlEl.style.getPropertyValue("-webkit-text-fill-color"), fillPri: htmlEl.style.getPropertyPriority("-webkit-text-fill-color"),
+        caret: htmlEl.style.getPropertyValue("caret-color"), caretPri: htmlEl.style.getPropertyPriority("caret-color"),
       });
-      htmlEl.style.setProperty("color", "transparent", "important");
       htmlEl.style.setProperty("-webkit-text-fill-color", "transparent", "important");
+      htmlEl.style.setProperty("caret-color", "transparent", "important");
     }
     try {
       return await run();
     } finally {
-      for (const s of savedTextColor) {
-        if (s.color) s.el.style.setProperty("color", s.color, s.colorPri);
-        else s.el.style.removeProperty("color");
+      for (const s of savedGlyphFill) {
         if (s.fill) s.el.style.setProperty("-webkit-text-fill-color", s.fill, s.fillPri);
         else s.el.style.removeProperty("-webkit-text-fill-color");
+        if (s.caret) s.el.style.setProperty("caret-color", s.caret, s.caretPri);
+        else s.el.style.removeProperty("caret-color");
       }
       for (const s of saved) {
         if (s.display) s.el.style.setProperty("display", s.display, s.priority);
@@ -745,15 +747,19 @@ export async function captureVisualCompleteDocument(document: Document, options:
       if (!el || item.field.fieldType !== "text") continue;
       const value = String(item.field.value || "");
       if (!value.trim()) continue; // empty value paints no old glyphs in the raster anyway
-      const r = el.getBoundingClientRect();
-      const docX = r.left + view.scrollX;
+      // #160: use the ancestor-overflow-clipped + page-bounds-clipped geometry from
+      // collectLayoutFormFields so mask candidates and static value fallback stay inside the
+      // visible intersection (fully clipped controls never reach items/maskCandidates).
+      const docX = item.field.rect.x;
+      const docW = item.field.rect.width;
       const docY = item.docY;
-      if (docY + r.height <= 0 || docY >= capturedCssHeight) continue; // outside captured pages
-      if (Math.min(cssWidth, docX + r.width) - Math.max(0, docX) < 0.5) continue;
+      const docH = item.heightCss;
+      if (docY + docH <= 0 || docY >= capturedCssHeight) continue; // outside captured pages
+      if (Math.min(cssWidth, docX + docW) - Math.max(0, docX) < 0.5) continue;
       const cs = view.getComputedStyle(el);
       const fsParsed = Number.parseFloat(cs.fontSize);
       maskCandidates.push({
-        el, value: value.slice(0, 2_000), docX, docY, vpTop: r.top, w: r.width, h: r.height,
+        el, value: value.slice(0, 2_000), docX, docY, vpTop: docY - view.scrollY, w: docW, h: docH,
         color: cs.color || "#000000", fontSize: Number.isFinite(fsParsed) && fsParsed > 0 ? fsParsed : 12,
         fontWeight: cs.fontWeight || "400", isFixed: Boolean(cs.position === "fixed"),
       });

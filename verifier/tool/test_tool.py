@@ -175,12 +175,9 @@ class FingerprintTests(unittest.TestCase):
                 target.write_bytes(orig)
 
     def test_npm_node_modules_lock_consistency_and_gavs_export_script(self):
+        # #163: unit self-tests ONLY touch temporary directory fixtures (never the real repo's
+        # gitignored userscript/node_modules), so a clean checkout without `npm ci` passes.
         import json
-        repo_root = Path(__file__).resolve().parents[2]
-        real = check_node_modules_lock_consistency(repo_root)
-        self.assertTrue(real["checked"], real)
-        self.assertGreater(real["packagesChecked"], 0)
-
         with tempfile.TemporaryDirectory() as d:
             repo = Path(d)
             lock = {
@@ -227,6 +224,11 @@ class FingerprintTests(unittest.TestCase):
             pkg_json.write_bytes(saved_pkg)
             self.assertTrue(check_node_modules_lock_consistency(repo)["checked"])
 
+            # Missing hidden lock or node_modules raises FileNotFoundError (never silently passes).
+            (repo / "userscript/node_modules/.package-lock.json").unlink()
+            with self.assertRaises(FileNotFoundError):
+                check_node_modules_lock_consistency(repo)
+
         # #150: offline test of Python fail-closed wrapper using a stub gradle binary (no real Gradle run).
         from export_runtime_gavs import export_runtime_gavs
         with tempfile.TemporaryDirectory() as td:
@@ -265,10 +267,80 @@ class FingerprintTests(unittest.TestCase):
         self.assertIn("UnresolvedDependencyResult", script_text)
         self.assertIn("GradleException", script_text)
 
+        repo_root = Path(__file__).resolve().parents[2]
         script = repo_root / "verifier/tool/export_runtime_gavs.py"
         self.assertTrue(script.is_file())
         readme = (repo_root / "verifier/README.md").read_text(encoding="utf-8")
         self.assertIn("python3 verifier/tool/export_runtime_gavs.py", readme)
+
+    @unittest.skipIf(os.environ.get("PDFB_NESTED_TOOL_SELFTEST") == "1", "nested clean-checkout self-test subprocess")
+    def test_163_clean_checkout_without_node_modules_and_explicit_install_gate(self):
+        import json
+        import shutil
+        import subprocess
+        from verify_node_modules_install import run_explicit_install_check
+
+        tool_dir = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as d:
+            clean_repo = Path(d) / "clean-repo"
+            clean_tools = clean_repo / "verifier/tool"
+            clean_tools.mkdir(parents=True)
+            for py in tool_dir.glob("*.py"):
+                shutil.copy2(py, clean_tools / py.name)
+            # verifier/README.md is git-tracked (present in every clean checkout); node_modules is not.
+            shutil.copy2(tool_dir.parent / "README.md", clean_repo / "verifier/README.md")
+            (clean_repo / "userscript").mkdir()
+            pkg_lock = {"lockfileVersion": 3, "packages": {"": {"name": "x"}, "node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"}}}
+            (clean_repo / "userscript/package-lock.json").write_text(json.dumps(pkg_lock), encoding="utf-8")
+            self.assertFalse((clean_repo / "userscript/node_modules").exists())
+
+            # 1. Full test_tool.py run in a clean checkout without node_modules must pass.
+            env = dict(os.environ, PDFB_NESTED_TOOL_SELFTEST="1")
+            r = subprocess.run(
+                [sys.executable, "-m", "unittest", "test_tool.py", "-v"],
+                cwd=clean_tools, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, f"test_tool.py failed in clean checkout:\n{r.stderr[-2000:]}")
+            self.assertIn("Ran ", r.stderr)
+            self.assertIn("OK", r.stderr)
+
+            # 2. Explicit real-install-tree runner must hard-fail (non-zero, RuntimeError) without npm ci.
+            with self.assertRaises(RuntimeError) as cm:
+                run_explicit_install_check(clean_repo)
+            self.assertIn("npm ci", str(cm.exception))
+            r_gate = subprocess.run(
+                [sys.executable, str(clean_tools / "verify_node_modules_install.py"), "--repo", str(clean_repo)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(r_gate.returncode, 0, "explicit install gate must not exit 0 without node_modules")
+            self.assertIn("npm ci", r_gate.stderr)
+
+            # 3. With a simulated npm ci install tree it passes; version drift fails hard again.
+            nm_a = clean_repo / "userscript/node_modules/a"
+            nm_a.mkdir(parents=True)
+            (clean_repo / "userscript/node_modules/.package-lock.json").write_text(
+                json.dumps({"lockfileVersion": 3, "packages": {"node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"}}}),
+                encoding="utf-8",
+            )
+            (nm_a / "package.json").write_text(json.dumps({"name": "a", "version": "1.0.0"}), encoding="utf-8")
+            ok = run_explicit_install_check(clean_repo)
+            self.assertTrue(ok["checked"])
+            self.assertEqual(ok["packagesChecked"], 1)
+            r_ok = subprocess.run(
+                [sys.executable, str(clean_tools / "verify_node_modules_install.py"), "--repo", str(clean_repo)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+            self.assertIn('"status": "PASSED"', r_ok.stdout)
+
+            (nm_a / "package.json").write_text(json.dumps({"name": "a", "version": "9.9.9"}), encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                run_explicit_install_check(clean_repo)
+            r_bad = subprocess.run(
+                [sys.executable, str(clean_tools / "verify_node_modules_install.py"), "--repo", str(clean_repo)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(r_bad.returncode, 0)
 
     def test_symlink_inside_source_root_rejected(self):
         with tempfile.TemporaryDirectory() as d:

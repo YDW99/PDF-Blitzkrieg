@@ -398,6 +398,12 @@ def rebuild_cdp_browser_if_closed(current, factory):
     return fresh, True
 
 
+def current_chrome_browser_ws(browser, fallback=None):
+    """#157: resolve the current browser session's WebSocket URL (never a stale pre-rebuild URL)."""
+    live = getattr(browser, "browser_ws_url", None) if browser is not None else None
+    return live or fallback
+
+
 def main() -> int:
     os.environ.setdefault("NO_PROXY", "127.0.0.1,localhost")
     os.environ.setdefault("no_proxy", "127.0.0.1,localhost")
@@ -426,9 +432,10 @@ def main() -> int:
         browser.attach_http_server_shot(servers)
         chrome_version = browser.version_info.get("Browser", "unknown")
         rebuild_counter = {"count": 0}
+        chrome_ws = current_chrome_browser_ws(browser)
 
         def ensure_browser_open():
-            nonlocal browser
+            nonlocal browser, chrome_ws
 
             def _factory():
                 b = CdpChrome(bundle, viewport=(390, 844))
@@ -447,8 +454,8 @@ def main() -> int:
                 raise
             if rebuilt:
                 rebuild_counter["count"] += 1
+            chrome_ws = current_chrome_browser_ws(browser, chrome_ws)
             return browser
-        chrome_ws = browser.browser_ws_url
 
         def capture_sem(page_url: str, **opts):
             ensure_browser_open()
@@ -1116,7 +1123,7 @@ def main() -> int:
             "evidenceBasis": EVIDENCE_BASIS,
             "chromeVersion": chrome_version,
             "cdpSessionRebuilds": rebuild_counter["count"],
-            "chromeBrowserWs": chrome_ws,
+            "chromeBrowserWs": current_chrome_browser_ws(browser, chrome_ws),
             "driverNote": "Pure Chrome DevTools Protocol (stdlib WebSocket, dual sessions) + product userscript bundle captureStructuredDocument / captureVisualCompleteDocument with TrustedRasterProvider backed by native CDP Page.captureScreenshot (scrollbar-free viewport client box). Independent reference frame sequence F is re-photographed from Python via real scrolled viewports (captureBeyondViewport=False) after product capture restored DOM, because a single giant captureBeyondViewport=True clip (>8k px) was measured to omit composited absolute-positioned labels in Chromium.",
             "pdfAuditBoundary": "Raster/semantic page PDFs packaged by desktop Java PDFBox 2.0.31 and overlaid with PyMuPDF text (invisible render_mode=3 for visual underlay, visible for semantic). Harness text layer wraps strings by measured china-s font advance width with non-overlapping sequential flow per page (china-s uses 1em advance for ASCII; unwrapped lines would overflow page width and be truncated). Android Skia PdfDocument bytes and on-device PDFForge generation are NOT_RUN on this host (tested separately in JVM for link/semantic PDFBox post-processors).",
             "thresholdsDeclaredBeforeRun": THRESHOLDS,
