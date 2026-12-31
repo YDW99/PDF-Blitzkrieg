@@ -1,7 +1,7 @@
 # STATE — PDF-Blitzkrieg v0.4.0-rc.6 接手/交接记录
 
 - 当前分支：`feat/v0.4.0`（本地跟踪 `origin/feat/v0.4.0`；基线为 rc.5 `6135e67`）。
-- 当前 HEAD：见 `git log -1 --oneline`（本文件随文档阶段提交；核心提交为 `3d964b5`、`c52c3bd`、`b90ffa0`、`952c1ff`、`4496d26`、`19b4271`，其后为文档/STATE 回填提交）。
+- 当前 HEAD：见 `git log -1 --oneline`（核心与发布提交链：`3d964b5` 代码/测试/版本同步 → `c52c3bd` STATE → `b90ffa0` 403 → `952c1ff` 404+profile → `4496d26` 405+OSV 刷新 → `19b4271` 406 → `43b3025` 文档 → `4f96334` 发布回填（tag `v0.4.0-rc.6` 钉在 `43b3025`）→ 本 STATE 收尾提交）。
 - 远端状态：`origin/feat/v0.4.0` 已非强推推送至 `43b3025`（随后文档回填提交将分支 HEAD 再前移一次）；PR #7 保持 open/unmerged；`main` 仍为 `3146d21`；已发布 annotated tag `v0.4.0-rc.6`（tag 对象 `ae23247e061240cda324fb1400e6d8da7a262f19`，指向 `43b30250a7e741be052d2bb83c29acda0971d647`）与 GitHub prerelease `v0.4.0-rc.6`（release id `504718948`，`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.6`，APK 20,575,522 B SHA `8d176332290b92f0ff73b9e4d1a7f895617a0053348a51e2d4a1103d11e76c47` 与 103 B `.sha256` 已回读核验）；分发仓 `scriptCommit` `6b0b9c3fc83557dbcf9eda8131b3f10412d9c8ee`（仅脚本），README 提交 `3153eca53363a25f3a27e28c9e2ec6878281db2d`（固定指向该 `scriptCommit`，jsDelivr/Raw 下载回读通过）；`rc.1`–`rc.5` 全部未动。
 - 工具链（本会话已补齐，均在本机 `/tmp`）：
   - JDK 17：`/tmp/toolchain/jdk17` -> `/root/.local/share/mise/installs/java/17.0.21.1+2`。
