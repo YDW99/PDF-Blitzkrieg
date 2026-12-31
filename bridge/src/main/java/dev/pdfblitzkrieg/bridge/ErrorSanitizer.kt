@@ -17,7 +17,7 @@ import org.json.JSONObject
 object ErrorSanitizer {
     const val UPGRADE_MESSAGE =
         "Unsupported contract version; only Contract v4 is supported (supportedVersions=[4]). " +
-            "Please upgrade PDF Blitzkrieg App and userscript to v0.4.0-rc.9 or newer (请升级至 v0.4.0-rc.9 及以上以支持 Contract v4)"
+            "Please upgrade PDF Blitzkrieg App and userscript to v0.4.0-rc.10 or newer (请升级至 v0.4.0-rc.10 及以上以支持 Contract v4)"
 
     fun safeHttpMessage(code: String): String = when (code) {
         "INVALID_REQUEST" -> "Invalid request payload"

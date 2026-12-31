@@ -110,4 +110,74 @@ class PdfFormAppearanceTest {
             }
         }
     }
+
+    @Test fun compactReadonlySelectAppearanceUsesPixelUnitsAndKeepsTopAndLeftPadClear() {
+        val context = RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        val workDir = File(folder.root, "compact-ap-work").apply { check(mkdirs()) }
+        val geometry = PageGeometry.DEFAULT
+        val nativePdf = File(workDir, "native.pdf")
+        val semanticPdf = File(workDir, "semantic.pdf")
+        PDDocument().use { document ->
+            val page = PDPage(PDRectangle(geometry.pageWidth.toFloat(), geometry.pageHeight.toFloat()))
+            document.addPage(page)
+            PDPageContentStream(document, page).use { content ->
+                content.setNonStrokingColor(0.902f, 0.824f, 0.710f)
+                content.addRect(40f, geometry.pageHeight - 93.6f, 66.6f, 13.6f)
+                content.fill()
+            }
+            document.save(nativePdf)
+        }
+        val writtenPages = listOf(
+            WrittenPage(
+                links = emptyList(), destinations = emptyList(), outlines = emptyList(),
+                formFields = listOf(
+                    PreparedFormField("sort_sel", "text", "Priority", emptyList(), "Sort", RectF(40f, 80f, 106.6f, 93.6f), fontSizePt = 5.46f, colorHex = "#1D212F", align = "left"),
+                ),
+            ),
+        )
+        val res = PdfSemanticPostProcessor.process(nativePdf, semanticPdf, writtenPages, context, workDir, CancellationToken(), geometry)
+        assertEquals(1, res.formFields)
+        DesktopPDDocument.load(semanticPdf).use { doc ->
+            val field = doc.documentCatalog.acroForm!!.fields.single()
+            val widget = field.widgets[0]
+            assertEquals(66.6f, widget.rectangle.width, 0.05f)
+            assertEquals(13.6f, widget.rectangle.height, 0.05f)
+            val dpi = 216f
+            val scale = dpi / 72f
+            val rendererCls = Class.forName("org.apache.pdfbox.rendering.PDFRenderer")
+            val imageTypeCls = Class.forName("org.apache.pdfbox.rendering.ImageType")
+            val rgbType = imageTypeCls.enumConstants.first { (it as Enum<*>).name == "RGB" }
+            val renderer = rendererCls.getConstructor(DesktopPDDocument::class.java).newInstance(doc)
+            val img = rendererCls.getMethod(
+                "renderImageWithDPI", Int::class.javaPrimitiveType, Float::class.javaPrimitiveType, imageTypeCls,
+            ).invoke(renderer, 0, dpi, rgbType)!!
+            val getRgb = img.javaClass.getMethod("getRGB", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            fun isBeige(rgb: Int): Boolean {
+                val r = (rgb shr 16) and 0xFF; val g = (rgb shr 8) and 0xFF; val b = rgb and 0xFF
+                return r in 205..248 && g in 185..232 && b in 150..210
+            }
+            // The old pt/px mix drew the glyph clipped at the top and only ~1.1pt from the left edge;
+            // correct centering + padPx=3.33pt leaves clean beige strips inside the top/left edges.
+            for (yPt in listOf(80.5f, 81.2f, 82.0f)) {
+                for (xPt in listOf(45f, 55f, 65f, 80f, 95f)) {
+                    val rgb = getRgb.invoke(img, (xPt * scale).toInt(), (yPt * scale).toInt()) as Int
+                    assertTrue("top strip ($xPt,$yPt) must stay clear of clipped glyph ink", isBeige(rgb))
+                }
+            }
+            for (xPt in listOf(40.5f, 41.2f, 42.0f)) {
+                for (yPt in listOf(83f, 86f, 90f)) {
+                    val rgb = getRgb.invoke(img, (xPt * scale).toInt(), (yPt * scale).toInt()) as Int
+                    assertTrue("left strip ($xPt,$yPt) must keep the 3.33pt pad clear", isBeige(rgb))
+                }
+            }
+            var inkPixels = 0
+            for (py in (84f * scale).toInt() until (91f * scale).toInt()) {
+                for (px in (43f * scale).toInt() until (105f * scale).toInt()) {
+                    if (!isBeige(getRgb.invoke(img, px, py) as Int)) inkPixels++
+                }
+            }
+            assertTrue("Priority glyph ink must be fully visible inside the widget ($inkPixels px)", inkPixels > 40)
+        }
+    }
 }

@@ -1114,8 +1114,16 @@ export function collectLayoutFormFields(
     if (!(r.width >= 6 && r.height >= 6)) continue;
     // #160: intersect with every clipping ancestor's overflow padding box first. A control scrolled
     // outside an overflow:hidden/scroll/auto box must not emit a ghost interactive field, enter the
-    // raster mask candidate set, or leave static fallback text.
-    const visBox = visibleElementClipBox(document, el);
+    // raster mask candidate set, or leave static fallback text. Do not clip a control by its own
+    // overflow (an <input>'s `overflow: clip` clips its inner text, not the control box itself).
+    const ancestorClip = visibleAncestorClipBox(document, el);
+    const clipLeft = Math.max(r.left, ancestorClip.left);
+    const clipRight = Math.min(r.right, ancestorClip.right);
+    const clipTop = Math.max(r.top, ancestorClip.top);
+    const clipBottom = Math.min(r.bottom, ancestorClip.bottom);
+    const visBox = clipRight - clipLeft > 0.5 && clipBottom - clipTop > 0.5
+      ? { left: clipLeft, top: clipTop, right: clipRight, bottom: clipBottom }
+      : null;
     if (!visBox) {
       const safeX = rounded(Math.max(0, Math.min(Math.max(0, canvasWidth - 1), r.left + view.scrollX)));
       unsupported.push({
@@ -2807,6 +2815,67 @@ export function collectPseudoIconFamilies(document: Document, budgetMs = 1_200):
   return Array.from(families.values());
 }
 
+function isPrivateUseCodePoint(cp: number): boolean {
+  return (cp >= 0xe000 && cp <= 0xf8ff) || (cp >= 0xf0000 && cp <= 0x10ffff);
+}
+
+const KNOWN_ICON_FONT_RE = /(material\s*(symbols|icons)|materialicons|font\s*awesome|fontawesome|icomoon|fontello|glyphicons|bootstrap[\s_-]*icons|remixicon|ionicons|phosphor(?:[\s_-]*icons)?|feather(?:[\s_-]*icons)?|codicon|octicon|fluent[\s_-]*icons|fabric[\s_-]*mdl2|segoe[\s_-]*mdl2|mwf[\s_-]*fluent|iconfont|icon[\s_-]?font)/i;
+
+function isKnownIconFontFamily(family: string): boolean {
+  return Boolean(family && KNOWN_ICON_FONT_RE.test(family));
+}
+
+function isLikelyIconTextHost(element: Element): boolean {
+  try {
+    const rect = element.getBoundingClientRect();
+    if (!(rect.width >= 2 && rect.height >= 2 && rect.width <= 64 && rect.height <= 64)) return false;
+    return rect.width >= rect.height * 0.5 && rect.height >= rect.width * 0.5;
+  } catch { return false; }
+}
+
+/**
+ * Families referenced by short visible text nodes rendered through icon fonts (PUA codepoints,
+ * known icon families, or small square aria-hidden glyph spans using a non-body font). Kept
+ * separate from collectPseudoIconFamilies so callers/tests of the pseudo scan stay unchanged.
+ */
+export function collectTextIconFamilies(document: Document, budgetMs = 1_200): string[] {
+  const view = document.defaultView;
+  if (!view || !document.body) return [];
+  const started = Date.now();
+  let bodyFamilyKey = "";
+  try { bodyFamilyKey = fontFamilyKey(view.getComputedStyle(document.body).fontFamily || ""); } catch { bodyFamilyKey = ""; }
+  const families = new Map<string, string>();
+  let visited = 0;
+  try {
+    const walker = document.createTreeWalker(document.body, 4 /* text nodes */);
+    let node = walker.nextNode();
+    while (node) {
+      if (++visited > 30_000) break;
+      if ((visited & 255) === 0 && Date.now() - started > budgetMs) break;
+      const textNode = node as Text;
+      const parent = textNode.parentElement;
+      const raw = (textNode.nodeValue || "").replace(/\s+/g, " ").trim();
+      node = walker.nextNode();
+      if (!raw || raw.length > 32 || !parent) continue;
+      if (parent.closest("script,style,noscript,template,textarea,title,svg")) continue;
+      let style: CSSStyleDeclaration | null = null;
+      try { style = view.getComputedStyle(parent); } catch { style = null; }
+      if (!style) continue;
+      const family = primaryFontFamily(style.fontFamily || "");
+      if (!family) continue;
+      const chars = Array.from(raw);
+      const allPua = chars.every(ch => isPrivateUseCodePoint(ch.codePointAt(0) || 0));
+      const key = family.toLowerCase();
+      let heuristic = false;
+      if (!allPua && chars.length <= 2 && key !== bodyFamilyKey && isLikelyIconTextHost(parent)) {
+        try { heuristic = Boolean(parent.closest("[aria-hidden='true']")); } catch { heuristic = false; }
+      }
+      if (allPua || isKnownIconFontFamily(family) || heuristic) families.set(key, family);
+    }
+  } catch { return Array.from(families.values()); }
+  return Array.from(families.values());
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   return new Promise<T | undefined>((resolve) => {
     let settled = false;
@@ -2871,7 +2940,10 @@ export async function preloadIconFonts(
 ): Promise<IconFontPreloadResult> {
   const budget = Math.max(0, options.budgetMs ?? ICON_FONT_PRELOAD_BUDGET_MS);
   const cancelled = (): boolean => { try { return Boolean(options.shouldCancel && options.shouldCancel()); } catch { return true; } };
-  const families = options.families ?? collectPseudoIconFamilies(document);
+  const families = options.families ?? Array.from(new Set([
+    ...collectPseudoIconFamilies(document),
+    ...collectTextIconFamilies(document),
+  ]));
   const result: IconFontPreloadResult = { families, readyFamilies: [], fetched: 0, fetchedFamilies: [], failedFamilies: [] };
   if (!families.length || budget <= 0 || cancelled()) return result;
   const deadline = Date.now() + budget;
@@ -3786,6 +3858,148 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       }, element);
     }
   };
+  // v0.4.0-rc.10: icon fonts also paint through ordinary text nodes (SonarCloud's Material Symbols
+  // Rounded / Echoes spans, often marked aria-hidden). Those glyphs are not readable DOM text and
+  // the bundled PDF font has no PUA/icon coverage, so rasterize the glyph box with the page's own
+  // icon font into a transparent PNG just like pseudo-element icons.
+  let textIcons = 0;
+  let textIconFailures = 0;
+  let textIconDropped = 0;
+  let textIconCharacters = 0;
+  const MAX_TEXT_ICONS = 512;
+  const drawnTextIconHosts = new WeakSet<Element>();
+  let bodyFontKeyCache: string | null = null;
+  const bodyFontKey = (): string => {
+    if (bodyFontKeyCache === null) {
+      try { bodyFontKeyCache = fontFamilyKey(view.getComputedStyle(document.body).fontFamily || ""); } catch { bodyFontKeyCache = ""; }
+    }
+    return bodyFontKeyCache;
+  };
+  const isIconTextNode = (host: Element, text: string, style: CSSStyleDeclaration, textVisible: boolean): boolean => {
+    const chars = Array.from(text);
+    if (!chars.length || chars.length > 8) return false;
+    if (chars.every(ch => isPrivateUseCodePoint(ch.codePointAt(0) || 0))) return true;
+    const family = style.fontFamily || "";
+    if (isKnownIconFontFamily(primaryFontFamily(family))) return true;
+    if (chars.length <= 2 && !textVisible && isLikelyIconTextHost(host)) {
+      const key = fontFamilyKey(family);
+      return Boolean(key && key !== bodyFontKey());
+    }
+    return false;
+  };
+  const drawTextIcon = (host: Element, rawText: string, style: CSSStyleDeclaration): void => {
+    if (drawnTextIconHosts.has(host)) return;
+    drawnTextIconHosts.add(host);
+    if (textIcons >= MAX_TEXT_ICONS) { textIconDropped++; return; }
+    const hostRect = host.getBoundingClientRect();
+    if (!(hostRect.width >= 2 && hostRect.height >= 2)) return;
+    let rect = hostRect;
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(host);
+      const boxes = Array.from(range.getClientRects()).filter(r => r.width >= 2 && r.height >= 2);
+      if (boxes.length) {
+        const first = boxes[0];
+        if (first.width <= hostRect.width + 0.5 && first.height <= hostRect.height + 0.5) rect = first as DOMRect;
+      }
+    } catch { /* keep host rect */ }
+    if (!(rect.width >= 2 && rect.height >= 2) || rect.width > MAX_PSEUDO_ICON_SIDE || rect.height > MAX_PSEUDO_ICON_SIDE ||
+      rect.width * rect.height > MAX_PSEUDO_ICON_PIXELS) {
+      textIconFailures++;
+      return;
+    }
+    const hostVisible = elementVisibleBox(host);
+    if (!hostVisible) return;
+    const rx = rect.left + view.scrollX, ry = rect.top + view.scrollY;
+    const visible: VisibleBox = {
+      x: Math.max(hostVisible.x, rx), y: Math.max(hostVisible.y, ry),
+      right: Math.min(hostVisible.right, rx + rect.width), bottom: Math.min(hostVisible.bottom, ry + rect.height),
+    };
+    if (visible.right - visible.x < 0.5 || visible.bottom - visible.y < 0.5) return;
+    const alpha = composedOpacity(host);
+    if (alpha <= 0.002) return;
+    const glyphColor = cssRgba(style.color, alpha);
+    if (!glyphColor) return;
+    const canvas = document.createElement("canvas");
+    const scale = 2;
+    canvas.width = Math.max(1, Math.ceil(rect.width * scale));
+    canvas.height = Math.max(1, Math.ceil(rect.height * scale));
+    const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+    if (!ctx || typeof ctx.fillText !== "function") { textIconFailures++; return; }
+    const rawSize = Number.parseFloat(style.fontSize) || Math.min(rect.width, rect.height);
+    const fontPx = Math.round(Math.max(1, Math.min(rawSize * elementZoom(host), Math.max(rect.width, rect.height) * 1.25)) * 100) / 100;
+    const families = style.fontFamily || "sans-serif";
+    const fontSpec = `${style.fontStyle || "normal"} ${style.fontWeight || "400"} ${fontPx}px ${families}`;
+    const glyph = rawText.replace(/\s+/g, " ").trim();
+    const fonts = (document as unknown as { fonts?: FontChecker }).fonts;
+    if (fonts && typeof fonts.check === "function") {
+      let loaded = true;
+      try { loaded = fonts.check(`${fontPx}px ${families}`, glyph); } catch { loaded = true; }
+      if (!loaded) {
+        const key = fontFamilyKey(families);
+        if (!recoveredFontFamilies.has(key)) missingFontFamilies.add(primaryFontFamily(families) || families);
+        if (!glyphPaintsPixels(fontSpec, glyph, rect.width, rect.height, style.color || "#000000")) {
+          textIconFailures++;
+          return;
+        }
+      }
+    }
+    try {
+      if (typeof ctx.scale === "function") ctx.scale(scale, scale);
+      if (typeof ctx.clearRect === "function") ctx.clearRect(0, 0, rect.width, rect.height);
+      ctx.font = fontSpec;
+      ctx.fillStyle = alpha >= 0.999 ? (style.color || "#000000") : (glyphColor || style.color || "#000000");
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(glyph, rect.width / 2, rect.height / 2 + fontPx * 0.02);
+    } catch { textIconFailures++; return; }
+    let dataUrl = "";
+    try { dataUrl = typeof canvas.toDataURL === "function" ? canvas.toDataURL("image/png") : ""; } catch { dataUrl = ""; }
+    if (!dataUrl.startsWith("data:image/png;base64,")) { textIconFailures++; return; }
+    const iconData = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    if (!iconData || iconData.length * 3 / 4 > MAX_PSEUDO_ICON_BYTES ||
+      pseudoIconCharacters + textIconCharacters + iconData.length > MAX_TOTAL_IMAGE_CHARS) {
+      textIconFailures++;
+      return;
+    }
+    textIconCharacters += iconData.length;
+    const ref = `img://text-icon-${textIcons++}`;
+    resources[ref] = { mime: "image/png", data: iconData };
+    record({
+      type: "image", ref, x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
+      width: rounded(rect.width), height: rounded(rect.height), role: "icon", fit: "fill", radius: 0,
+      ...clipFieldsFor(rect, visible),
+    }, host);
+  };
+  const isPunctuationOrSymbol = (ch: string): boolean => {
+    const cp = ch.codePointAt(0) || 0;
+    if ((cp >= 0x21 && cp <= 0x2f) || (cp >= 0x3a && cp <= 0x40) || (cp >= 0x5b && cp <= 0x60) || (cp >= 0x7b && cp <= 0x7e)) return true;
+    return (cp >= 0x00a1 && cp <= 0x00bf) || (cp >= 0x2000 && cp <= 0x206f) ||
+      (cp >= 0x2190 && cp <= 0x21ff) || (cp >= 0x2200 && cp <= 0x22ff) ||
+      (cp >= 0x2500 && cp <= 0x257f) || (cp >= 0x25a0 && cp <= 0x25ff) ||
+      (cp >= 0x2600 && cp <= 0x26ff) || (cp >= 0x2700 && cp <= 0x27bf) ||
+      (cp >= 0x3000 && cp <= 0x303f) || (cp >= 0xff00 && cp <= 0xff0f) ||
+      (cp >= 0xff1a && cp <= 0xff20) || (cp >= 0xff3b && cp <= 0xff40) || (cp >= 0xff5b && cp <= 0xff65) ||
+      cp === 0xfe0e || cp === 0xfe0f || cp === 0x200d;
+  };
+  // Visible aria-hidden punctuation ("...", "×", "→") is painted on screen even though assistive
+  // tech already reads the surrounding aria-label; keep it as text while ordinary aria-hidden
+  // words/labels stay excluded.
+  const visibleAriaHiddenPunctuationText = (parent: Element, viewArg: Window): boolean => {
+    if (visibleTextParent(parent, viewArg)) return false;
+    if (!visibleDecorationParent(parent, viewArg)) return false;
+    const raw = (parent.textContent || "").trim();
+    if (!raw || raw.length > 12) return false;
+    let sawPunct = false;
+    for (const ch of raw) {
+      if (/\s/.test(ch)) continue;
+      if (!isPunctuationOrSymbol(ch)) return false;
+      sawPunct = true;
+    }
+    if (!sawPunct) return false;
+    const rect = parent.getBoundingClientRect();
+    return rect.width >= 2 && rect.height >= 2;
+  };
   // #147: index each control's static value text elements so any element whose AcroForm field is
   // actually emitted can drop its static value text (mutual exclusion), while dropped fields keep it.
   const controlStaticTextOwners: Element[] = [];
@@ -4102,11 +4316,18 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (current.nodeType === view.Node.TEXT_NODE) {
       const text = current as Text;
       const parent = text.parentElement;
-      if (!parent || omittedNodes.has(parent) || !(text.textContent || "").trim() || parent.closest("svg,canvas,script,style,noscript,iframe,object,embed")) { current = walker.nextNode(); continue; }
-      const textVisible = visibleTextParent(parent, view, { ignoreAriaHidden }) ||
-        (!ignoreAriaHidden && visibleAriaHiddenTickerText(parent, view));
-      if (!textVisible) { current = walker.nextNode(); continue; }
+      const rawTrim = (text.textContent || "").trim();
+      if (!parent || omittedNodes.has(parent) || !rawTrim || parent.closest("svg,canvas,script,style,noscript,iframe,object,embed")) { current = walker.nextNode(); continue; }
       const style = view.getComputedStyle(parent);
+      const baseTextVisible = visibleTextParent(parent, view, { ignoreAriaHidden });
+      if (isIconTextNode(parent, rawTrim, style, baseTextVisible)) {
+        if (visibleDecorationParent(parent, view)) drawTextIcon(parent, rawTrim, style);
+        current = walker.nextNode();
+        continue;
+      }
+      const textVisible = baseTextVisible ||
+        (!ignoreAriaHidden && (visibleAriaHiddenTickerText(parent, view) || visibleAriaHiddenPunctuationText(parent, view)));
+      if (!textVisible) { current = walker.nextNode(); continue; }
       if (style.writingMode && style.writingMode !== "horizontal-tb" && !verticalLossHosts.has(parent)) {
         verticalLossHosts.add(parent);
         pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: sourceBbox(parent), mechanism: "M11", severity: "warn", category: "F6", reason: `vertical writing-mode=${style.writingMode} kept as selectable text with horizontal approximated glyph direction (not pixel-identical)` });
@@ -4390,7 +4611,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   let rasterizeFailedFallbacks = 0;
   let budgetRejectedInFlight = 0;
   let complexFallbacks = 0;
-  let totalCharacters = pseudoIconCharacters;
+  let totalCharacters = pseudoIconCharacters + textIconCharacters;
   const failedRefs = new Set<string>();
   const fallbackWarnings: string[] = [];
   let fatal = false;
@@ -4578,6 +4799,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   if (budgetStopped) warnings.push("局部图像资源达到总预算上限，已保留文本与已完成图像并跳过后续局部降级图");
   if (pseudoIconFailures) warnings.push(`${pseudoIconFailures} 个图标字体伪元素无法栅格化，已跳过`);
   if (pseudoIconDropped) warnings.push(`${pseudoIconDropped} 个图标字体伪元素超出数量上限（${MAX_PSEUDO_ICONS}），已跳过`);
+  if (textIconFailures) warnings.push(`${textIconFailures} 个图标字体文本无法栅格化，已跳过`);
+  if (textIconDropped) warnings.push(`${textIconDropped} 个图标字体文本超出数量上限（${MAX_TEXT_ICONS}），已跳过`);
   if (fontPreload && fontPreload.fetched > 0) warnings.push(`已自动补取 ${fontPreload.fetched} 个图标字体文件`);
   if (fontPreload && fontPreload.failedFamilies.length) {
     warnings.push(`图标字体未能加载（${fontPreload.failedFamilies.join("、")}），页面图标可能缺失；请刷新网页后重新生成`);

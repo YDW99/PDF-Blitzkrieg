@@ -1,14 +1,14 @@
 {
-  "release": "v0.4.0-rc.9",
-  "appVersion": "0.4.0-rc.9",
-  "versionCode": 49,
+  "release": "v0.4.0-rc.10",
+  "appVersion": "0.4.0-rc.10",
+  "versionCode": 50,
   "packageName": "dev.pdfblitzkrieg",
   "minSdk": "26",
   "targetSdk": "35",
   "gradleBin": "/root/.local/share/mise/installs/gradle/8.14/gradle-8.14.9/bin/gradle",
   "deviceInstrumentationRequired": false,
   "script": {
-    "version": "0.4.0-rc.9",
+    "version": "0.4.0-rc.10",
     "sha256": "04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73",
     "bytes": 531954,
     "gitBlob": "1fc9a23ed4a96c19e21bc3094f3efa36dab30a39",
@@ -33,8 +33,8 @@
     "bytes": 20577598,
     "certSha256": "86ad86e4fbd571a22c9834a39f8d62c114464a6a337798ddf6974aaa9227412b",
     "packageName": "dev.pdfblitzkrieg",
-    "versionCode": "49",
-    "appVersion": "0.4.0-rc.9",
+    "versionCode": "50",
+    "appVersion": "0.4.0-rc.10",
     "minSdk": "26",
     "targetSdk": "35"
   },
@@ -269,8 +269,8 @@
     ]
   },
   "scriptTests": {
-    "tests": 365,
-    "pass": 365,
+    "tests": 367,
+    "pass": 367,
     "fail": 0,
     "skipped": 0
   },

@@ -315,20 +315,22 @@ internal object PdfSemanticPostProcessor {
                     )
                 }
                 val padPt = (width * 0.05f).coerceIn(1f, 5f)
+                val padPx = padPt * scale
                 val availW = (width - 2f * padPt).coerceAtLeast(2f)
                 val fitChars = paint.breakText(cleanText, true, availW * scale, null).coerceAtLeast(0)
                 val drawText = cleanText.substring(0, minOf(cleanText.length, fitChars))
                 if (drawText.isNotEmpty()) {
                     val measured = paint.measureText(drawText)
-                    val startXPt = when (align) {
-                        "center" -> ((width * scale - measured) / 2f) / scale
-                        "right" -> ((width * scale - measured) / scale) - padPt
-                        else -> padPt
+                    // Canvas coordinates are in bitmap pixels (scaled by `scale`), not PDF points.
+                    val startXPx = when (align) {
+                        "center" -> (width * scale - measured) / 2f
+                        "right" -> width * scale - measured - padPx
+                        else -> padPx
                     }.coerceAtLeast(0.5f)
                     // Canvas coords are top-down: baseline vertically centered in widget height.
                     val fm = paint.fontMetrics
-                    val baselineY = height / 2f - (fm.ascent + fm.descent) / (2f * scale)
-                    canvas.drawText(drawText, startXPt, baselineY, paint)
+                    val baselineY = height * scale / 2f - (fm.ascent + fm.descent) / 2f
+                    canvas.drawText(drawText, startXPx, baselineY, paint)
                 }
             }
             val xImage = LosslessFactory.createFromImage(document, bitmap)

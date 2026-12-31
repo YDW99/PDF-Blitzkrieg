@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.4.0-rc.9
+// @version      0.4.0-rc.10
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -4246,7 +4246,12 @@ ${JSON.stringify(items)}`;
       if (!visibleTextParent(el, view, { ignoreAriaHidden: Boolean(options.ignoreAriaHidden) })) continue;
       const r = el.getBoundingClientRect();
       if (!(r.width >= 6 && r.height >= 6)) continue;
-      const visBox = visibleElementClipBox(document2, el);
+      const ancestorClip = visibleAncestorClipBox(document2, el);
+      const clipLeft = Math.max(r.left, ancestorClip.left);
+      const clipRight = Math.min(r.right, ancestorClip.right);
+      const clipTop = Math.max(r.top, ancestorClip.top);
+      const clipBottom = Math.min(r.bottom, ancestorClip.bottom);
+      const visBox = clipRight - clipLeft > 0.5 && clipBottom - clipTop > 0.5 ? { left: clipLeft, top: clipTop, right: clipRight, bottom: clipBottom } : null;
       if (!visBox) {
         const safeX = rounded2(Math.max(0, Math.min(Math.max(0, canvasWidth - 1), r.left + view.scrollX)));
         unsupported.push({
@@ -5799,6 +5804,77 @@ ${JSON.stringify(items)}`;
     }
     return Array.from(families.values());
   }
+  function isPrivateUseCodePoint(cp) {
+    return cp >= 57344 && cp <= 63743 || cp >= 983040 && cp <= 1114111;
+  }
+  var KNOWN_ICON_FONT_RE = /(material\s*(symbols|icons)|materialicons|font\s*awesome|fontawesome|icomoon|fontello|glyphicons|bootstrap[\s_-]*icons|remixicon|ionicons|phosphor(?:[\s_-]*icons)?|feather(?:[\s_-]*icons)?|codicon|octicon|fluent[\s_-]*icons|fabric[\s_-]*mdl2|segoe[\s_-]*mdl2|mwf[\s_-]*fluent|iconfont|icon[\s_-]?font)/i;
+  function isKnownIconFontFamily(family) {
+    return Boolean(family && KNOWN_ICON_FONT_RE.test(family));
+  }
+  function isLikelyIconTextHost(element) {
+    try {
+      const rect = element.getBoundingClientRect();
+      if (!(rect.width >= 2 && rect.height >= 2 && rect.width <= 64 && rect.height <= 64)) return false;
+      return rect.width >= rect.height * 0.5 && rect.height >= rect.width * 0.5;
+    } catch (e) {
+      return false;
+    }
+  }
+  function collectTextIconFamilies(document2, budgetMs = 1200) {
+    const view = document2.defaultView;
+    if (!view || !document2.body) return [];
+    const started = Date.now();
+    let bodyFamilyKey = "";
+    try {
+      bodyFamilyKey = fontFamilyKey(view.getComputedStyle(document2.body).fontFamily || "");
+    } catch (e) {
+      bodyFamilyKey = "";
+    }
+    const families = /* @__PURE__ */ new Map();
+    let visited = 0;
+    try {
+      const walker = document2.createTreeWalker(
+        document2.body,
+        4
+        /* text nodes */
+      );
+      let node = walker.nextNode();
+      while (node) {
+        if (++visited > 3e4) break;
+        if ((visited & 255) === 0 && Date.now() - started > budgetMs) break;
+        const textNode = node;
+        const parent = textNode.parentElement;
+        const raw = (textNode.nodeValue || "").replace(/\s+/g, " ").trim();
+        node = walker.nextNode();
+        if (!raw || raw.length > 32 || !parent) continue;
+        if (parent.closest("script,style,noscript,template,textarea,title,svg")) continue;
+        let style = null;
+        try {
+          style = view.getComputedStyle(parent);
+        } catch (e) {
+          style = null;
+        }
+        if (!style) continue;
+        const family = primaryFontFamily(style.fontFamily || "");
+        if (!family) continue;
+        const chars = Array.from(raw);
+        const allPua = chars.every((ch) => isPrivateUseCodePoint(ch.codePointAt(0) || 0));
+        const key = family.toLowerCase();
+        let heuristic = false;
+        if (!allPua && chars.length <= 2 && key !== bodyFamilyKey && isLikelyIconTextHost(parent)) {
+          try {
+            heuristic = Boolean(parent.closest("[aria-hidden='true']"));
+          } catch (e) {
+            heuristic = false;
+          }
+        }
+        if (allPua || isKnownIconFontFamily(family) || heuristic) families.set(key, family);
+      }
+    } catch (e) {
+      return Array.from(families.values());
+    }
+    return Array.from(families.values());
+  }
   function withTimeout(promise, ms) {
     return new Promise((resolve) => {
       let settled = false;
@@ -5874,7 +5950,10 @@ ${JSON.stringify(items)}`;
         return true;
       }
     };
-    const families = (_b = options.families) != null ? _b : collectPseudoIconFamilies(document2);
+    const families = (_b = options.families) != null ? _b : Array.from(/* @__PURE__ */ new Set([
+      ...collectPseudoIconFamilies(document2),
+      ...collectTextIconFamilies(document2)
+    ]));
     const result = { families, readyFamilies: [], fetched: 0, fetchedFamilies: [], failedFamilies: [] };
     if (!families.length || budget <= 0 || cancelled()) return result;
     const deadline = Date.now() + budget;
@@ -6777,6 +6856,166 @@ ${JSON.stringify(items)}`;
         }, clipFieldsFor(rect, visible)), element);
       }
     };
+    let textIcons = 0;
+    let textIconFailures = 0;
+    let textIconDropped = 0;
+    let textIconCharacters = 0;
+    const MAX_TEXT_ICONS = 512;
+    const drawnTextIconHosts = /* @__PURE__ */ new WeakSet();
+    let bodyFontKeyCache = null;
+    const bodyFontKey = () => {
+      if (bodyFontKeyCache === null) {
+        try {
+          bodyFontKeyCache = fontFamilyKey(view.getComputedStyle(document2.body).fontFamily || "");
+        } catch (e) {
+          bodyFontKeyCache = "";
+        }
+      }
+      return bodyFontKeyCache;
+    };
+    const isIconTextNode = (host, text, style, textVisible) => {
+      const chars = Array.from(text);
+      if (!chars.length || chars.length > 8) return false;
+      if (chars.every((ch) => isPrivateUseCodePoint(ch.codePointAt(0) || 0))) return true;
+      const family = style.fontFamily || "";
+      if (isKnownIconFontFamily(primaryFontFamily(family))) return true;
+      if (chars.length <= 2 && !textVisible && isLikelyIconTextHost(host)) {
+        const key = fontFamilyKey(family);
+        return Boolean(key && key !== bodyFontKey());
+      }
+      return false;
+    };
+    const drawTextIcon = (host, rawText, style) => {
+      if (drawnTextIconHosts.has(host)) return;
+      drawnTextIconHosts.add(host);
+      if (textIcons >= MAX_TEXT_ICONS) {
+        textIconDropped++;
+        return;
+      }
+      const hostRect = host.getBoundingClientRect();
+      if (!(hostRect.width >= 2 && hostRect.height >= 2)) return;
+      let rect = hostRect;
+      try {
+        const range = document2.createRange();
+        range.selectNodeContents(host);
+        const boxes = Array.from(range.getClientRects()).filter((r) => r.width >= 2 && r.height >= 2);
+        if (boxes.length) {
+          const first = boxes[0];
+          if (first.width <= hostRect.width + 0.5 && first.height <= hostRect.height + 0.5) rect = first;
+        }
+      } catch (e) {
+      }
+      if (!(rect.width >= 2 && rect.height >= 2) || rect.width > MAX_PSEUDO_ICON_SIDE || rect.height > MAX_PSEUDO_ICON_SIDE || rect.width * rect.height > MAX_PSEUDO_ICON_PIXELS) {
+        textIconFailures++;
+        return;
+      }
+      const hostVisible = elementVisibleBox(host);
+      if (!hostVisible) return;
+      const rx = rect.left + view.scrollX, ry = rect.top + view.scrollY;
+      const visible = {
+        x: Math.max(hostVisible.x, rx),
+        y: Math.max(hostVisible.y, ry),
+        right: Math.min(hostVisible.right, rx + rect.width),
+        bottom: Math.min(hostVisible.bottom, ry + rect.height)
+      };
+      if (visible.right - visible.x < 0.5 || visible.bottom - visible.y < 0.5) return;
+      const alpha = composedOpacity(host);
+      if (alpha <= 2e-3) return;
+      const glyphColor = cssRgba(style.color, alpha);
+      if (!glyphColor) return;
+      const canvas = document2.createElement("canvas");
+      const scale = 2;
+      canvas.width = Math.max(1, Math.ceil(rect.width * scale));
+      canvas.height = Math.max(1, Math.ceil(rect.height * scale));
+      const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+      if (!ctx || typeof ctx.fillText !== "function") {
+        textIconFailures++;
+        return;
+      }
+      const rawSize = Number.parseFloat(style.fontSize) || Math.min(rect.width, rect.height);
+      const fontPx = Math.round(Math.max(1, Math.min(rawSize * elementZoom(host), Math.max(rect.width, rect.height) * 1.25)) * 100) / 100;
+      const families = style.fontFamily || "sans-serif";
+      const fontSpec = `${style.fontStyle || "normal"} ${style.fontWeight || "400"} ${fontPx}px ${families}`;
+      const glyph = rawText.replace(/\s+/g, " ").trim();
+      const fonts = document2.fonts;
+      if (fonts && typeof fonts.check === "function") {
+        let loaded = true;
+        try {
+          loaded = fonts.check(`${fontPx}px ${families}`, glyph);
+        } catch (e) {
+          loaded = true;
+        }
+        if (!loaded) {
+          const key = fontFamilyKey(families);
+          if (!recoveredFontFamilies.has(key)) missingFontFamilies.add(primaryFontFamily(families) || families);
+          if (!glyphPaintsPixels(fontSpec, glyph, rect.width, rect.height, style.color || "#000000")) {
+            textIconFailures++;
+            return;
+          }
+        }
+      }
+      try {
+        if (typeof ctx.scale === "function") ctx.scale(scale, scale);
+        if (typeof ctx.clearRect === "function") ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.font = fontSpec;
+        ctx.fillStyle = alpha >= 0.999 ? style.color || "#000000" : glyphColor || style.color || "#000000";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(glyph, rect.width / 2, rect.height / 2 + fontPx * 0.02);
+      } catch (e) {
+        textIconFailures++;
+        return;
+      }
+      let dataUrl = "";
+      try {
+        dataUrl = typeof canvas.toDataURL === "function" ? canvas.toDataURL("image/png") : "";
+      } catch (e) {
+        dataUrl = "";
+      }
+      if (!dataUrl.startsWith("data:image/png;base64,")) {
+        textIconFailures++;
+        return;
+      }
+      const iconData = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      if (!iconData || iconData.length * 3 / 4 > MAX_PSEUDO_ICON_BYTES || pseudoIconCharacters + textIconCharacters + iconData.length > MAX_TOTAL_IMAGE_CHARS2) {
+        textIconFailures++;
+        return;
+      }
+      textIconCharacters += iconData.length;
+      const ref = `img://text-icon-${textIcons++}`;
+      resources[ref] = { mime: "image/png", data: iconData };
+      record(__spreadValues({
+        type: "image",
+        ref,
+        x: rounded2(rect.left + view.scrollX),
+        y: rounded2(rect.top + view.scrollY),
+        width: rounded2(rect.width),
+        height: rounded2(rect.height),
+        role: "icon",
+        fit: "fill",
+        radius: 0
+      }, clipFieldsFor(rect, visible)), host);
+    };
+    const isPunctuationOrSymbol = (ch) => {
+      const cp = ch.codePointAt(0) || 0;
+      if (cp >= 33 && cp <= 47 || cp >= 58 && cp <= 64 || cp >= 91 && cp <= 96 || cp >= 123 && cp <= 126) return true;
+      return cp >= 161 && cp <= 191 || cp >= 8192 && cp <= 8303 || cp >= 8592 && cp <= 8703 || cp >= 8704 && cp <= 8959 || cp >= 9472 && cp <= 9599 || cp >= 9632 && cp <= 9727 || cp >= 9728 && cp <= 9983 || cp >= 9984 && cp <= 10175 || cp >= 12288 && cp <= 12351 || cp >= 65280 && cp <= 65295 || cp >= 65306 && cp <= 65312 || cp >= 65339 && cp <= 65344 || cp >= 65371 && cp <= 65381 || cp === 65038 || cp === 65039 || cp === 8205;
+    };
+    const visibleAriaHiddenPunctuationText = (parent, viewArg) => {
+      if (visibleTextParent(parent, viewArg)) return false;
+      if (!visibleDecorationParent(parent, viewArg)) return false;
+      const raw = (parent.textContent || "").trim();
+      if (!raw || raw.length > 12) return false;
+      let sawPunct = false;
+      for (const ch of raw) {
+        if (/\s/.test(ch)) continue;
+        if (!isPunctuationOrSymbol(ch)) return false;
+        sawPunct = true;
+      }
+      if (!sawPunct) return false;
+      const rect = parent.getBoundingClientRect();
+      return rect.width >= 2 && rect.height >= 2;
+    };
     const controlStaticTextOwners = [];
     const controlStaticTextIndex = /* @__PURE__ */ new Map();
     const ctlOwnerIdx = (el) => {
@@ -7110,16 +7349,23 @@ ${JSON.stringify(items)}`;
       if (current.nodeType === view.Node.TEXT_NODE) {
         const text = current;
         const parent = text.parentElement;
-        if (!parent || omittedNodes.has(parent) || !(text.textContent || "").trim() || parent.closest("svg,canvas,script,style,noscript,iframe,object,embed")) {
-          current = walker.nextNode();
-          continue;
-        }
-        const textVisible2 = visibleTextParent(parent, view, { ignoreAriaHidden }) || !ignoreAriaHidden && visibleAriaHiddenTickerText(parent, view);
-        if (!textVisible2) {
+        const rawTrim = (text.textContent || "").trim();
+        if (!parent || omittedNodes.has(parent) || !rawTrim || parent.closest("svg,canvas,script,style,noscript,iframe,object,embed")) {
           current = walker.nextNode();
           continue;
         }
         const style2 = view.getComputedStyle(parent);
+        const baseTextVisible = visibleTextParent(parent, view, { ignoreAriaHidden });
+        if (isIconTextNode(parent, rawTrim, style2, baseTextVisible)) {
+          if (visibleDecorationParent(parent, view)) drawTextIcon(parent, rawTrim, style2);
+          current = walker.nextNode();
+          continue;
+        }
+        const textVisible2 = baseTextVisible || !ignoreAriaHidden && (visibleAriaHiddenTickerText(parent, view) || visibleAriaHiddenPunctuationText(parent, view));
+        if (!textVisible2) {
+          current = walker.nextNode();
+          continue;
+        }
         if (style2.writingMode && style2.writingMode !== "horizontal-tb" && !verticalLossHosts.has(parent)) {
           verticalLossHosts.add(parent);
           pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: sourceBbox(parent), mechanism: "M11", severity: "warn", category: "F6", reason: `vertical writing-mode=${style2.writingMode} kept as selectable text with horizontal approximated glyph direction (not pixel-identical)` });
@@ -7410,7 +7656,7 @@ ${JSON.stringify(items)}`;
     let rasterizeFailedFallbacks = 0;
     let budgetRejectedInFlight = 0;
     let complexFallbacks = 0;
-    let totalCharacters = pseudoIconCharacters;
+    let totalCharacters = pseudoIconCharacters + textIconCharacters;
     const failedRefs = /* @__PURE__ */ new Set();
     const fallbackWarnings = [];
     let fatal = false;
@@ -7575,6 +7821,8 @@ ${JSON.stringify(items)}`;
     if (budgetStopped) warnings.push("\u5C40\u90E8\u56FE\u50CF\u8D44\u6E90\u8FBE\u5230\u603B\u9884\u7B97\u4E0A\u9650\uFF0C\u5DF2\u4FDD\u7559\u6587\u672C\u4E0E\u5DF2\u5B8C\u6210\u56FE\u50CF\u5E76\u8DF3\u8FC7\u540E\u7EED\u5C40\u90E8\u964D\u7EA7\u56FE");
     if (pseudoIconFailures) warnings.push(`${pseudoIconFailures} \u4E2A\u56FE\u6807\u5B57\u4F53\u4F2A\u5143\u7D20\u65E0\u6CD5\u6805\u683C\u5316\uFF0C\u5DF2\u8DF3\u8FC7`);
     if (pseudoIconDropped) warnings.push(`${pseudoIconDropped} \u4E2A\u56FE\u6807\u5B57\u4F53\u4F2A\u5143\u7D20\u8D85\u51FA\u6570\u91CF\u4E0A\u9650\uFF08${MAX_PSEUDO_ICONS}\uFF09\uFF0C\u5DF2\u8DF3\u8FC7`);
+    if (textIconFailures) warnings.push(`${textIconFailures} \u4E2A\u56FE\u6807\u5B57\u4F53\u6587\u672C\u65E0\u6CD5\u6805\u683C\u5316\uFF0C\u5DF2\u8DF3\u8FC7`);
+    if (textIconDropped) warnings.push(`${textIconDropped} \u4E2A\u56FE\u6807\u5B57\u4F53\u6587\u672C\u8D85\u51FA\u6570\u91CF\u4E0A\u9650\uFF08${MAX_TEXT_ICONS}\uFF09\uFF0C\u5DF2\u8DF3\u8FC7`);
     if (fontPreload && fontPreload.fetched > 0) warnings.push(`\u5DF2\u81EA\u52A8\u8865\u53D6 ${fontPreload.fetched} \u4E2A\u56FE\u6807\u5B57\u4F53\u6587\u4EF6`);
     if (fontPreload && fontPreload.failedFamilies.length) {
       warnings.push(`\u56FE\u6807\u5B57\u4F53\u672A\u80FD\u52A0\u8F7D\uFF08${fontPreload.failedFamilies.join("\u3001")}\uFF09\uFF0C\u9875\u9762\u56FE\u6807\u53EF\u80FD\u7F3A\u5931\uFF1B\u8BF7\u5237\u65B0\u7F51\u9875\u540E\u91CD\u65B0\u751F\u6210`);
@@ -9618,7 +9866,7 @@ ${JSON.stringify(l.fragments)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.4.0-rc.9";
+  var SCRIPT_VERSION = "0.4.0-rc.10";
   var MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
   var STYLE_ID = "pdf-blitzkrieg-style";
@@ -10751,7 +10999,7 @@ ${JSON.stringify(l.fragments)}`;
         case "TRUSTED_SURFACE_UNAVAILABLE":
           return "\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u53D7\u4FE1\u4EFB\u6805\u683C\u622A\u56FE\u9762\uFF0C\u4E0D\u80FD\u627F\u8BFA U_ref \u89C6\u89C9\u539F\u6837\uFF1A\u8BF7\u5728\u6269\u5C55/\u8C03\u8BD5\u534F\u8BAE\u5165\u53E3\u4F7F\u7528\uFF0C\u6216\u663E\u5F0F\u6539\u9009\u8BED\u4E49\u6A21\u5F0F";
         case "UNSUPPORTED_CONTRACT_VERSION":
-          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.9 \u53CA\u4EE5\u4E0A";
+          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.10 \u53CA\u4EE5\u4E0A";
         default:
           return `\u751F\u6210\u5931\u8D25\uFF1A${code.slice(0, 90)}`;
       }

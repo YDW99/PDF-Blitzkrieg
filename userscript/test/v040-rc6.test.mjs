@@ -11,6 +11,7 @@ globalThis.__PDF_BLITZKRIEG_NO_AUTOINSTALL = true;
 const {
   captureStructuredDocument,
   collectCardKeepSpans,
+  collectLayoutFormFields,
   planStructuredSlices,
   parsePureLinearGradient,
   linearGradientRects,
@@ -375,4 +376,125 @@ test("rc.8 thin 2px decoration elements (hamburger bars) are captured", async ()
     Math.abs(element.width - 16) < 0.01 && Math.abs(element.height - 2) < 0.01),
     "2px-high bar must be emitted instead of dropped by the old 2.5px filter");
   dom.window.close();
+});
+
+test("rc.10 visible aria-hidden icon-font glyphs rasterize as images while visible punctuation ellipsis stays text", async () => {
+  const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
+  const dom = makeDoc(`<div id="filter" style="display:flex;width:90px;height:36px;background-color:rgb(255,255,255)"><span id="ico" aria-hidden="true">&#xe5d2;</span><span id="cnt">2</span><span id="chev" aria-hidden="true">&#xe313;</span></div>
+    <div id="tags" style="display:flex;gap:4px"><span id="es">es2015</span><span id="dots" aria-hidden="true" style="background-color:rgb(239,242,249)">...</span></div>
+    <span id="secret" aria-hidden="true">ARIA_SECRET_WORD_LABEL</span>
+    <span id="echo" aria-hidden="true">3</span>`, 700, 500);
+  const { document, window: view } = dom.window;
+  const filter = document.getElementById("filter");
+  const ico = document.getElementById("ico");
+  const chev = document.getElementById("chev");
+  const cnt = document.getElementById("cnt");
+  const tags = document.getElementById("tags");
+  const es = document.getElementById("es");
+  const dots = document.getElementById("dots");
+  const secret = document.getElementById("secret");
+  const echo = document.getElementById("echo");
+  setRect(filter, [20, 50, 90, 36]);
+  setRect(ico, [24, 58, 20, 20]);
+  setRect(cnt, [48, 59, 10, 18]);
+  setRect(chev, [84, 58, 20, 20]);
+  setRect(tags, [20, 120, 240, 20]);
+  setRect(es, [20, 120, 48, 20]);
+  setRect(dots, [72, 120, 20, 20]);
+  setRect(secret, [20, 180, 180, 18]);
+  setRect(echo, [20, 230, 16, 16]);
+  document.fonts = { check: () => true };
+  const ops = [];
+  view.HTMLCanvasElement.prototype.getContext = function () {
+    const ctx = {
+      fillStyle: "", font: "", textAlign: "", textBaseline: "",
+      scale() {}, clearRect() {},
+      fillText(text, x, y) { ops.push({ text, x, y, font: ctx.font, fill: ctx.fillStyle, align: ctx.textAlign, baseline: ctx.textBaseline }); },
+      measureText(text) { return { width: text.length * 10 }; },
+    };
+    return ctx;
+  };
+  view.HTMLCanvasElement.prototype.toDataURL = () => pixel;
+  const original = view.getComputedStyle.bind(view);
+  view.getComputedStyle = (node, pseudo) => {
+    const base = original(node, pseudo);
+    if (pseudo) return base;
+    const patch = node === ico || node === chev
+      ? { fontFamily: '"Material Symbols Rounded"', fontSize: "18px", color: "rgb(62, 67, 87)" }
+      : node === echo
+        ? { fontFamily: "Echoes", fontSize: "16px", color: "rgb(140, 94, 30)" }
+        : node === dots
+          ? { backgroundColor: "rgb(239, 242, 249)", color: "rgb(62, 67, 87)", fontSize: "12px" }
+          : null;
+    if (!patch) return base;
+    return new Proxy(base, {
+      get(target, prop) {
+        if (prop in patch) return patch[prop];
+        const value = target[prop];
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+  try {
+    const result = await captureStructuredDocument(document, {});
+    const elements = result.contract.pages.flatMap(page => page.blocks.flatMap(block => block.elements || []));
+    const icons = elements.filter(element => element.type === "image" && String(element.ref).startsWith("img://text-icon-"));
+    assert.equal(icons.length, 3, `Material PUA icons + Echoes compact glyph must rasterize, got ${JSON.stringify(icons)}`);
+    assert.deepEqual(icons.map(icon => [icon.x, icon.y, icon.width, icon.height]).sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+      [[20, 230, 16, 16], [24, 58, 20, 20], [84, 58, 20, 20]], "icon glyph images keep DOM glyph boxes");
+    assert.ok(ops.some(op => op.text === "\ue5d2" && op.font.includes("Material Symbols Rounded") && op.fill === "rgb(62, 67, 87)"),
+      `pseudo-sized canvas draws the PUA glyph with page font: ${JSON.stringify(ops)}`);
+    assert.ok(ops.some(op => op.text === "3" && op.font.includes("Echoes")), "compact aria-hidden Echoes glyph uses its icon font");
+    assert.ok(elements.some(element => element.type === "text" && element.text === "..."),
+      "visible aria-hidden ellipsis stays selectable text instead of an empty pill");
+    const allText = elements.filter(element => element.type === "text").map(element => element.text).join("\n");
+    assert.ok(!allText.includes("ARIA_SECRET_WORD_LABEL"), "ordinary aria-hidden words stay excluded");
+    for (const icon of icons) {
+      assert.ok(result.contract.resources[icon.ref] && result.contract.resources[icon.ref].mime === "image/png");
+    }
+    assert.ok(!elements.some(element => element.type === "text" && element.text.includes("\ue5d2")),
+      "icon glyph must not leak into the text layer");
+  } finally {
+    view.getComputedStyle = original;
+    dom.window.close();
+  }
+});
+
+test("rc.10 form field rect uses the full control box, not the input's own overflow content box", () => {
+  const { collectLayoutFormFields } = structured;
+  const dom = makeDoc(`<div id="wrap" style="width:300px;height:120px"><input id="sort" name="sort_sel" type="text" value="Priority" style="display:block;width:173px;height:36px"></div>`, 600, 500);
+  const { document } = dom.window;
+  const wrap = document.getElementById("wrap");
+  const input = document.getElementById("sort");
+  setRect(wrap, [30, 80, 300, 120]);
+  setRect(input, [50, 100, 173, 36]);
+  Object.defineProperty(input, "clientLeft", { configurable: true, value: 13 });
+  Object.defineProperty(input, "clientTop", { configurable: true, value: 1 });
+  Object.defineProperty(input, "clientWidth", { configurable: true, value: 135 });
+  Object.defineProperty(input, "clientHeight", { configurable: true, value: 34 });
+  const original = dom.window.getComputedStyle.bind(dom.window);
+  dom.window.getComputedStyle = (node, pseudo) => {
+    const base = original(node, pseudo);
+    if (node !== input || pseudo) return base;
+    return new Proxy(base, {
+      get(target, prop) {
+        if (prop === "overflow" || prop === "overflowX" || prop === "overflowY") return "clip";
+        if (prop === "fontSize") return "14px";
+        if (prop === "color") return "rgb(29, 33, 47)";
+        const value = target[prop];
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+  try {
+    const r = collectLayoutFormFields(document, {});
+    const field = r.items.find(item => item.field.name === "sort_sel");
+    assert.ok(field, JSON.stringify(r.items));
+    assert.deepEqual(field.field.rect, { x: 50, y: 100, width: 173, height: 36 },
+      "AcroForm widget rect must cover the whole styled input (padding/right section included)");
+    assert.equal(field.field.value, "Priority");
+  } finally {
+    dom.window.getComputedStyle = original;
+    dom.window.close();
+  }
 });

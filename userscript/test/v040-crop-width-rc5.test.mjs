@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 YDW99
-// rc.5 修复回归：① 内部 App 滚动壳展开后横向宽度从 viewport 回落导致携程右列被切；② 四处版本字段同步（当前版本 0.4.0-rc.9）。
+// rc.5 修复回归：① 内部 App 滚动壳展开后横向宽度从 viewport 回落导致携程右列被切；② 四处版本字段同步（当前版本 0.4.0-rc.10）。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -191,7 +191,7 @@ test("nested SPA app-shell clipping ancestors expand, widen and reset shifted sc
   dom.window.close();
 });
 
-test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VERSION, @version/package.json and SCRIPT_VERSION all equal 0.4.0-rc.9", () => {
+test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VERSION, @version/package.json and SCRIPT_VERSION all equal 0.4.0-rc.10", () => {
   const root = new URL("..", import.meta.url).pathname;
   const repo = new URL("../..", import.meta.url).pathname;
   const pkg = JSON.parse(fs.readFileSync(root + "package.json", "utf8"));
@@ -202,18 +202,18 @@ test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VER
   const jobStore = fs.readFileSync(repo + "bridge/src/main/java/dev/pdfblitzkrieg/bridge/JobStore.kt", "utf8");
   const prof = JSON.parse(fs.readFileSync(repo + "verifier/releases/v0.4.0-rc.1.json", "utf8"));
 
-  assert.equal(pkg.version, "0.4.0-rc.9");
-  assert.equal(lock.version, "0.4.0-rc.9");
-  assert.equal(lock.packages[""].version, "0.4.0-rc.9");
-  assert.ok(meta.includes("@version      0.4.0-rc.9"));
-  assert.equal(mainMod.SCRIPT_VERSION, "0.4.0-rc.9");
-  assert.ok(mainSrc.includes('export const SCRIPT_VERSION = "0.4.0-rc.9";'));
-  assert.ok(gradle.includes('versionName = "0.4.0-rc.9"'));
-  assert.ok(gradle.includes("versionCode = 49"));
-  assert.ok(jobStore.includes('const val EXPECTED_SCRIPT_VERSION = "0.4.0-rc.9"'));
-  assert.equal(prof.script.version, "0.4.0-rc.9");
-  assert.equal(prof.appVersion, "0.4.0-rc.9");
-  assert.equal(prof.versionCode, 49);
-  assert.equal(prof.apk.versionCode, "49");
-  assert.equal(prof.apk.appVersion, "0.4.0-rc.9");
+  assert.equal(pkg.version, "0.4.0-rc.10");
+  assert.equal(lock.version, "0.4.0-rc.10");
+  assert.equal(lock.packages[""].version, "0.4.0-rc.10");
+  assert.ok(meta.includes("@version      0.4.0-rc.10"));
+  assert.equal(mainMod.SCRIPT_VERSION, "0.4.0-rc.10");
+  assert.ok(mainSrc.includes('export const SCRIPT_VERSION = "0.4.0-rc.10";'));
+  assert.ok(gradle.includes('versionName = "0.4.0-rc.10"'));
+  assert.ok(gradle.includes("versionCode = 50"));
+  assert.ok(jobStore.includes('const val EXPECTED_SCRIPT_VERSION = "0.4.0-rc.10"'));
+  assert.equal(prof.script.version, "0.4.0-rc.10");
+  assert.equal(prof.appVersion, "0.4.0-rc.10");
+  assert.equal(prof.versionCode, 50);
+  assert.equal(prof.apk.versionCode, "50");
+  assert.equal(prof.apk.appVersion, "0.4.0-rc.10");
 });
