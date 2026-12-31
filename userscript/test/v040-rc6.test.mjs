@@ -14,6 +14,7 @@ const {
   planStructuredSlices,
   parsePureLinearGradient,
   linearGradientRects,
+  clipPathIsFullRect,
 } = structured;
 
 function rect(left, top, width, height) {
@@ -298,4 +299,80 @@ test("rc.7 planner keeps module keep-span edges in candidate pool despite dense 
   assert.equal(result.slices[0].height, 1759,
     `planner must pick the shared module edge 1759 rather than retreating before 1607: ${JSON.stringify(result.slices)}`);
   assert.equal(result.slices[1].height, 1780);
+});
+
+test("rc.8 no-op full-rectangle clip-path does not force complex fallback or drop dark button backgrounds", async () => {
+  assert.equal(clipPathIsFullRect("polygon(0px 0px, 100% 0px, 100% 100%, 100% 100%, 0px 100%, 0px 0px)", 394, 48), true);
+  assert.equal(clipPathIsFullRect("inset(0px)", 200, 40), true);
+  assert.equal(clipPathIsFullRect("polygon(0% 0%, 100% 0%, 0% 100%)", 200, 40), false);
+  assert.equal(clipPathIsFullRect("inset(10% 0px)", 200, 40), false);
+
+  const dom = makeDoc(`<div id="card" style="width:394px;height:48px;background-color:rgb(255,255,255)"><a id="btn" style="display:flex;width:394px;height:48px;background-color:rgb(10,10,10);color:rgb(244,246,248);border:1px solid rgb(10,10,10)"><span id="bt">浏览计划</span></a></div>`, 600, 500);
+  const { document, window: view } = dom.window;
+  const card = document.getElementById("card");
+  const btn = document.getElementById("btn");
+  const bt = document.getElementById("bt");
+  setRect(card, [20, 100, 394, 48]);
+  setRect(btn, [20, 100, 394, 48]);
+  setRect(bt, [120, 113, 70, 22]);
+  const original = view.getComputedStyle.bind(view);
+  view.getComputedStyle = (node, pseudo) => {
+    const base = original(node, pseudo);
+    if (node !== btn || pseudo) return base;
+    return new Proxy(base, {
+      get(target, prop) {
+        if (prop === "clipPath") return "polygon(0px 0px, 100% 0px, 100% 100%, 100% 100%, 0px 100%, 0px 0px)";
+        if (prop === "backgroundColor") return "rgb(10, 10, 10)";
+        if (prop === "borderTopWidth" || prop === "borderRightWidth" || prop === "borderBottomWidth" || prop === "borderLeftWidth") return "1px";
+        if (prop === "borderTopStyle" || prop === "borderRightStyle" || prop === "borderBottomStyle" || prop === "borderLeftStyle") return "solid";
+        if (prop === "borderTopColor" || prop === "borderRightColor" || prop === "borderBottomColor" || prop === "borderLeftColor") return "rgb(10, 10, 10)";
+        const value = target[prop];
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+  try {
+    const result = await captureStructuredDocument(document, {});
+    const elements = result.contract.pages.flatMap(page => page.blocks.flatMap(block => block.elements || []));
+    assert.equal(elements.filter(element => element.type === "image" && element.role === "fallback").length, 0,
+      "full-rect clip-path must stay vector instead of raster fallback");
+    const dark = elements.find(element => element.type === "rect" && element.fill === "#0A0A0A" && Math.abs(element.width - 394) < 0.01 && Math.abs(element.height - 48) < 0.01);
+    assert.ok(dark, "dark button background rect must be present");
+    assert.ok(elements.some(element => element.type === "text" && element.text.includes("浏览计划")));
+  } finally {
+    view.getComputedStyle = original;
+    dom.window.close();
+  }
+});
+
+test("rc.8 closed <details> content is hidden while open details content stays visible", async () => {
+  const dom = makeDoc(`<details id="d1"><summary id="s1">折叠问题</summary><div id="a1">隐藏答案不应导出</div></details><details id="d2" open><summary id="s2">展开问题</summary><div id="a2">可见答案必须保留</div></details>`, 600, 390);
+  const { document } = dom.window;
+  setRect(document.getElementById("d1"), [20, 60, 350, 80]);
+  setRect(document.getElementById("s1"), [20, 60, 350, 24]);
+  setRect(document.getElementById("a1"), [20, 88, 350, 40]);
+  setRect(document.getElementById("d2"), [20, 180, 350, 80]);
+  setRect(document.getElementById("s2"), [20, 180, 350, 24]);
+  setRect(document.getElementById("a2"), [20, 208, 350, 40]);
+  const result = await captureStructuredDocument(document, {});
+  const texts = result.contract.pages.flatMap(page => page.blocks.flatMap(block => block.elements || []))
+    .filter(element => element.type === "text").map(element => element.text).join("\n");
+  assert.ok(texts.includes("折叠问题"), "closed details summary stays visible");
+  assert.ok(!texts.includes("隐藏答案不应导出"), "closed details body must be excluded");
+  assert.ok(texts.includes("可见答案必须保留"), "open details body stays visible");
+  assert.ok(result.warnings.some(warning => warning.includes("折叠 <details>")), "collapsed details limit warning is preserved");
+  dom.window.close();
+});
+
+test("rc.8 thin 2px decoration elements (hamburger bars) are captured", async () => {
+  const dom = makeDoc(`<div id="box" style="width:44px;height:44px;border:1px solid rgb(212,212,212)"><span id="bar" style="display:block;width:16px;height:2px;background-color:rgb(10,10,10)"></span></div>`, 600, 390);
+  const { document } = dom.window;
+  setRect(document.getElementById("box"), [20, 100, 44, 44]);
+  setRect(document.getElementById("bar"), [34, 114, 16, 2]);
+  const result = await captureStructuredDocument(document, {});
+  const elements = result.contract.pages.flatMap(page => page.blocks.flatMap(block => block.elements || []));
+  assert.ok(elements.some(element => element.type === "rect" && element.fill === "#0A0A0A" &&
+    Math.abs(element.width - 16) < 0.01 && Math.abs(element.height - 2) < 0.01),
+    "2px-high bar must be emitted instead of dropped by the old 2.5px filter");
+  dom.window.close();
 });

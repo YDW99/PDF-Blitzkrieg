@@ -152,9 +152,28 @@ function clipPathHidesAll(style: CSSStyleDeclaration, current: Element): boolean
   return false;
 }
 
+/**
+ * Modern browsers keep closed <details> content in the DOM and hide it through the
+ * `::details-content` pseudo-element (grid-rows 0fr / content-visibility), so neither the
+ * child nor any DOM ancestor reports display:none or visibility:hidden. Walk up to the
+ * owning <details> and treat everything outside its <summary> as hidden while it is closed.
+ */
+function hiddenInsideClosedDetails(element: Element): boolean {
+  let current: Element | null = element.parentElement;
+  while (current) {
+    if (current.tagName === "DETAILS" && !(current as HTMLDetailsElement).open) {
+      const summary = Array.from(current.children).find(child => child.tagName === "SUMMARY") || null;
+      if (!summary || !summary.contains(element)) return true;
+    }
+    if (current === element.ownerDocument.body) break;
+    current = current.parentElement;
+  }
+  return false;
+}
+
 function visibleParent(element: Element, view: Window, allowAriaHidden: boolean, ignoreAriaHidden = false): boolean {
   // closest() includes the element itself; run these once instead of at every ancestor level.
-  if (element.closest(OWN_UI) || element.closest(HIDDEN_SELECTOR)) return false;
+  if (element.closest(OWN_UI) || element.closest(HIDDEN_SELECTOR) || hiddenInsideClosedDetails(element)) return false;
   const inSvg = element.namespaceURI === SVG_NS || Boolean(element.closest("svg"));
   let current: Element | null = element;
   while (current) {

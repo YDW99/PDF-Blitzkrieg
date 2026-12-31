@@ -359,7 +359,7 @@ test("v0.3.21 R3: Workflow turns pending placeholders into a user-visible warnin
     });
     const out = await wf.loadContract();
     assert.ok(out.warnings.some(w => w === "检测到 1 处未水合占位符（示例：[popover:]），站点脚本可能未加载完成，建议刷新网页后重新生成"), JSON.stringify(out.warnings));
-    assert.equal(out.contract.meta.scriptVersion, "0.4.0-rc.7");
+    assert.equal(out.contract.meta.scriptVersion, "0.4.0-rc.8");
   } finally {
     delete globalThis.GM_getValue;
     delete globalThis.GM_setValue;

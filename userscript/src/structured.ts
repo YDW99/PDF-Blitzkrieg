@@ -1254,6 +1254,54 @@ function modernCssColorFallback(input: string): string | null {
 }
 
 /** Parse computed CSS colors into Android's #RRGGBB or #AARRGGBB notation. */
+function clipCoordinateFraction(token: string, axisSize: number): number | null {
+  const value = token.trim().toLowerCase();
+  if (!value) return null;
+  if (value === "0") return 0;
+  const percent = /^([+-]?[\d.]+)%$/.exec(value);
+  if (percent) return Number.parseFloat(percent[1]) / 100;
+  const pixels = /^([+-]?[\d.]+)px$/.exec(value);
+  if (pixels) return axisSize > 0 ? Number.parseFloat(pixels[1]) / axisSize : null;
+  return null;
+}
+
+/**
+ * Reveal animations often leave `clip-path: polygon(0px 0px, 100% 0px, 100% 100%, 100% 100%,
+ * 0px 100%, 0px 0px)` (or `inset(0)`) on fully visible elements. Treat only that full-box
+ * no-op clip as non-clipping; any real inset/polygon still needs the complex fallback.
+ */
+export function clipPathIsFullRect(clipPath: string, width: number, height: number): boolean {
+  const cp = (clipPath || "").trim().toLowerCase();
+  if (!cp || cp === "none") return false;
+  if (cp.startsWith("inset(") && cp.endsWith(")")) {
+    const inner = cp.slice(6, -1).split(/\s+round\s+/i)[0].trim();
+    if (!inner) return true;
+    const tokens = inner.split(/\s+/);
+    return tokens.length >= 1 && tokens.length <= 4 &&
+      tokens.every(token => /^[+-]?0(?:\.0+)?(?:px|%|em|rem|vw|vh)?$/.test(token));
+  }
+  if (cp.startsWith("polygon(") && cp.endsWith(")")) {
+    let inner = cp.slice(8, -1).trim();
+    if (/^(nonzero|evenodd)\s*,/.test(inner)) inner = inner.replace(/^(nonzero|evenodd)\s*,/, "").trim();
+    const points = splitTopLevelCss(inner, ",");
+    if (points.length < 4) return false;
+    const corners = new Set<string>();
+    for (const point of points) {
+      const tokens = splitCssSpaceTokens(point.trim());
+      if (tokens.length < 2) return false;
+      const x = clipCoordinateFraction(tokens[0], width);
+      const y = clipCoordinateFraction(tokens[1], height);
+      if (x === null || y === null) return false;
+      const nx = Math.abs(x) < 0.01 ? "0" : Math.abs(x - 1) < 0.01 ? "1" : null;
+      const ny = Math.abs(y) < 0.01 ? "0" : Math.abs(y - 1) < 0.01 ? "1" : null;
+      if (nx === null || ny === null) return false;
+      corners.add(`${nx}${ny}`);
+    }
+    return corners.size === 4 && corners.has("00") && corners.has("10") && corners.has("01") && corners.has("11");
+  }
+  return false;
+}
+
 export function androidColor(value: string): string | null {
   const input = value.trim().toLowerCase();
   if (!input || input === "transparent") return null;
@@ -3155,7 +3203,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     const y = Math.max(0, visible.top + view.scrollY);
     const right = Math.min(width, visible.right + view.scrollX);
     const bottom = Math.min(height, visible.bottom + view.scrollY);
-    if (right - x < 2.5 || bottom - y < 2.5) return null;
+    if (right - x < 0.5 || bottom - y < 0.5) return null;
     return { x, y, right, bottom };
   };
   // v0.3.30: an element's own overflow clips its descendants, never its own border/background.
@@ -4220,7 +4268,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     else if (rect.width > 0 && rect.height > 0) {
       const visible = elementVisibleBox(element);
       if (visible) addPseudoBackground(element, rect, visible);
-      const hasClipPath = Boolean(style.clipPath && style.clipPath !== "none");
+      const hasClipPath = Boolean(style.clipPath && style.clipPath !== "none" &&
+        !clipPathIsFullRect(style.clipPath, rect.width, rect.height));
       const hasMaskImage = Boolean(style.maskImage && style.maskImage !== "none");
       const hasBlend = Boolean(style.mixBlendMode && style.mixBlendMode !== "normal");
       // Pure linear-gradient backgrounds are emitted as interpolated vector color bands instead
