@@ -2,7 +2,7 @@
 
 - 当前分支：`feat/v0.4.0`（本地跟踪 `origin/feat/v0.4.0`；基线为 rc.5 `6135e67`）。
 - 当前 HEAD：见 `git log -1 --oneline`（本文件随文档阶段提交；核心提交为 `3d964b5`、`c52c3bd`、`b90ffa0`、`952c1ff`、`4496d26`、`19b4271`，其后为文档/STATE 回填提交）。
-- 远端状态：`origin/feat/v0.4.0` 仍停在 `6135e67`，本轮提交**尚未 push**；`main` 仍为 `3146d21`；**未打 tag、未建 Release、未动分发仓**（对外动作待用户确认）。
+- 远端状态：`origin/feat/v0.4.0` 已非强推推送至 `43b3025`（随后文档回填提交将分支 HEAD 再前移一次）；PR #7 保持 open/unmerged；`main` 仍为 `3146d21`；已发布 annotated tag `v0.4.0-rc.6`（tag 对象 `ae23247e061240cda324fb1400e6d8da7a262f19`，指向 `43b30250a7e741be052d2bb83c29acda0971d647`）与 GitHub prerelease `v0.4.0-rc.6`（release id `504718948`，`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.6`，APK 20,575,522 B SHA `8d176332290b92f0ff73b9e4d1a7f895617a0053348a51e2d4a1103d11e76c47` 与 103 B `.sha256` 已回读核验）；分发仓 `scriptCommit` `6b0b9c3fc83557dbcf9eda8131b3f10412d9c8ee`（仅脚本），README 提交 `3153eca53363a25f3a27e28c9e2ec6878281db2d`（固定指向该 `scriptCommit`，jsDelivr/Raw 下载回读通过）；`rc.1`–`rc.5` 全部未动。
 - 工具链（本会话已补齐，均在本机 `/tmp`）：
   - JDK 17：`/tmp/toolchain/jdk17` -> `/root/.local/share/mise/installs/java/17.0.21.1+2`。
   - Android SDK：`/tmp/toolchain/sdk`（`platforms;android-35`、`build-tools;35.0.0`、`platform-tools`）。
@@ -28,14 +28,19 @@
 7. 真实线上验证：Chrome 实开 `https://www.ctrip.com/`（1070×844）→ `sourceWidth=1193`、2 页、`finalHeightPx=3043`、`coverage=1`；第 2 页「企业商旅」y=1 与正文「一站式企业差旅服务」y=61 **同页**；「酒店推荐」3 张可见卡；搜索横幅区域 129 段矢量色带 rect。
 8. **安全扫描如实披露（非编造）**：本日 OSV 新增 4 条 `ws@8.23.1`（`benchmark/package-lock.json` 的 puppeteer-core 开发依赖，`build-or-test`）公告，`cleanRuntime=true`/`runtimeFindingCount=0`，但 `cleanExecutableScopes=false`/`executableFindingCount=4`；`security_audit.py` STR 22 条 `15 pass + 5 na + 2 fail`（SD-10 `osvCleanExecutableScopes`、A06 `executableScopeCveZero`）。`metadata-or-internal-tooling` 65 条沿用策略 B 披露。本轮按“不扩大范围”未升级 benchmark 开发依赖；已在文档明确写出。
 
-## 下一步（等待用户确认对外动作）
+## 发布执行记录（已完成，经用户确认）
 
-1. 向用户汇报并**确认**后执行：
-   - 推 `feat/v0.4.0`（非强推），用 GitHub API 开 PR 到 `main`（**不合并 main**）。
-   - 在最终提交打 annotated tag `v0.4.0-rc.6` 并建 GitHub **prerelease**：上传 `/tmp/pdfb-v040-clean-ws-rc6-404/app/build/outputs/apk/debug/app-debug.apk` 重命名为 `PDF-Blitzkrieg-v0.4.0-rc.6-debug.apk`（SHA-256 `8d176332…e76c47`）与 `.sha256`；正文必须写“证据不足，暂不能准出/关单”、G1/G5/instrumentation/G2 `NOT_RUN`、非原始证据包重跑、W2 仅桌面 CDP、STR 新 `ws@8.23.1` 披露、APK/脚本 SHA、证书变更需卸载旧包。
-   - 分发仓 `YDW99/PDF-Blitzkrieg-Userscript` 两次提交：先仅推 `Blitzkrieg-Extractor.user.js`（522,429 B，SHA `a279bdc0…d129f7`）拿固定 `scriptCommit` 并回读校验；再仅改 README 固定指向该 commit（写明需 App/脚本同为 `0.4.0-rc.6`、Contract v4、证据不足）。
-   - 主仓文档回填 tag/Release/`scriptCommit`/README 提交哈希后再提交一次，保持可追溯。
-2. 如需补跑：浏览器 E2E `run_fixture.py`/`verify-*.js` 本轮未重跑（历史凭证保留）；如需 STR 0 fail，需另行决定是否更新 benchmark 开发依赖 `ws`（超出 rc.6 范围）。
+- 2026-12-31 已执行全部对外动作：
+  - 推送 `feat/v0.4.0` 到 origin（`6135e67..43b3025`，非强推）；现有 PR #7（`feat/v0.4.0 -> main`）保持 open、未合并 `main`（`3146d21`）。
+  - 创建并推送 annotated tag `v0.4.0-rc.6`（tag 对象 `ae23247e061240cda324fb1400e6d8da7a262f19`，指向 `43b30250a7e741be052d2bb83c29acda0971d647`）。
+  - 创建 draft release 上传资产、API 下载字节回读核对后转正式 prerelease：release id `504718948`，URL `https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.6`，`draft=false`、`prerelease=true`，资产 `PDF-Blitzkrieg-v0.4.0-rc.6-debug.apk`（20,575,522 B，digest `sha256:8d176332…e76c47`）与 `PDF-Blitzkrieg-v0.4.0-rc.6-debug.apk.sha256`（103 B）；正文含“证据不足，暂不能准出/关单”、G1/G2/G5/instrumentation `NOT_RUN`、非原始证据包重跑、STR `ws@8.23.1` 披露、证书变更需卸载旧包。
+  - 分发仓 `YDW99/PDF-Blitzkrieg-Userscript` 两次提交：`scriptCommit = 6b0b9c3fc83557dbcf9eda8131b3f10412d9c8ee`（仅改脚本，522,429 B SHA `a279bdc0…d129f7`，API 回读一致）；README 提交 `3153eca53363a25f3a27e28c9e2ec6878281db2d`（仅改 README，固定指向 `6b0b9c3…`；S1/S2 下脚本 blob 不变，Raw 与 jsDelivr 固定提交地址下载 HTTP 200、SHA 一致）。
+  - 主仓文档/STATE 已回填上述 release/tag/分发仓提交；`rc.1`–`rc.5` 资产与旧 `scriptCommit` 全部未动。
+
+## 后续可选事项（非 rc.6 范围）
+
+- 浏览器 E2E `run_fixture.py`/`verify-*.js` 本轮未重跑（历史凭证保留）。
+- 如需 STR 0 fail，需另行决定是否更新 benchmark 开发依赖 `ws`（`benchmark/package-lock.json`，当前 4 条新 OSV 公告导致 STR 2 fail；超出 rc.6 三处定向改善范围）。
 
 ## 怎么验证（零上下文复现）
 
