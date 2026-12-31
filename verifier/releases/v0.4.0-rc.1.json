@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.6",
-    "sha256": "f8661497b578a3dfbb1456ac213df7afa1d63c8d73d8417acffc0ce22ec20179",
-    "bytes": 502412,
-    "gitBlob": "3abf25a96f6286e1c7dfa3c1c50f158597afe95d",
+    "sha256": "a279bdc04ed1aef9bf972e610a79e66475ec288993ba6c03b891e541b8d129f7",
+    "bytes": 522429,
+    "gitBlob": "3fc8ba73ecdd114d4ae8da3a4f5847ad2be199c6",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,9 +29,9 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "3ff3a6f49c79583bfde4a2041a729405a0253e5fb4e9c8ff78058a291afd959e",
-    "bytes": 20571486,
-    "certSha256": "ad0db4b0ff4418e86a53208297d499529cada5c61aa70656338f8f7d0173c18f",
+    "sha256": "8d176332290b92f0ff73b9e4d1a7f895617a0053348a51e2d4a1103d11e76c47",
+    "bytes": 20575522,
+    "certSha256": "327dd143ad3afab3a8fa52ebdc399afedffab40f68763dd9084781f9b7173c7a",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "46",
     "appVersion": "0.4.0-rc.6",
@@ -39,8 +39,8 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/400-v040-clean-build-result.json",
-    "apk": "/tmp/pdfb-v040-clean-ws-r5-400/app/build/outputs/apk/debug/app-debug.apk",
+    "buildResult": "/workspace/verifier/runs/404-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-rc6-404/app/build/outputs/apk/debug/app-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
