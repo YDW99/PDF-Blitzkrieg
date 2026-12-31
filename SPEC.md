@@ -493,7 +493,7 @@ W16 口径说明（v4 §10.4.10 已指出两种口径并存）：§3.5 反证表
 
 ### 10.6 本机最终实测数据（2026-12-31 `v0.4.0-rc.8` SonarQube Cloud 实采保真修复批次真实执行后回填）
 
-> **本节口径**：对应 `feat/v0.4.0` 当前 `v0.4.0-rc.8` 快照（App `versionName=0.4.0-rc.8`/`versionCode=48`，桥/脚本四处字段同步 `0.4.0-rc.8`），本容器新跑 `413-v040-run-benchmark-v2`、`414-v040` clean_build、`415-v040` verify_release、`416-v040` 安装树门禁；`414` 输入 **113** 项一致。`rc.1`–`rc.7` tag/资产与分发仓旧 `scriptCommit` 全部未动；`main` 仍 `3146d213…`、PR #7 open/unmerged；rc.8 对外发布待用户确认。固定准出结论仍为 **证据不足，暂不能准出/关单**。
+> **本节口径**：对应 `feat/v0.4.0` 当前 `v0.4.0-rc.8` 快照（App `versionName=0.4.0-rc.8`/`versionCode=48`，桥/脚本四处字段同步 `0.4.0-rc.8`），本容器新跑 `413-v040-run-benchmark-v2`、`414-v040` clean_build、`415-v040` verify_release、`416-v040` 安装树门禁；`414` 输入 **113** 项一致。`rc.1`–`rc.7` tag/资产与分发仓旧 `scriptCommit` 全部未动；`main` 仍 `3146d213…`、PR #7 open/unmerged；rc.8 已按用户确认于 2026-12-31 发布：tag `v0.4.0-rc.8` 指向 `9bbf69d9b6a358b212f5f8be61c357ddd65fad1c`，prerelease id `504897025`（`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.8`），分发仓 `scriptCommit` `169b8131fb07c66ba4e06183a2fd31c01af12d30`、README 提交 `be08330977f12f7cec167b5759ce07e8d8ffb90a`。固定准出结论仍为 **证据不足，暂不能准出/关单**。
 
 - **脚本**：`@version 0.4.0-rc.8`，**529,616 B**，SHA-256 **`006dfbcbd80f8b7e1daae4c24a3e96cccc577ba11970177f84a28405465c4311`**，Git blob `59ea77d75de29c9451a48dcaf7767af5ddc0cba3`（`dist`=`raw`=`414` APK 内嵌六方一致）。
 - **TS / JVM**：`tsc --noEmit` PASS；TAP **364/364**；clean_build XML Core **134**（skip1 ADR-001）/Bridge **43**/App **6**，必需用例 182 全过。

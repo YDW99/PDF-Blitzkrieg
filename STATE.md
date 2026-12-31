@@ -2,7 +2,7 @@
 
 - 当前分支：`feat/v0.4.0`（本地跟踪 `origin/feat/v0.4.0`；远端已发布 rc.7 提交链至 `63d50e6`）。
 - 当前阶段提交：`7d85d3b`（rc.8 修复 + 测试 + 版本同步）；其后流水线/文档见 `git log -5`。
-- 远端状态：rc.8 **尚未 push**；未打 rc.8 tag、未建 Release、未动分发仓（对外动作待用户确认）；`main` 仍 `3146d21`，PR #7 open/unmerged；`v0.4.0-rc.1`–`v0.4.0-rc.7` 全部未动。
+- 远端状态：已推 `feat/v0.4.0` 至 `9bbf69d`（PR #7 open/unmerged，`main` 仍 `3146d21`）；已发布 annotated tag `v0.4.0-rc.8`（对象 `d77260fec28b7f1b046dbb738e65cac466cdf7ee` -> `9bbf69d9b6a358b212f5f8be61c357ddd65fad1c`）与 GitHub prerelease `v0.4.0-rc.8`（id `504897025`，`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.8`，APK 20,577,198 B SHA `c6e1bfe1…1ee1598d` + 103 B `.sha256` 已回读）；分发仓 `scriptCommit` `169b8131fb07c66ba4e06183a2fd31c01af12d30` 与 README 提交 `be08330977f12f7cec167b5759ce07e8d8ffb90a`（Raw/jsDelivr 下载一致）；`rc.1`–`rc.7` 全部未动。
 
 ## 本轮完成（响应 SonarQube Cloud 实采 PDF 缺陷）
 
@@ -28,10 +28,13 @@
 - JDK17：`/tmp/toolchain/jdk17` -> mise `17.0.21.1+2`；SDK `/tmp/toolchain/sdk`（platform 35/build-tools 35.0.0/platform-tools）；Python venv `/tmp/v040-venv`（pymupdf/fonttools/pillow/numpy/playwright）；`/tmp/sonar-venv`（pymupdf/playwright，用于源站诊断）。
 - Gradle 8.14.9 缓存 `/tmp/toolchain/gradle-home` 已预热（在线需 `GRADLE_OPTS` JVM proxy `127.0.0.1:18080`）；Robolectric 14/15 android-all jar 在 `/root/.m2/repository` 预置；字体 `core/src/main/assets/blitzkrieg_text.otf` 已生成 `c8b30cd0…952f93`（gitignore，不入库）；`/workspace/userscript/node_modules` 已 `npm ci`（隐藏锁版本 rc.8）。
 
-## 下一步（等待用户确认对外动作）
+## 发布执行记录（已完成）
 
-1. 向用户确认后：推 `feat/v0.4.0`（非强推）→ 打 annotated tag `v0.4.0-rc.8` → 建 prerelease（上传 `PDF-Blitzkrieg-v0.4.0-rc.8-debug.apk` 20,577,198 B / SHA `c6e1bfe1…1ee1598d` 与 `.sha256`；正文写明证据不足、G1/G2/G5/instrumentation `NOT_RUN`、`protected_117 missing=52`、STR `ws@8.23.1` 披露、新证书需卸载旧包）→ 分发仓先推脚本（529,616 B / SHA `006dfbcb…65c4311`）拿固定 `scriptCommit` 再更新 README 固定指向 → 主仓文档回填。
-2. 可选复核：浏览器 E2E `run_fixture.py` / `verify-*.js` 本轮未重跑（历史凭证保留）。
+- 2026-12-31 已按约定发布 rc.8：分支快进推送 `63d50e6..9bbf69d`；annotated tag `v0.4.0-rc.8` 指向 `9bbf69d`；draft release 上传资产并 API 下载回读后发布 prerelease id `504897025`（URL 见上）；分发仓脚本提交 `169b813`（仅脚本 529,616 B SHA `006dfbcb…65c4311`）与 README 提交 `be08330`（仅 README，固定指向 S1，S1/S2 脚本 blob 不变，Raw/jsDelivr 回读一致）；主仓文档/STATE 已回填；`rc.1`–`rc.7`/`main`/PR #7 保持未动。
+
+## 后续可选
+
+- 浏览器 E2E `run_fixture.py` / `verify-*.js` 本轮未重跑（历史凭证保留）；STR 0 fail 需另决定是否升级 benchmark 开发依赖 `ws`。
 
 ## 怎么验证
 
