@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.8",
-    "sha256": "f8b8ca6155f89fd23e09fbb34ec29fa2bac62d6494e48a4127bd61da4bc4c077",
-    "bytes": 527038,
-    "gitBlob": "894f83875914ee9f568b3834e18731fe95fb6878",
+    "sha256": "006dfbcbd80f8b7e1daae4c24a3e96cccc577ba11970177f84a28405465c4311",
+    "bytes": 529616,
+    "gitBlob": "59ea77d75de29c9451a48dcaf7767af5ddc0cba3",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,9 +29,9 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "a89be19785380d6c8601a66e0f1ec4cfe7413dbead2cc4ff207199179656bf03",
-    "bytes": 20576554,
-    "certSha256": "f50f4b917c59cc516e641cd3e6c9c495d7df2d0e65996bde8caac4f654967aa7",
+    "sha256": "c6e1bfe16ef5ed301454574e86d8c10dd96d0e1d2c6804efbb5170371ee1598d",
+    "bytes": 20577198,
+    "certSha256": "9036804b427723d06c4958d74c36ac56da0b38e91adb25212fabe3e2c586ac3c",
     "packageName": "dev.pdfblitzkrieg",
     "versionCode": "48",
     "appVersion": "0.4.0-rc.8",
@@ -39,8 +39,8 @@
     "targetSdk": "35"
   },
   "paths": {
-    "buildResult": "/workspace/verifier/runs/410-v040-clean-build-result.json",
-    "apk": "/tmp/pdfb-v040-clean-ws-rc7-410/app/build/outputs/apk/debug/app-debug.apk",
+    "buildResult": "/workspace/verifier/runs/414-v040-clean-build-result.json",
+    "apk": "/tmp/pdfb-v040-clean-ws-rc8-414/app/build/outputs/apk/debug/app-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
@@ -291,5 +291,5 @@
   "deviceVerification": "NOT_RUN (no Android device/emulator attached on host; instrumented APKs compiled via assembleDebugAndroidTest only)",
   "releaseGateConclusion": "证据不足，暂不能准出/关单",
   "freshCloneBaselineNote": "protectedEvidence.baselineManifestPath points to original untouched verifier/releases/evidence-baseline.json. 655 entries = 603 git-tracked files (all 603 verified byte-identical, changed=0, in117 byte-identical) + 52 author-machine local untracked files never committed to git (15 gitignored benchmark/results PDFs + 37 early verifier/runs files, absent from git rev-list --all --objects). Fresh clones report missing=52. verify_release.py and evidence-baseline.json are untouched.",
-  "containerRebuildNote": "v0.4.0-rc.7 (versionName 0.4.0-rc.7, versionCode 47): vectorizes up to 8 stacked pure linear-gradient layers with per-layer background-clip boxes/solid optimization (AI/travel map cards no longer bitmap fallback) and keeps keep-span edges in slice candidate pool. Local clean build 410-v040 (ws=/tmp/pdfb-v040-clean-ws-rc7-410, localOk=true, 113 inputs, APK sha256 a89be19785380d6c8601a66e0f1ec4cfe7413dbead2cc4ff207199179656bf03, script sha256 f8b8ca6155f89fd23e09fbb34ec29fa2bac62d6494e48a4127bd61da4bc4c077), benchmark 408-v040 (407 failed only because fresh container lacked cached PDFBox jars; 408 passed after cache warm), verify_release 411-v040, npm install gate 412-v040. New-container debug signer cert f50f4b917c59cc516e641cd3e6c9c495d7df2d0e65996bde8caac4f654967aa7 differs from rc.1-rc.6. Published rc.1-rc.6 tags/assets and distribution scriptCommits are untouched. Published 2026-12-31 after user confirmation: annotated tag v0.4.0-rc.7 (object 3ec687af6a66e5b6b6da7e9e9f12e493e0af2ad8 -> commit cc26bc201385ccc55bc2a72561bfcba7267c7bad), GitHub prerelease id 504810810 URL https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.7, distribution scriptCommit eb4780bcc345766d8a98026f9f8903c5ca152eda and README commit 5670014bfcc940bb7ac8219d1d327ef39b3cb5da; PR #7 open/unmerged; rc.1-rc.6 untouched."
+  "containerRebuildNote": "v0.4.0-rc.8 (versionName 0.4.0-rc.8, versionCode 48): ignore no-op full-rect clip-path polygons/inset (restores dark button backgrounds), hide closed <details> content (fixes FAQ answer overlap), lower thin-element threshold to 0.5px (restores 2px hamburger bars). Local clean build 414-v040 (ws=/tmp/pdfb-v040-clean-ws-rc8-414, localOk=true, 113 inputs, APK sha256 c6e1bfe16ef5ed301454574e86d8c10dd96d0e1d2c6804efbb5170371ee1598d, script sha256 006dfbcbd80f8b7e1daae4c24a3e96cccc577ba11970177f84a28405465c4311), benchmark 413-v040, verify_release 415-v040, npm install gate 416-v040. New-container debug signer cert 9036804b427723d06c4958d74c36ac56da0b38e91adb25212fabe3e2c586ac3c differs from rc.1-rc.7. Published rc.1-rc.7 tags/assets and distribution scriptCommits are untouched."
 }
