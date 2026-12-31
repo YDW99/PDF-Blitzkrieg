@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T21:32:10.562565+00:00",
+  "generatedAt": "2026-12-31T22:33:16.025402+00:00",
   "npmLockIntegrityChecked": true,
   "gradleLockFiles": [
     "app/gradle.lockfile",
@@ -20,7 +20,7 @@
     "core/gradle.lockfile": "51b6dde2e84a51620529b634498ee434a015fad4feb0ca86c1d0908e834824e5"
   },
   "npmLockFileSha256": {
-    "userscript/package-lock.json": "8c6d27b49d6f780211d0053d8e6b87ed8a5117765b9aac48bf0a45471e4cffd0",
+    "userscript/package-lock.json": "e5061292edc7e2746d7707ccd3006708948fbbfd4d1dc1e3745ec34e7d8293c9",
     "benchmark/package-lock.json": "534917242b2c1a786b0c777095a070c69a55aab8f7fab603da49f20824d9b77e"
   },
   "runtimeGavsSha256": "0edc7f3876f4b365e4fe5fb93c1994543210e9556150612b9a10e0f0444954ab",

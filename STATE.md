@@ -1,46 +1,43 @@
-# STATE — PDF-Blitzkrieg v0.4.0-rc.9 接手/交接记录
+# STATE — PDF-Blitzkrieg v0.4.0-rc.10 接手/交接记录
 
-- 当前分支：`feat/v0.4.0`（已推送至 `origin/feat/v0.4.0`，远端 HEAD `bd558866d2f62ddbee974fd2ea79a31007eb5be1`，基于平台自动提交 `4e71e7b`）。
-- 当前阶段代码提交：`23570e4`（rc.9 嵌套 SPA 壳展开修复 + 回归测试 + 版本同步）；发布绑定提交 `bd55886`（流水线留痕+文档+profile，tag `v0.4.0-rc.9` 指向该提交）；其后发布记录回填见 `git log -5`。
-- 远端状态：已推 `feat/v0.4.0` 至 `bd558866d2f62ddbee974fd2ea79a31007eb5be1`（PR #7 open/unmerged，`main` 仍 `3146d21`）；已发布 annotated tag `v0.4.0-rc.9`（对象 `84a259f93642036697628f58da92b98a93d1d7f2` -> `bd558866d2f62ddbee974fd2ea79a31007eb5be1`）与 GitHub prerelease `v0.4.0-rc.9`（id `505858605`，`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.9`，APK 20,577,598 B SHA `4497deef…e80922b` + 103 B `.sha256` 已回读；另附 `Blitzkrieg-Extractor.user.js`（531,954 B，SHA-256 `04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73`）与同名 95 B `.sha256` 已补传）；分发仓 `scriptCommit` `eb29ab36065996fd8fadfafdc51e1979024ada40` 与 README 提交 `0a5cef75a20c3819b1115794475132f194b63f87`（Raw/jsDelivr 一致）；`rc.1`–`rc.8` 全部未动。
+- 当前分支：`feat/v0.4.0`（本地基于 rc.9 发布记录提交 `dd95f34`；rc.10 尚未推送/发布）。
+- 当前阶段代码提交：`dd7bc80`（rc.10 图标字体栅格化 + 表单外观修复 + 回归测试 + 版本同步）；其后流水线/文档回填见 `git log -5`。
+- 远端状态：已发布 `rc.1`–`rc.9` tag/资产与分发仓旧 `scriptCommit` 全部未动（最近一次 rc.9：tag `v0.4.0-rc.9` -> `bd55886`，prerelease id `505858605`，`scriptCommit` `eb29ab36…`，README 提交 `0a5cef75…`）；`main` 仍 `3146d21`、PR #7 open/unmerged。
 
-## 本轮完成（响应 SonarCloud Issues 实采 PDF 缺陷）
+## 本轮完成（响应 rc.9 在已登录 + Edge 翻译场景的 PDF 缺陷）
 
-源 PDF：`/workspace/.uploads/7098ba35-d376-4824-9ce3-2cfdcf693392_Issues-1b87c044.pdf`（rc.8 生成，1 页 A4，内容 bounds x57..283pt）；源站 `https://sonarcloud.io/project/issues?id=YDW99_Regalia&pullRequest=107&s=IMPACT_RANK&issueStatuses=OPEN%2CCONFIRMED`。
+源 PDF：`/workspace/.uploads/9c41ed56-0fc2-4165-9cbf-e8e8c049c82d_Issues-76a85daa.pdf`（rc.9 生成，1 页 A4，595×842，已登录账号并经 Edge 浏览器翻译）；源站 `https://sonarcloud.io/project/issues?id=YDW99_Regalia&pullRequest=107&s=IMPACT_RANK&issueStatuses=OPEN%2CCONFIRMED`。
 
-1. **根因定位**：源站为固定高度 SPA。内层纵向滚动壳 `.e1f865c940`（1280×726，scrollHeight 1084）展开后，外层 `.css-10500p3`（1280×843，`overflow: auto hidden`）与更外层 `.css-168zuon`（623×900，`overflow: auto hidden`，`scrollLeft=86`）仍将内容裁到左上角；语义采集只输出 623px 窄条，右侧元数据列（`es2015`/`L6696`/`5min effort`/`11 hours ago` 等）缺失、PDF 大片空白。
-2. **修复（`userscript/src/visual.ts`）**：`isPageScrollContainer` 同时识别纵向或横向大范围页面滚动壳（`scrollHeight/scrollWidth` 超出 `client*` +40 且 ≥1.08×，保留大尺寸/高度 ≥0.6 viewport/非 fixed 限制）；`expandScrollContainers` 构建 `shellSet`，将页面滚动壳与其“大型裁切祖先壳”（`overflow` 非 visible、宽高均 ≥160 且 ≥0.5 viewport）一并 pin 宽度到完整 scroll extent、放宽高度/overflow，展开期间将各壳 `scrollLeft`/`scrollTop` 复位 0，`restore()` 还原属性/宽度/滚动偏移；`capturePageWidth` 继续 union 全部已钉壳。
-3. **回归测试**：`userscript/test/v040-crop-width-rc5.test.mjs` 新增「nested SPA app-shell clipping ancestors expand, widen and reset shifted scrollLeft」（jsdom，623×900 模拟三条嵌套壳：pin 宽 1280、outer.scrollLeft 展开期 0、`capturePageWidth=1280`、restore 后恢复 86 且属性移除）；版本守卫同步 `0.4.0-rc.9`/`versionCode=49`。TAP **365/365**。
-4. **版本同步 `0.4.0-rc.9` / `versionCode=49`**：App `build.gradle.kts`/`MainActivity.kt`、桥 `JobStore.EXPECTED_SCRIPT_VERSION`/`ErrorSanitizer.kt`/`BridgeW17SecurityTest.kt`、脚本 `package.json`/`package-lock.json`/`meta.js`/`main.ts`、`dist`（**531,954 B**，SHA `04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73`，blob `1fc9a23ed4a96c19e21bc3094f3efa36dab30a39`）/`raw`、benchmark summary、profile、测试守卫、文档。
-5. **真实源站复采（623×900，zh-CN，BYPASS_CSP）**：`sourceWidth=1280`、1 页、`pageHeights=[1258]`；文本/图形 bbox 到 x1247/1280、y1232/1258；5 条 issue 标题（2×`codePointAt`、1×`replaceAll`、2×`Cognitive Complexity`）与右侧元数据（`es2015`、`L6696`、`5min effort`、`11 hours ago`）全部进入契约；warnings 3 条（悬浮遮挡省略/1 链接跳过/1 嵌入跳过），losses `OPAQUE_REGION:1`、`LINK_SKIPPED:1`。
+1. **可见图标字体文本被 aria-hidden 过滤丢弃**（`userscript/src/structured.ts`）：源站全部图标使用图标字体文本节点（Material Symbols Rounded 的 PUA 码点、Echoes 字体的 `0`/`3`/`4`/`2`/`)` 等字形），且都在 `aria-hidden="true"` span 内；`visibleTextParent` 一律排除 aria-hidden 文本，导致筛选漏斗/箭头、清除过滤 X、排序下拉箭头、排序方向箭头、严重性圆标、刷新图标等全部缺失，标签后只剩空白药丸。新增 `collectTextIconFamilies`（并入 `preloadIconFonts` 扫描）、`isIconTextNode`、`drawTextIcon`，将可见图标字体文本节点按页面字体 2x 栅格化为 `img://text-icon-N` PNG（复用 5 MiB/总量资源预算，不进入文本层）；Echoes 等非 PUA 紧凑字形用“aria-hidden + 小方形 + 字体族不同于正文”识别，已知图标字体族（Material/FontAwesome/icomoon 等）直接识别。
+2. **可见 aria-hidden 省略号丢失**：新增 `visibleAriaHiddenPunctuationText`，保留可见 aria-hidden 纯标点/符号文本（如 `...`、`×`、箭头）为可选中文本；普通 aria-hidden 单词/标签仍按原策略排除（既有 v0.3.22/结构化/可靠性/e2e 测试全部保持通过）。
+3. **表单控件矩形被自身 overflow 收窄**（`collectLayoutFormFields`）：改用 `visibleAncestorClipBox` 仅与祖先裁切求交，不再被 `<input>` 自身 `overflow: clip` 的内容框裁剪；排序只读输入框契约矩形恢复完整 `{x:979,y:219,width:173,height:36}`（原 PDF widget 退化为 132.6×34.9 内容框）。
+4. **Android 表单外观 pt/px 单位混用**（`core/src/main/java/dev/pdfblitzkrieg/core/PdfSemanticPostProcessor.kt`）：`writeTextAppearance` 的 canvas 是 `scale` 倍位图像素，但原代码把 pt 值直接当像素用（`startXPt`/`baselineY` 未乘 `scale`），使 `Priority` 顶部被裁、左侧内边距不足。修正为 `padPx = padPt × scale`、`startXPx` 按位图像素、基线 `height × scale / 2 - (ascent + descent)/2`；新增 Robolectric NATIVE 测试 `compactReadonlySelectAppearanceUsesPixelUnitsAndKeepsTopAndLeftPadClear` 断言顶部/左侧留白与字形完整。
+5. **回归测试**：`userscript/test/v040-rc6.test.mjs` 新增 rc.10 2 项（可见 aria-hidden 图标字体栅格化 + Echoes 紧凑字形 + 省略号文本 + 普通 aria-hidden 仍排除；表单字段完整控件框）；TAP **367/367**。`core/.../PdfFormAppearanceTest.kt` 新增 Priority 外观专项测试通过。
+6. **版本同步 `0.4.0-rc.10` / `versionCode=50`**：App `build.gradle.kts`/`MainActivity.kt`、桥 `JobStore.EXPECTED_SCRIPT_VERSION`/`ErrorSanitizer.kt`/`BridgeW17SecurityTest.kt`、脚本 `package.json`/`package-lock.json`/`meta.js`/`main.ts`、`dist`（**543,276 B**，SHA `7df1a1b168bd277ed2ade3f08b519a624d3b6ce53e570e4956bb6bf244b35e1b`，blob `cf699db38842aaa9d9187de1f6915d13a89fb098`）/`raw`、benchmark summary、profile、测试守卫、文档。
+7. **真实源站与模拟翻译验证**：SonarCloud Issues 1280×900 实采 `sourceWidth=1280`、`sourceHeight=1411`，产出 **23** 个 `img://text-icon-*` PNG（alpha 非空、字形正确）、**3** 个 `...` 文本、`formFields` 矩形 `{x:979,y:219,width:173,height:36}`；将 43 个文本节点替换为中文并包入 `<font>` 模拟 Edge 翻译后复采仍为 23 个图标、3 个省略号、14 处中文命中与完整 173×36 表单框；warnings 3 条、losses `OPAQUE_REGION:1`/`LINK_SKIPPED:1` 不变。
 
-## 流水线真实结果（新编号 `417`–`421`，留痕未覆盖）
+## 流水线真实结果（新编号 `422`–`425`，留痕未覆盖）
 
-- `417-v040-run-benchmark-v2`：**exit 0**（`version=0.4.0-rc.9`，样本 9/9、负面 4/4、模式面 4/4、`W2_GO`、`cdpSessionRebuilds=0`，A6 `visualCoverageRatio=0.5657708628005658`，A7 `mad255=0.0`/`worstMADNormalized=0.0`）。
-- `418-v040-userscript-*`：工具通道轮询中断，仅留下 typecheck/test/build 步骤日志（3 步 exit 0），无 `418-v040-clean-build-result.json`、无工作区；留痕保留。
-- `419-v040` clean_build：**localOk=true**，`ws=/tmp/pdfb-v040-clean-ws-rc9-419`，113 输入双向一致，总耗时 403,589 ms（clean 23,267 ms + 构建 216,679 ms），TAP 365/365，Core 134(skip1)/Bridge 43/App 6；脚本 **531,954 B** SHA `04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73`；APK **20,577,598 B** SHA `4497deef47daa7518bab74973b5f562bd1e60a94ee9b9be6b69c8e366e80922b`，**新容器证书 `86ad86e4fbd571a22c9834a39f8d62c114464a6a337798ddf6974aaa9227412b`**（与 rc.1–rc.8 全不同，覆盖旧包需先卸载），badging `versionCode='49' versionName='0.4.0-rc.9'`。
-- `420-v040-release-verification-result.json`：`result="FAIL"` exit 1、device `NOT_RUN`；**8/9 PASS**（工具自测 48/48，TAP 365/365，唯一 `protected_117` `changed=0, missing=52`，`baselineFilesVerified=655`）。
-- `421-v040-verify-node-modules-install`：**exit 0**（`checked=true`, `packagesChecked=69`）。
-- 安全扫描：因 `userscript/package-lock.json` 版本变化重跑 OSV/STR：`cleanRuntime=true`/runtime finding 0；4 条 `ws@8.23.1`（benchmark puppeteer-core 开发依赖，`build-or-test`）公告仍使 `cleanExecutableScopes=false`、STR **15 pass + 5 na + 2 fail**（SD-10/A06）；metadata 残余 65 条披露；`npmLockFileSha256.userscript/package-lock.json = 8c6d27b49d6f780211d0053d8e6b87ed8a5117765b9aac48bf0a45471e4cffd0`。
+- `422-v040-run-benchmark-v2`：**exit 0**（`version=0.4.0-rc.10`，样本 9/9、负面 4/4、模式面 4/4、`W2_GO`、`cdpSessionRebuilds=0`，A6 `visualCoverageRatio=0.5657708628005658`，A7 `mad255=0.0`/`worstMADNormalized=0.0`）。
+- `423-v040` clean_build：**localOk=true**，`ws=/tmp/pdfb-v040-clean-ws-rc10-423`，113 输入双向一致，总耗时 414,928 ms（clean 32,651 ms + 构建 218,924 ms），TAP 367/367，Core **135**(skip1)/Bridge 43/App 6；脚本 **543,276 B** SHA `7df1a1b168bd277ed2ade3f08b519a624d3b6ce53e570e4956bb6bf244b35e1b`；APK **20,579,846 B** SHA `1cbf47bb0ae49ffef641febee3d113dbe8d0626a7b86b2720bb11c5c857e3a13`；证书 **`86ad86e4fbd571a22c9834a39f8d62c114464a6a337798ddf6974aaa9227412b`**（与 rc.9 相同，可从 rc.9 直接覆盖；与 rc.1–rc.8 不同需先卸载）；badging `versionCode='50' versionName='0.4.0-rc.10'`。
+- `424-v040-release-verification-result.json`：`result="FAIL"` exit 1、device `NOT_RUN`；**8/9 PASS**（工具自测 48/48，TAP 367/367，唯一 `protected_117` `changed=0, missing=52`，`baselineFilesVerified=655`）。
+- `425-v040-verify-node-modules-install`：**exit 0**（`checked=true`, `packagesChecked=69`）。
+- 安全扫描：因 `userscript/package-lock.json` 版本变化重跑 OSV/STR：`cleanRuntime=true`/runtime finding 0；4 条 `ws@8.23.1`（benchmark puppeteer-core 开发依赖，`build-or-test`）公告仍使 `cleanExecutableScopes=false`、STR **15 pass + 5 na + 2 fail**（SD-10/A06）；metadata 残余 65 条披露；`npmLockFileSha256.userscript/package-lock.json = e5061292edc7e2746d7707ccd3006708948fbbfd4d1dc1e3745ec34e7d8293c9`。
+- 浏览器 E2E `run_fixture.py` / `verify-*.js` 本轮未重跑（历史凭证保留）；G1/G2/G5/instrumentation 仍 `NOT_RUN`。
 
-## 工具链说明（本轮容器再次重置后重建）
+## 工具链说明
 
-- JDK17：`/tmp/toolchain/jdk17` -> mise `17.0.21.1+2`；SDK `/tmp/toolchain/sdk`（cmdline-tools + platform 35/build-tools 35.0.0/platform-tools）；Python venv `/tmp/v040-venv`（pymupdf/fonttools/pillow/numpy/playwright）。
-- Gradle 8.14.9（mise）依赖缓存 `/tmp/toolchain/gradle-home` 已重新在线预热（需 `GRADLE_OPTS` JVM proxy `127.0.0.1:18080`）；Robolectric 14/15 `android-all-instrumented` jar + pom 已重新预置到 `/root/.m2/repository`；字体 `core/src/main/assets/blitzkrieg_text.otf` 仍为 `c8b30cd0…952f93`（gitignore，不入库）；`/workspace/userscript/node_modules` 仍在（隐藏锁版本 rc.9）。
+- JDK17：`/tmp/toolchain/jdk17` -> mise `17.0.21.1+2`；SDK `/tmp/toolchain/sdk`；Python venv `/tmp/v040-venv`；Gradle 8.14.9 缓存 `/tmp/toolchain/gradle-home`；Robolectric 14/15 jar 在 `/root/.m2/repository`；字体 `core/src/main/assets/blitzkrieg_text.otf` 仍为 `c8b30cd0…952f93`；`userscript/node_modules` 隐藏锁版本 rc.10。
 
 ## 发布执行记录
 
-- 2026-12-31 已按用户确认发布 rc.9：`feat/v0.4.0` 非强推快进推送 `4e71e7b..bd55886`；annotated tag `v0.4.0-rc.9`（对象 `84a259f93642036697628f58da92b98a93d1d7f2`）指向 `bd558866d2f62ddbee974fd2ea79a31007eb5be1`；draft release 上传资产并 API 下载回读后发布 prerelease id `505858605`（`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.9`，公开链接回读 APK 20,577,598 B SHA `4497deef…e80922b` 与 103 B `.sha256` 一致；另附 `Blitzkrieg-Extractor.user.js`（531,954 B，SHA-256 `04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73`）与同名 95 B `.sha256` 公开回读一致）；分发仓脚本提交 `eb29ab3`（仅脚本 531,954 B SHA `04bd8686…7ed1f73`，blob `1fc9a23e…`）与 README 提交 `0a5cef7`（仅 README，固定指向 S1；S1/S2 脚本 blob 不变，Raw/jsDelivr HTTP 200 且 SHA 一致）；主仓发布记录回填后推送；`rc.1`–`rc.8`/`main`/PR #7 保持未动。
-
-## 后续可选
-
-- 浏览器 E2E `run_fixture.py` / `verify-*.js` 本轮未重跑（历史凭证保留）；STR 0 fail 需另决定是否升级 benchmark 开发依赖 `ws`。
+- rc.10 尚未推送/打 tag/建 Release/同步分发仓；待用户确认后执行并回填：分支推送范围、annotated tag 对象与目标 commit、prerelease id/URL、APK 与油猴脚本资产回读、分发仓 `scriptCommit` 与 README 提交、Raw/jsDelivr 回读结果。
 
 ## 怎么验证
 
 ```bash
-cd /workspace/userscript && npm run typecheck && npm test   # 365/365
-python3 -c "import json;d=json.load(open('/workspace/verifier/runs/419-v040-clean-build-result.json'));print(d['localOk'],d['inputCount'],d['apk'])"
-python3 -c "import json;d=json.load(open('/workspace/verifier/runs/420-v040-release-verification-result.json'));print(d['result'],[c['name'] for c in d['checks'] if not c['pass']])"
-cat /workspace/verifier/runs/421-v040-verify-node-modules-install.exit   # 0
+cd /workspace/userscript && npm run typecheck && npm test   # 367/367
+python3 -c "import json;d=json.load(open('/workspace/verifier/runs/423-v040-clean-build-result.json'));print(d['localOk'],d['inputCount'],d['apk'])"
+python3 -c "import json;d=json.load(open('/workspace/verifier/runs/424-v040-release-verification-result.json'));print(d['result'],[c['name'] for c in d['checks'] if not c['pass']])"
+cat /workspace/verifier/runs/425-v040-verify-node-modules-install.exit   # 0
 ```
