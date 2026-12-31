@@ -522,21 +522,28 @@ function isPageScrollContainer(view: Window, element: Element): boolean {
   if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas")) return false;
   const style = view.getComputedStyle(element);
   if (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
+  const overflowX = style.overflowX || style.overflow || "";
   const overflowY = style.overflowY || style.overflow || "";
-  if (!/(auto|scroll|overlay)/.test(overflowY)) return false;
+  const verticalScrollable = /(auto|scroll|overlay)/.test(overflowY);
+  const horizontalScrollable = /(auto|scroll|overlay)/.test(overflowX);
+  if (!verticalScrollable && !horizontalScrollable) return false;
   const root = view.document.documentElement;
   const viewportWidth = Math.max(view.innerWidth || 0, root?.clientWidth || 0);
+  const viewportHeight = Math.max(view.innerHeight || 0, root?.clientHeight || 0);
   const box = element.getBoundingClientRect();
   if (box.width < 160 || box.height < 160) return false;
   if (viewportWidth >= 160 && box.width < viewportWidth * 0.5) return false;
-  const clientHeight = element.clientHeight || 0;
-  const scrollHeight = element.scrollHeight || 0;
-  if (clientHeight <= 0 || scrollHeight <= clientHeight + 40 || scrollHeight < clientHeight * 1.08) return false;
+  const verticalExtent = verticalScrollable &&
+    element.clientHeight > 0 && element.scrollHeight > element.clientHeight + 40 &&
+    element.scrollHeight >= element.clientHeight * 1.08;
+  const horizontalExtent = horizontalScrollable &&
+    element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 40 &&
+    element.scrollWidth >= element.clientWidth * 1.08;
+  if (!verticalExtent && !horizontalExtent) return false;
   // v0.3.32: only expand page-level app shells, not small scrollable widgets embedded in a
   // normal page. lichess's lobby feed is a fixed 20em (256px) overflow-y:auto card; on touch
   // devices it was mistaken for a page shell and expanded, making its hidden entries spill
   // over the open-tournaments row and footer. A page shell occupies most of the viewport height.
-  const viewportHeight = Math.max(view.innerHeight || 0, root?.clientHeight || 0);
   if (viewportHeight >= 160 && box.height < viewportHeight * 0.6) return false;
   if (isFixedPositioned(view, element)) return false;
   return true;
@@ -559,13 +566,44 @@ export function expandScrollContainers(document: Document): ScrollExpansion {
   if (!view || !document.body || !root) return { count: 0, restore: () => {} };
   const candidates = findExpandableScrollContainers(document);
   if (!candidates.length) return { count: 0, restore: () => {} };
-  const saved: Array<{ element: Element; previous: string | null; previousWidth: string }> = [];
+  // v0.4.0-rc.9: SPA shells nest the scrolling panel inside full-viewport overflow-clipping
+  // wrappers (SonarCloud: 623px outer overflow-x:auto with scrollLeft=86 + fixed-height
+  // overflow-y:hidden wrapper around the 1280px vertical scroller). Expanding only the inner
+  // scroller still clipped all children to the outer viewport box, dropping right columns and
+  // leaving giant blank margins. Include large clipping ancestors of page shells and relax
+  // them with the same pin CSS (width pinned to horizontal scroll extent, height auto).
+  const shellSet = new Set<Element>(candidates);
+  const viewportWidth = Math.max(view.innerWidth || 0, root.clientWidth || 0);
+  const viewportHeight = Math.max(view.innerHeight || 0, root.clientHeight || 0);
+  for (const candidate of candidates) {
+    let parent: Element | null = candidate.parentElement;
+    while (parent && parent !== document.body && parent !== root) {
+      if (!parent.matches(OWN_UI) && !parent.closest(OWN_UI) && !parent.closest("svg,canvas")) {
+        const style = view.getComputedStyle(parent);
+        const overflowX = style.overflowX || style.overflow || "";
+        const overflowY = style.overflowY || style.overflow || "";
+        const clips = (overflowX && overflowX !== "visible") || (overflowY && overflowY !== "visible");
+        if (clips) {
+          const box = parent.getBoundingClientRect();
+          const large = box.width >= 160 && box.height >= 160 &&
+            (viewportWidth < 160 || box.width >= viewportWidth * 0.5) &&
+            (viewportHeight < 160 || box.height >= viewportHeight * 0.5);
+          if (large) shellSet.add(parent);
+        }
+      }
+      parent = parent.parentElement;
+    }
+  }
+  const shells = Array.from(shellSet);
+  const saved: Array<{ element: Element; previous: string | null; previousWidth: string; previousScrollLeft?: number; previousScrollTop?: number }> = [];
   const mark = (element: Element, value: string, pinnedWidth?: number): void => {
     const htmlElement = element as HTMLElement;
     saved.push({
       element,
       previous: element.getAttribute(EXPAND_ATTR),
       previousWidth: htmlElement.style?.getPropertyValue(EXPAND_WIDTH_VAR) || "",
+      previousScrollLeft: typeof htmlElement.scrollLeft === "number" ? htmlElement.scrollLeft : undefined,
+      previousScrollTop: typeof htmlElement.scrollTop === "number" ? htmlElement.scrollTop : undefined,
     });
     if (pinnedWidth !== undefined) htmlElement.style.setProperty(EXPAND_WIDTH_VAR, `${pinnedWidth}px`);
     element.setAttribute(EXPAND_ATTR, value);
@@ -589,9 +627,16 @@ export function expandScrollContainers(document: Document): ScrollExpansion {
   styleElement.id = EXPAND_STYLE_ID;
   styleElement.textContent = EXPAND_CSS;
   (document.head || root).appendChild(styleElement);
-  for (const element of candidates) mark(element, "pin", Math.round(pinWidthFor(element) * 100) / 100);
+  for (const element of shells) mark(element, "pin", Math.round(pinWidthFor(element) * 100) / 100);
   mark(root, "root");
   if (document.body !== root) mark(document.body, "root");
+  // A horizontally shifted app shell (SonarCloud keeps scrollLeft=86 on its outer overflow-x
+  // wrapper) would otherwise leave the first 86px of the widened layout off-canvas.
+  for (const element of shells) {
+    const htmlElement = element as HTMLElement;
+    if (typeof htmlElement.scrollLeft === "number" && htmlElement.scrollLeft !== 0) htmlElement.scrollLeft = 0;
+    if (typeof htmlElement.scrollTop === "number" && htmlElement.scrollTop !== 0) htmlElement.scrollTop = 0;
+  }
   void root.getBoundingClientRect();
   return {
     count: candidates.length,
@@ -599,11 +644,13 @@ export function expandScrollContainers(document: Document): ScrollExpansion {
       for (const item of saved) {
         const htmlElement = item.element as HTMLElement;
         if (item.previous === null) item.element.removeAttribute(EXPAND_ATTR);
-        else item.element.setAttribute(EXPAND_ATTR, item.previous);
+        else if (item.previous !== undefined) item.element.setAttribute(EXPAND_ATTR, item.previous);
         if (htmlElement.style) {
           if (item.previousWidth) htmlElement.style.setProperty(EXPAND_WIDTH_VAR, item.previousWidth);
           else htmlElement.style.removeProperty(EXPAND_WIDTH_VAR);
         }
+        if (item.previousScrollLeft !== undefined) htmlElement.scrollLeft = item.previousScrollLeft;
+        if (item.previousScrollTop !== undefined) htmlElement.scrollTop = item.previousScrollTop;
       }
       styleElement.remove();
     },

@@ -241,7 +241,7 @@ class BridgeW17SecurityTest {
 
     private fun contractJson() = """
         {"contract":"pdf-blitzkrieg/page-content","version":4,
-         "meta":{"title":"W17 test","scriptVersion":"0.4.0-rc.8"},
+         "meta":{"title":"W17 test","scriptVersion":"0.4.0-rc.9"},
          "pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"Hello"}]}]}],"resources":{}}
     """.trimIndent()
 
@@ -253,7 +253,7 @@ class BridgeW17SecurityTest {
             progress(contract.pages.size, contract.pages.size)
             GenerationStats(contract.pages.size, 10, 1, "test")
         }
-        val server = BridgeServer("0.4.0-rc.8", { token }, output, syncTimeoutMs = 5_000, jobStore = store)
+        val server = BridgeServer("0.4.0-rc.9", { token }, output, syncTimeoutMs = 5_000, jobStore = store)
         server.start()
         servers += server
         return server
