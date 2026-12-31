@@ -1,8 +1,8 @@
 # STATE — PDF-Blitzkrieg v0.4.0-rc.9 接手/交接记录
 
-- 当前分支：`feat/v0.4.0`（本地跟踪 `origin/feat/v0.4.0`；本地基于平台自动提交 `4e71e7b`，rc.9 尚未推送/发布）。
-- 当前阶段代码提交：`23570e4`（rc.9 嵌套 SPA 壳展开修复 + 回归测试 + 版本同步）；其后流水线/文档回填见 `git log -5`。
-- 远端状态：`main` 仍 `3146d21`、PR #7 open/unmerged；已发布 `rc.1`–`rc.8` tag/资产与分发仓旧 `scriptCommit` 全部未动（最近一次 rc.8：tag `v0.4.0-rc.8` -> `9bbf69d`，prerelease id `504897025`，`scriptCommit` `169b8131…`，README 提交 `be083309…`）。
+- 当前分支：`feat/v0.4.0`（已推送至 `origin/feat/v0.4.0`，远端 HEAD `bd558866d2f62ddbee974fd2ea79a31007eb5be1`，基于平台自动提交 `4e71e7b`）。
+- 当前阶段代码提交：`23570e4`（rc.9 嵌套 SPA 壳展开修复 + 回归测试 + 版本同步）；发布绑定提交 `bd55886`（流水线留痕+文档+profile，tag `v0.4.0-rc.9` 指向该提交）；其后发布记录回填见 `git log -5`。
+- 远端状态：已推 `feat/v0.4.0` 至 `bd558866d2f62ddbee974fd2ea79a31007eb5be1`（PR #7 open/unmerged，`main` 仍 `3146d21`）；已发布 annotated tag `v0.4.0-rc.9`（对象 `84a259f93642036697628f58da92b98a93d1d7f2` -> `bd558866d2f62ddbee974fd2ea79a31007eb5be1`）与 GitHub prerelease `v0.4.0-rc.9`（id `505858605`，`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.9`，APK 20,577,598 B SHA `4497deef…e80922b` + 103 B `.sha256` 已回读）；分发仓 `scriptCommit` `eb29ab36065996fd8fadfafdc51e1979024ada40` 与 README 提交 `0a5cef75a20c3819b1115794475132f194b63f87`（Raw/jsDelivr 一致）；`rc.1`–`rc.8` 全部未动。
 
 ## 本轮完成（响应 SonarCloud Issues 实采 PDF 缺陷）
 
@@ -30,7 +30,7 @@
 
 ## 发布执行记录
 
-- rc.9 尚未推送/打 tag/建 Release/同步分发仓；待用户确认或按既有授权流程执行后在此回填：分支推送范围、annotated tag 对象与目标 commit、prerelease id/URL、资产回读、分发仓 `scriptCommit` 与 README 提交、Raw/jsDelivr 回读结果。
+- 2026-12-31 已按用户确认发布 rc.9：`feat/v0.4.0` 非强推快进推送 `4e71e7b..bd55886`；annotated tag `v0.4.0-rc.9`（对象 `84a259f93642036697628f58da92b98a93d1d7f2`）指向 `bd558866d2f62ddbee974fd2ea79a31007eb5be1`；draft release 上传资产并 API 下载回读后发布 prerelease id `505858605`（`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.9`，公开链接回读 APK 20,577,598 B SHA `4497deef…e80922b` 与 103 B `.sha256` 一致）；分发仓脚本提交 `eb29ab3`（仅脚本 531,954 B SHA `04bd8686…7ed1f73`，blob `1fc9a23e…`）与 README 提交 `0a5cef7`（仅 README，固定指向 S1；S1/S2 脚本 blob 不变，Raw/jsDelivr HTTP 200 且 SHA 一致）；主仓发布记录回填后推送；`rc.1`–`rc.8`/`main`/PR #7 保持未动。
 
 ## 后续可选
 

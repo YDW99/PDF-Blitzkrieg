@@ -506,7 +506,7 @@ W16 口径说明（v4 §10.4.10 已指出两种口径并存）：§3.5 反证表
 
 ### 10.7 本机最终实测数据（2026-12-31 `v0.4.0-rc.9` 嵌套 SPA 应用外壳裁切祖先展开批次真实执行后回填）
 
-> **本节口径**：对应 `feat/v0.4.0` 当前 `v0.4.0-rc.9` 快照（App `versionName=0.4.0-rc.9`/`versionCode=49`，桥/脚本四处字段同步 `0.4.0-rc.9`），本容器新跑 `417-v040-run-benchmark-v2`、`419-v040` clean_build、`420-v040` verify_release、`421-v040` 安装树门禁；`419` 输入 **113** 项一致。`418-v040-*` 因工具通道轮询中断仅留下 userscript typecheck/test/build 日志（3 步 exit 0，无构建结果/工作区），留痕保留未覆盖。`rc.1`–`rc.8` tag/资产与分发仓旧 `scriptCommit` 全部未动；`main` 仍 `3146d213…`、PR #7 open/unmerged。固定准出结论仍为 **证据不足，暂不能准出/关单**。
+> **本节口径**：对应 `feat/v0.4.0` 当前 `v0.4.0-rc.9` 快照（App `versionName=0.4.0-rc.9`/`versionCode=49`，桥/脚本四处字段同步 `0.4.0-rc.9`），本容器新跑 `417-v040-run-benchmark-v2`、`419-v040` clean_build、`420-v040` verify_release、`421-v040` 安装树门禁；`419` 输入 **113** 项一致。`418-v040-*` 因工具通道轮询中断仅留下 userscript typecheck/test/build 日志（3 步 exit 0，无构建结果/工作区），留痕保留未覆盖。`rc.1`–`rc.8` tag/资产与分发仓旧 `scriptCommit` 全部未动；`main` 仍 `3146d213…`、PR #7 open/unmerged；rc.9 已按用户确认于 2026-12-31 发布：tag `v0.4.0-rc.9`（对象 `84a259f93642036697628f58da92b98a93d1d7f2`）指向 `bd558866d2f62ddbee974fd2ea79a31007eb5be1`，prerelease id `505858605`（`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.9`），分发仓 `scriptCommit` `eb29ab36065996fd8fadfafdc51e1979024ada40`、README 提交 `0a5cef75a20c3819b1115794475132f194b63f87`。固定准出结论仍为 **证据不足，暂不能准出/关单**。
 
 - **脚本**：`@version 0.4.0-rc.9`，**531,954 B**，SHA-256 **`04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73`**，Git blob `1fc9a23ed4a96c19e21bc3094f3efa36dab30a39`（`dist`=`raw`=`419` APK 内嵌六方一致）。
 - **TS / JVM**：`tsc --noEmit` PASS；TAP **365/365**（含新增嵌套 SPA 壳展开/偏移复位 jsdom 回归）；clean_build XML Core **134**（skip 1 ADR-001）/Bridge **43**/App **6**，必需用例 182 全过。
