@@ -206,7 +206,7 @@ class JobStoreTest {
         val releaseBlocker = CountDownLatch(1)
         exec.execute {
             blockerStarted.countDown()
-            releaseBlocker.await(2, TimeUnit.SECONDS)
+            releaseBlocker.await()
         }
         assertTrue(blockerStarted.await(1, TimeUnit.SECONDS))
         // #138: non-firing scheduler so 5s watchdog cannot cancel queued job before explicit test release.
@@ -229,6 +229,8 @@ class JobStoreTest {
         } finally {
             releaseBlocker.countDown()
             store.close()
+            exec.shutdownNow()
+            assertTrue(exec.awaitTermination(2, TimeUnit.SECONDS))
         }
     }
 

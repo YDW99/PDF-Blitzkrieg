@@ -1333,6 +1333,14 @@ test("#16 internal goto targets beyond finalHeight (hCap) are filtered from dest
     assert.ok(!allLinks.some(l => l.action.type === "goto" && !destIds.has(l.action.destination)));
     // Out-of-range goto was explicitly skipped in ledger (LINK_SKIPPED with bbox).
     assert.ok(r.contract.losses.some(l => l.code === "LINK_SKIPPED" && l.bbox && l.reason.includes("outside the final captured height")), "dropped out-of-range goto ledgered");
+    // #18 linkCoverage uses actually emitted unique links (1 kept out of 2 eligible), not pre-layout counts.
+    assert.ok(Math.abs(r.contract.attestation.linkCoverage - 0.5) < 1e-9);
+    const spanning = structured.layoutStructuredLinks(
+      [{ action: { type: "uri", uri: "https://example.test/" }, fragments: [{ x: 10, y: 20, width: 100, height: 500 }], description: "span" }],
+      [], [{ top: 0, height: 300 }, { top: 300, height: 300 }], 390,
+    );
+    assert.equal(spanning.links.flat().length, 2, "one spanning link emits one entry per page");
+    assert.equal(spanning.placedCount, 1, "linkCoverage numerator counts the spanning link once, not per page");
   } finally { dom.window.close(); }
 });
 
@@ -1512,8 +1520,14 @@ test("#17 planVisualSlices and captureVisualDocument respect hCap (no slices pas
   globalThis.XMLSerializer = view.XMLSerializer;
   globalThis.DOMParser = view.DOMParser;
   try {
+    await assert.rejects(visual.captureVisualDocument(document, { envelopeStrategy: "viewport-sequence" }), /UNSUPPORTED_ENVELOPE/);
+    await assert.rejects(visual.captureVisualDocument(document, { interactionState: "expand-all" }), /UNSUPPORTED_INTERACTION/);
     const hCap = 1000;
     const r = await visual.captureVisualDocument(document, { hCap, maxPages: 50, contentRatio: 746 / 499 });
+    assert.equal(r.contract.meta.envelope.strategy, "document", "visual-clone records executed strategy, not requested one");
+    assert.equal(r.contract.meta.envelope.interactionState, "visible");
+    assert.equal(r.contract.meta.envelope.stickyMode, "in-flow");
+    assert.equal(r.contract.meta.envelope.fixedMode, "once-ledger");
     const heights = r.contract.pages.map(p => p.blocks[0].sourceHeight);
     assert.ok(heights.length > 0);
     assert.ok(heights.reduce((a, b) => a + b, 0) <= hCap + 1, `visual pages total height must not exceed hCap ${hCap}, got ${heights.join(",")}`);
@@ -1738,4 +1752,31 @@ test("Cross-agent contract guard on real captures: per-page caps, dropdown closu
     restoreCanvas();
     dom.window.close();
   }
+});
+
+test("#16/details expand-all clears same-name group attributes during capture and restores names + open states", () => {
+  const { dom, document } = makeDom(
+    `<details id="a" name="grp" open><summary>A</summary><p>alpha</p></details>` +
+    `<details id="b" name="grp"><summary>B</summary><p>beta</p></details>` +
+    `<details id="c" name="other"><summary>C</summary><p>gamma</p></details>`,
+    { width: 390, height: 600 },
+  );
+  const a = document.getElementById("a"), b = document.getElementById("b"), c = document.getElementById("c");
+  try {
+    const handle = visual.expandClosedDetailsForCapture(document, 500);
+    assert.equal(handle.count, 2);
+    assert.equal(a.getAttribute("name"), null, "same-name open member also has name suspended");
+    assert.equal(b.getAttribute("name"), null);
+    assert.equal(b.open, true, "selected closed member opened");
+    assert.equal(a.open, true, "previously open member stays open while name is suspended");
+    assert.equal(c.getAttribute("name"), null, "unrelated group member opened by selection also suspended");
+    handle.restore();
+    handle.restore();
+    assert.equal(a.open, true);
+    assert.equal(b.open, false);
+    assert.equal(c.open, false);
+    assert.equal(a.getAttribute("name"), "grp");
+    assert.equal(b.getAttribute("name"), "grp");
+    assert.equal(c.getAttribute("name"), "other");
+  } finally { dom.window.close(); }
 });

@@ -5,7 +5,7 @@ import type { JsonRequestOptions } from "./bridge";
 import { extractDocument, imageResource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
 import { preparePage } from "./readiness";
-import { captureVisualDocument, normalizeImageResource } from "./visual";
+import { captureVisualDocument, expandClosedDetailsForCapture, normalizeImageResource } from "./visual";
 import { captureStructuredDocument } from "./structured";
 import { detectCaptureRisks, buildModeRiskRecord } from "./mode-policy";
 import type { RiskAssessment } from "./mode-policy";
@@ -770,13 +770,7 @@ export class Workflow {
 
           if (chosenMode === "article") {
             this.status("正在重排正文…");
-            const openedDetails: HTMLDetailsElement[] = [];
-            if (interactionState === "expand-all") {
-              for (const item of Array.from(document.querySelectorAll("details:not([open])")).slice(0, 500)) {
-                const d = item as HTMLDetailsElement;
-                try { d.open = true; openedDetails.push(d); } catch { /* ignore */ }
-              }
-            }
+            const detailsExpansion = interactionState === "expand-all" ? expandClosedDetailsForCapture(document, 500) : null;
             try {
               const extracted = this.extractDocumentFn(
                 document,
@@ -786,13 +780,13 @@ export class Workflow {
               if (!extracted.contract.pages.some(page => page.blocks.length > 0)) throw new Error("EMPTY_PAGE");
               if (interactionState === "expand-all") {
                 pushContractLoss(extracted, {
-                  code: "INTERACTION_LIMIT_DOC", count: Math.max(1, openedDetails.length), bbox: null, mechanism: "M2", severity: "info",
-                  reason: `Article expand-all opened ${openedDetails.length} closed <details> before reflow extraction and restored DOM afterwards; JS-driven tabs/accordions are not simulated`,
+                  code: "INTERACTION_LIMIT_DOC", count: Math.max(1, detailsExpansion?.count ?? 0), bbox: null, mechanism: "M2", severity: "info",
+                  reason: `Article expand-all opened ${detailsExpansion?.count ?? 0} closed <details> before reflow extraction and restored DOM afterwards; JS-driven tabs/accordions are not simulated`,
                 });
               }
               return attachPrint(extracted);
             } finally {
-              for (const d of openedDetails) { try { d.open = false; } catch { /* ignore */ } }
+              detailsExpansion?.restore();
             }
           }
 

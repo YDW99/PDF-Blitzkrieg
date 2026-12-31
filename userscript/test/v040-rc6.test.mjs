@@ -420,9 +420,9 @@ test("rc.10 visible aria-hidden icon-font glyphs rasterize as images while visib
     const base = original(node, pseudo);
     if (pseudo) return base;
     const patch = node === ico || node === chev
-      ? { fontFamily: '"Material Symbols Rounded"', fontSize: "18px", color: "rgb(62, 67, 87)" }
+      ? { fontFamily: '"Material Symbols Rounded"', fontSize: "18px", color: "rgb(62, 67, 87)", opacity: "0.5" }
       : node === echo
-        ? { fontFamily: "Echoes", fontSize: "16px", color: "rgb(140, 94, 30)" }
+        ? { fontFamily: "Echoes", fontSize: "16px", color: "rgb(140, 94, 30)", opacity: "1" }
         : node === dots
           ? { backgroundColor: "rgb(239, 242, 249)", color: "rgb(62, 67, 87)", fontSize: "12px" }
           : null;
@@ -442,8 +442,11 @@ test("rc.10 visible aria-hidden icon-font glyphs rasterize as images while visib
     assert.equal(icons.length, 3, `Material PUA icons + Echoes compact glyph must rasterize, got ${JSON.stringify(icons)}`);
     assert.deepEqual(icons.map(icon => [icon.x, icon.y, icon.width, icon.height]).sort((a, b) => a[0] - b[0] || a[1] - b[1]),
       [[20, 230, 16, 16], [24, 58, 20, 20], [84, 58, 20, 20]], "icon glyph images keep DOM glyph boxes");
-    assert.ok(ops.some(op => op.text === "\ue5d2" && op.font.includes("Material Symbols Rounded") && op.fill === "rgb(62, 67, 87)"),
-      `pseudo-sized canvas draws the PUA glyph with page font: ${JSON.stringify(ops)}`);
+    const puaOp = ops.find(op => op.text === "\ue5d2" && op.font.includes("Material Symbols Rounded"));
+    assert.ok(puaOp, `pseudo-sized canvas draws the PUA glyph with page font: ${JSON.stringify(ops)}`);
+    assert.ok(/rgba\(62, 67, 87, 0\.5\)/.test(String(puaOp.fill)), `glyph alpha is composed once in the bitmap: ${puaOp.fill}`);
+    assert.equal(icons.find(icon => icon.x === 24 && icon.y === 58).opacity, undefined,
+      "opacity is not applied twice on the rasterized icon element");
     assert.ok(ops.some(op => op.text === "3" && op.font.includes("Echoes")), "compact aria-hidden Echoes glyph uses its icon font");
     assert.ok(elements.some(element => element.type === "text" && element.text === "..."),
       "visible aria-hidden ellipsis stays selectable text instead of an empty pill");

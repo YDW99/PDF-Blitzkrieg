@@ -9,6 +9,7 @@ import {
   contentClipBox,
   visibleAriaHiddenTickerText,
   detectAriaHiddenContentTrap,
+  expandClosedDetailsForCapture,
   isHorizontalClipShell,
   rasterizeIndependentElement,
   textNodeLines,
@@ -506,6 +507,8 @@ export interface StructuredLinkPages {
   links: StructuredLink[][];
   destinations: StructuredDestination[][];
   truncated: boolean;
+  /** Unique captured links that produced at least one emitted fragment (comment #18). */
+  placedCount: number;
 }
 
 interface PaintAnchor { tier: number; z: number; preorder: number }
@@ -772,10 +775,11 @@ export function layoutStructuredLinks(
     }
     return result;
   };
-  if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0 };
+  if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0, placedCount: 0 };
   let truncated = false;
   let linkCount = 0;
   let fragmentCount = 0;
+  let placedCount = 0;
   const seenKeys = slices.map(() => new Set<string>());
   for (let li = 0; li < captured.length; li++) {
     if ((li & 63) === 0) check();
@@ -803,6 +807,7 @@ export function layoutStructuredLinks(
         fragmentCount++;
       }
     }
+    let linkPlaced = false;
     fragments.forEach((rawItems, index) => {
       if (!rawItems.length) return;
       const merged = mergeOverlapping(rawItems);
@@ -814,8 +819,10 @@ export function layoutStructuredLinks(
       if (seenKeys[index].has(key)) return;
       seenKeys[index].add(key);
       links[index].push({ fragments: items, action: link.action, description: link.description });
+      linkPlaced = true;
       linkCount++;
     });
+    if (linkPlaced) placedCount++;
   }
 
   let placedDestinations = 0;
@@ -842,7 +849,7 @@ export function layoutStructuredLinks(
     links[index] = links[index].filter(link => link.action.type !== "goto" || keptDestinationIds.has(link.action.destination));
     if (links[index].length !== before) truncated = true;
   }
-  return { links, destinations, truncated };
+  return { links, destinations, truncated, placedCount };
 }
 
 interface CollectedLinks {
@@ -3085,15 +3092,7 @@ export async function captureStructuredDocument(document: Document, options: Cap
     ...(fetchFont ? { fetchFont } : {}),
   }).catch(() => null);
   const restoreHeaders = restoreParkedStickyHeaders(document, document.defaultView);
-  const openedDetails: Array<{ el: HTMLDetailsElement; open: boolean }> = [];
-  if (options.interactionState === "expand-all") {
-    for (const item of Array.from(document.querySelectorAll("details:not([open])")).slice(0, 500)) {
-      const d = item as HTMLDetailsElement;
-      const prevOpen = d.open;
-      d.open = true;
-      openedDetails.push({ el: d, open: prevOpen });
-    }
-  }
+  const detailsExpansion = options.interactionState === "expand-all" ? expandClosedDetailsForCapture(document, 500) : null;
   try {
     // Measure width AFTER <details> expand-all and scroll-container expansion settle so wide
     // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
@@ -3102,7 +3101,7 @@ export async function captureStructuredDocument(document: Document, options: Cap
       return captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload);
     });
   } finally {
-    for (const item of openedDetails) { try { item.el.open = item.open; } catch { /* ignore */ } }
+    detailsExpansion?.restore();
     restoreHeaders();
   }
 }
@@ -3232,7 +3231,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const record = (element: StructuredElement, source?: Node): StructuredElement => {
     let out = element;
     const sourceEl = source ? (source.nodeType === 1 ? source as Element : source.parentElement) : null;
-    const pseudoComposed = element.type === "image" && element.ref.startsWith("img://pseudo-icon-");
+    const pseudoComposed = element.type === "image" &&
+      (element.ref.startsWith("img://pseudo-icon-") || element.ref.startsWith("img://text-icon-"));
     if (sourceEl && !pseudoComposed) {
       const op = effectiveOpacity(sourceEl);
       if (op < 0.999) out = { ...element, opacity: Math.round(op * 10_000) / 10_000 } as StructuredElement;
@@ -3419,7 +3419,10 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (fallbackTasks.length >= MAX_LOCAL_FALLBACKS) { fallbackOverflow++; return; }
     const style = view.getComputedStyle(element);
     const ref = `img://${role}-${fallbackTasks.length}`;
-    fallbackTasks.push({ element, ref, decorationOnly, complex, options: extra.options });
+    fallbackTasks.push({
+      element, ref, decorationOnly, complex,
+      options: { ...(extra.options || {}), omitRootOpacity: true },
+    });
     if (extra.fullCanvas) {
       record({ type: "image", ref, x: 0, y: 0, width, height, role, fit: "fill", radius: 0 }, element);
     } else {
@@ -5052,7 +5055,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     snapshotId: fingerprintText(`v4|${envelopeStrategy}|${interactionState}|${width}|${hCap}|${pCap}|${Math.round(finalHeight)}|${document.title}`),
   });
   const eligibleLinks = keptCapturedLinks.length + totalSkippedLinks;
-  const linkCoverage = eligibleLinks > 0 ? keptCapturedLinks.length / eligibleLinks : null;
+  // Comment #18: numerator is unique captured links actually emitted by linkLayout (after page/total
+  // caps and destination closure), not pre-layout kept links and not per-page duplicate entries.
+  const linkCoverage = eligibleLinks > 0 ? Math.min(1, linkLayout.placedCount / eligibleLinks) : null;
   const emptyPages = pageBlocks.reduce((n, pg) => n + (pg.blocks[0].type === "layout" && pg.blocks[0].elements.length === 0 ? 1 : 0), 0);
   const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 ? "PASS" : "PARTIAL";
 

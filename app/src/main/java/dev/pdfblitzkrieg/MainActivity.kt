@@ -401,7 +401,7 @@ class MainActivity : Activity() {
                     PairingMode.MANUAL_START_REQUIRED -> {
                         toast(
                             if (decision.invalidTokenProvided) {
-                                "深链令牌格式无效（需 32–128 位 ASCII 字符），未自动启动本地桥；如需开启请手动点击「启动本地桥」"
+                                "深链令牌格式无效（需 32–128 位 ASCII 字母、数字、- 或 _），未自动启动本地桥；如需开启请手动点击「启动本地桥」"
                             } else {
                                 "深链未携带令牌，未自动启动本地桥；如需开启请手动点击「启动本地桥」或确认令牌配对"
                             },
@@ -423,7 +423,7 @@ class MainActivity : Activity() {
     private fun showManualPairingDialog() {
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            hint = "粘贴 32–128 位 ASCII 令牌"
+            hint = "粘贴 32–128 位 ASCII 令牌（字母、数字、- 或 _）"
             setTextColor(INK)
         }
         val container = LinearLayout(this).apply {

@@ -3,8 +3,8 @@
 import type { ExtractionResult } from "./extractor";
 import { collectLayoutFormFields, collectStructuredLinks, layoutStructuredLinks, ownerSliceIndexInSlices } from "./structured";
 import type { StructuredLink, StructuredText } from "./structured";
-import { textNodeLines, visibleTextParent } from "./visual";
-import type { CaptureOptions } from "./visual";
+import { expandClosedDetailsForCapture, textNodeLines, visibleTextParent } from "./visual";
+import type { CaptureOptions, ExpandedDetailsHandle } from "./visual";
 import {
   DEFAULT_H_CAP,
   DEFAULT_P_CAP,
@@ -546,7 +546,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
   const fixedRestores: Array<() => void> = [];
   const stickyRestores: Array<() => void> = [];
-  const detailsRestores: Array<{ el: HTMLDetailsElement; open: boolean }> = [];
+  let detailsExpansion: ExpandedDetailsHandle | null = null;
 
   try {
     if (strategy === "document") {
@@ -680,12 +680,8 @@ export async function captureVisualCompleteDocument(document: Document, options:
     }
 
     if (interactionState === "expand-all") {
-      const details = Array.from(document.querySelectorAll("details:not([open])")).slice(0, MAX_DETAILS_EXPAND) as HTMLDetailsElement[];
-      for (const d of details) {
-        detailsRestores.push({ el: d, open: d.open });
-        d.open = true;
-      }
-      loss({ code: "INTERACTION_LIMIT_DOC", count: Math.max(1, details.length), bbox: null, mechanism: "M2", severity: "info", reason: `expand-all envelope opened ${details.length} closed <details> statically; JS click-driven tabs/accordions are not simulated` });
+      detailsExpansion = expandClosedDetailsForCapture(document, MAX_DETAILS_EXPAND);
+      loss({ code: "INTERACTION_LIMIT_DOC", count: Math.max(1, detailsExpansion.count), bbox: null, mechanism: "M2", severity: "info", reason: `expand-all envelope opened ${detailsExpansion.count} closed <details> statically; JS click-driven tabs/accordions are not simulated` });
     }
 
     const vpCssH = Math.max(64, document.documentElement.clientHeight || view.innerHeight || 800);
@@ -1506,9 +1502,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
     for (let i = stickyRestores.length - 1; i >= 0; i--) {
       try { stickyRestores[i](); } catch { /* ignore */ }
     }
-    for (let i = detailsRestores.length - 1; i >= 0; i--) {
-      try { detailsRestores[i].el.open = detailsRestores[i].open; } catch { /* ignore */ }
-    }
+    detailsExpansion?.restore();
     view.scrollTo(origScrollX, origScrollY);
     if (freezeStyle.parentNode) freezeStyle.parentNode.removeChild(freezeStyle);
     if (uiHideStyle.parentNode) uiHideStyle.parentNode.removeChild(uiHideStyle);

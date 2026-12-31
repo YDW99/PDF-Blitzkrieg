@@ -1048,6 +1048,13 @@ def validate_contract_v4_rules(c: dict) -> list[str]:
                     errors.append("dropdown value not in options")
                 if ft == "dropdown" and not opts and f.get("value"):
                     errors.append(f"dropdown {f.get('name')} has non-empty value with empty options")
+                if ft == "radio":
+                    if not opts or any(not isinstance(o, str) or not re.match(r"^[A-Za-z0-9_.-]{1,64}$", o) for o in opts):
+                        errors.append(f"radio {f.get('name')} options must be non-empty ASCII tokens")
+                    if any(o == "Off" for o in opts):
+                        errors.append(f"radio {f.get('name')} option 'Off' is reserved for PDF appearance state")
+                    if val not in opts:
+                        errors.append(f"radio {f.get('name')} value not in options")
                 if "fontSize" in f and f["fontSize"] is not None:
                     fs_val = f["fontSize"]
                     if isinstance(fs_val, bool) or not isinstance(fs_val, (int, float)) or not math.isfinite(fs_val) or fs_val < 1 or fs_val > 512:

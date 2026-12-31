@@ -523,7 +523,7 @@ def minimal_valid_contract() -> dict:
                         "sourceWidth": 390,
                         "sourceHeight": 800,
                         "elements": [
-                            {"type": "text", "x": 4, "y": 4, "width": 200, "height": 20, "text": "Hello", "color": "#111111"},
+                            {"type": "text", "x": 4, "y": 4, "width": 200, "height": 20, "text": "Hello", "color": "#111111", "fontSize": 16},
                         ],
                         "headings": [{"level": 1, "text": "Title", "y": 10}],
                         "formFields": [],

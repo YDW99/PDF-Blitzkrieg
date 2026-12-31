@@ -314,6 +314,9 @@ object ContractV4Schema {
                 if (field.options.isEmpty() || field.options.any { !radioOption.matches(it) }) {
                     throw ContractException("Radio form field options must be non-empty ASCII tokens")
                 }
+                if (field.options.any { it == "Off" }) {
+                    throw ContractException("Radio form field option 'Off' is reserved for PDF appearance state")
+                }
             }
             if (field.fieldType == "checkbox" && field.value !in setOf("true", "false")) {
                 throw ContractException("Checkbox form field value must be 'true' or 'false'")

@@ -307,6 +307,10 @@ class ContractV4Test {
         }
         expectInvalid(withFormField(JSONObject().put("name", "r1").put("fieldType", "radio").put("value", "甲")
             .put("options", JSONArray(listOf("甲", "乙"))).put("rect", rectObj())))
+        // PDF appearance state /Off is reserved; accepting it as a radio option token risks colliding
+        // with the widget's off-state appearance key.
+        expectInvalid(withFormField(JSONObject().put("name", "r_off").put("fieldType", "radio").put("value", "Off")
+            .put("options", JSONArray(listOf("Off", "On"))).put("rect", rectObj()).put("label", "Pick")))
         expectInvalid(withFormField(JSONObject().put("name", "c1").put("fieldType", "checkbox").put("value", "yes").put("rect", rectObj())))
         expectInvalid(withFormField(JSONObject().put("name", "d1").put("fieldType", "dropdown").put("value", "Z")
             .put("options", JSONArray(listOf("A", "B"))).put("rect", rectObj())))

@@ -37,9 +37,22 @@ def check_network_security_xml(xml_path: Path) -> dict:
         return out
     base_cfg = ns_xml.find("base-config")
     out["base_cleartext_blocked"] = base_cfg is not None and base_cfg.get("cleartextTrafficPermitted") == "false"
-    allowed_domains = [
-        (d.text or "").strip() for d in ns_xml.findall(".//domain-config[@cleartextTrafficPermitted='true']/domain")
-    ]
+    allowed_domains = []
+
+    def visit_domain_configs(node, inherited_policy: str) -> None:
+        # Comment #20: domain-config may be nested; an omitted cleartextTrafficPermitted inherits
+        # the effective policy from the nearest enclosing config (base-config for top-level).
+        for child in list(node):
+            if child.tag != "domain-config":
+                continue
+            explicit = child.get("cleartextTrafficPermitted")
+            effective = inherited_policy if explicit is None else explicit
+            if effective == "true":
+                allowed_domains.extend((d.text or "").strip() for d in child.findall("domain"))
+            visit_domain_configs(child, effective)
+
+    base_policy = base_cfg.get("cleartextTrafficPermitted", "true") if base_cfg is not None else "true"
+    visit_domain_configs(ns_xml, base_policy)
     out["cleartext_only_loopback"] = allowed_domains == ["127.0.0.1"]
     return out
 

@@ -434,6 +434,14 @@ def main():
         batch_hashes = []
         queries = [{"version": p["version"], "package": {"name": p["name"], "ecosystem": p["ecosystem"]}} for p in unique_pkgs]
         vuln_ids_by_index = [[] for _ in unique_pkgs]
+        seen_ids_by_index = [set() for _ in unique_pkgs]
+
+        def extend_ids(index: int, vulns) -> None:
+            for v in vulns or []:
+                vid = v.get("id")
+                if vid and vid not in seen_ids_by_index[index]:
+                    seen_ids_by_index[index].add(vid)
+                    vuln_ids_by_index[index].append(vid)
 
         batch_size = 400
         for start in range(0, len(queries), batch_size):
@@ -445,8 +453,28 @@ def main():
             if len(results) != len(chunk):
                 raise RuntimeError(f"OSV querybatch result length mismatch: {len(results)} != {len(chunk)}")
             for offset, item in enumerate(results):
-                vulns = item.get("vulns") or []
-                vuln_ids_by_index[start + offset] = [v.get("id") for v in vulns if v.get("id")]
+                package_index = start + offset
+                extend_ids(package_index, item.get("vulns") or [])
+                # Comment #19: querybatch returns per-query next_page_token when a package has more
+                # vulnerabilities than one page. Follow each token with the same single query plus
+                # page_token and merge results; every raw page response is hash-bound in the report.
+                token = item.get("next_page_token")
+                pages_followed = 0
+                while token:
+                    pages_followed += 1
+                    if pages_followed > 100:
+                        raise RuntimeError(f"OSV querybatch pagination exceeded 100 pages for package index {package_index}")
+                    page_query = dict(chunk[offset])
+                    page_query["page_token"] = token
+                    page_raw = post_json_with_retry(opener, OSV_BATCH_URL, {"queries": [page_query]}, args.timeout)
+                    batch_hashes.append(sha256_hex(page_raw))
+                    page_data = json.loads(page_raw.decode("utf-8"))
+                    page_results = page_data.get("results", [])
+                    if len(page_results) != 1:
+                        raise RuntimeError(f"OSV querybatch page result length mismatch: {len(page_results)} != 1")
+                    page_item = page_results[0]
+                    extend_ids(package_index, page_item.get("vulns") or [])
+                    token = page_item.get("next_page_token")
 
         all_ids = sorted({vid for ids in vuln_ids_by_index for vid in ids})
         details = {}

@@ -159,6 +159,14 @@ class BridgeW17SecurityTest {
             assertEquals("INVALID_JOB_ID", JSONObject(invalidId.body).getString("code"))
         }
 
+        // Known job routes with the wrong HTTP method must return 405 before shape validation.
+        val cancelWrongMethod = request(port, "GET", "/v1/jobs/active/cancel", headers = mapOf("X-Blitzkrieg-Token" to token))
+        assertEquals(405, cancelWrongMethod.status)
+        assertEquals("METHOD_NOT_ALLOWED", JSONObject(cancelWrongMethod.body).getString("code"))
+        val jobWrongMethod = request(port, "POST", "/v1/jobs/active", body = "{}", headers = mapOf("X-Blitzkrieg-Token" to token))
+        assertEquals(405, jobWrongMethod.status)
+        assertEquals("METHOD_NOT_ALLOWED", JSONObject(jobWrongMethod.body).getString("code"))
+
         val notFound = request(port, "POST", "/v1/jobs/not-a-job/cancel", body = "{}", headers = mapOf("X-Blitzkrieg-Token" to token))
         assertEquals(404, notFound.status)
     }

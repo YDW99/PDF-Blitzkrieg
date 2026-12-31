@@ -301,6 +301,31 @@ class SecurityAuditNetworkConfigTests(unittest.TestCase):
             missing_manifest_dir = Path(d) / "no-manifest-app"
             self.assertFalse(security_audit.evaluate_network_security(missing_manifest_dir)["ok"])
 
+    def test_56_nested_domain_config_inherits_effective_cleartext_policy(self):
+        nested_true = (
+            '<network-security-config><base-config cleartextTrafficPermitted="false" />'
+            '<domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain>'
+            '<domain-config><domain includeSubdomains="false">insecure.example.com</domain></domain-config>'
+            '</domain-config></network-security-config>'
+        )
+        with tempfile.TemporaryDirectory() as d:
+            app = self._make_app(Path(d), "@xml/network_security", {"network_security": nested_true})
+            res = security_audit.evaluate_network_security(app)
+            self.assertFalse(res["checks"]["cleartext_only_loopback"], "nested domain-config inherits parent cleartextTrafficPermitted=true")
+            self.assertFalse(res["ok"])
+
+        nested_false = (
+            '<network-security-config><base-config cleartextTrafficPermitted="false" />'
+            '<domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain>'
+            '<domain-config cleartextTrafficPermitted="false"><domain includeSubdomains="false">secure.example.com</domain></domain-config>'
+            '</domain-config></network-security-config>'
+        )
+        with tempfile.TemporaryDirectory() as d:
+            app = self._make_app(Path(d), "@xml/network_security", {"network_security": nested_false})
+            res = security_audit.evaluate_network_security(app)
+            self.assertTrue(res["checks"]["cleartext_only_loopback"], "nested explicit false is not cleartext-allowed")
+            self.assertTrue(res["ok"])
+
     def test_56_real_repo_default_app_passes(self):
         self.assertTrue(security_audit.evaluate_network_security()["ok"])
 
@@ -479,6 +504,47 @@ class CveScanHashBindingTests(unittest.TestCase):
             rg_abs = root / "repo" / rg_rel
             rg_abs.write_bytes(b'["com.example:lib:9.9.9"]\n')
             self.assertFalse(security_audit.check_runtime_gavs_source_hash(root / "repo", report))
+
+    def test_77_osv_querybatch_follows_next_page_token_and_merges_vulns(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            lock_bytes, lock_path, rg_bytes, rg_path = self._write_min_repo(root)
+            out = root / "out" / "cve.json"
+            inv_out = root / "out" / "inv.json"
+            rg_rel = "benchmark/v040/results/runtime-gavs.json"
+            posted_payloads = []
+
+            def fake_post(opener, url, payload, timeout, retries=4):
+                posted_payloads.append(payload)
+                qs = payload.get("queries", [])
+                if len(qs) == 1 and qs[0].get("page_token") == "page-2":
+                    return json.dumps({"results": [{"vulns": [{"id": "OSV-2026-2"}]}]}).encode("utf-8")
+                return json.dumps({"results": [{"vulns": [{"id": "OSV-2026-1"}], "next_page_token": "page-2"} for _ in qs]}).encode("utf-8")
+
+            def fake_get(url, proxy, timeout, retries=4):
+                vid = url.rsplit("/", 1)[-1]
+                return json.dumps({"id": vid, "aliases": [], "summary": "test", "affected": []}).encode("utf-8")
+
+            argv = [
+                "cve_scan.py", "--repo", str(root / "repo"), "--out", str(out),
+                "--inventory-out", str(inv_out), "--runtime-gavs", rg_rel,
+            ]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(cve_scan, "post_json_with_retry", side_effect=fake_post), mock.patch.object(cve_scan, "get_json_with_retry", side_effect=fake_get):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc = cve_scan.main()
+            self.assertIsNone(rc)
+            report = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(report["status"], "COMPLETED")
+            self.assertEqual(len(posted_payloads), 2, "first batch page + one next_page_token request")
+            self.assertEqual(posted_payloads[0]["queries"][0].get("page_token"), None)
+            self.assertEqual(posted_payloads[1]["queries"][0].get("page_token"), "page-2")
+            self.assertEqual(report["uniqueVulnerabilityCount"], 2)
+            self.assertEqual({f["vulnId"] for f in report["findings"]}, {"OSV-2026-1", "OSV-2026-2"})
+            self.assertEqual(len(report["batchResponseSha256"]), 2, "both batch response pages are hash-bound")
 
     def test_76_runtime_gavs_hash_rejects_missing_field_bad_path_and_missing_file(self):
         with tempfile.TemporaryDirectory() as d:

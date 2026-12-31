@@ -50,6 +50,9 @@ export interface CaptureOptions {
   rootBox?: { width: number; height: number };
   /** Internal: the structured layer already paints this root's background-color separately. */
   omitRootBackgroundColor?: boolean;
+  /** Internal: structured layer applies effectiveOpacity on the image element, so a local root
+   * snapshot must not bake the root's own opacity into the bitmap a second time. */
+  omitRootOpacity?: boolean;
   /**
    * Internal (v0.3.22): ignore aria-hidden ancestry for text/link visibility. Set only when an
    * aria-hidden marker covers nearly all visible text (a focus-trap/modal/reader-mode state that
@@ -677,6 +680,51 @@ async function settleExpandedPage(document: Document): Promise<void> {
     if (stableTicks >= 2) break;
     await wait(60);
   }
+}
+
+export interface ExpandedDetailsHandle {
+  count: number;
+  restore: () => void;
+}
+
+/**
+ * Open closed <details> for expand-all capture. HTML allows same-name <details> groups to be
+ * mutually exclusive; without temporarily removing `name` from every group member, opening a
+ * selected closed member closes the previously open member and restore cannot reliably return
+ * the original DOM state (comment #16). Returns exact selected count and an idempotent restore.
+ */
+export function expandClosedDetailsForCapture(document: Document, limit = 500): ExpandedDetailsHandle {
+  const selected = Array.from(document.querySelectorAll("details:not([open])")).slice(0, Math.max(0, limit)) as HTMLDetailsElement[];
+  if (!selected.length) return { count: 0, restore() {} };
+  const allDetails = Array.from(document.querySelectorAll("details")) as HTMLDetailsElement[];
+  const saved = new Map<HTMLDetailsElement, { open: boolean; name: string | null }>();
+  const remember = (d: HTMLDetailsElement): void => { if (!saved.has(d)) saved.set(d, { open: d.open, name: d.getAttribute("name") }); };
+  for (const d of selected) {
+    remember(d);
+    const name = d.getAttribute("name");
+    if (name) {
+      for (const member of allDetails) {
+        if (member.getAttribute("name") !== name) continue;
+        remember(member);
+        try { member.removeAttribute("name"); } catch { /* ignore */ }
+      }
+    }
+    try { d.open = true; } catch { /* ignore */ }
+  }
+  let restored = false;
+  return {
+    count: selected.length,
+    restore(): void {
+      if (restored) return;
+      restored = true;
+      for (const [el, state] of saved) {
+        try {
+          if (state.name === null) el.removeAttribute("name"); else el.setAttribute("name", state.name);
+          el.open = state.open;
+        } catch { /* ignore */ }
+      }
+    },
+  };
 }
 
 export async function withExpandedPage<T>(document: Document, run: (expanded: boolean) => Promise<T>): Promise<T> {
@@ -1628,6 +1676,11 @@ function cloneVisual(
     // The structured layer records the background color as its own rect; avoid compositing it twice.
     body.setAttribute("style", `${body.getAttribute("style") || ""};background-color:transparent!important`);
   }
+  if (options.omitRootOpacity) {
+    // record() applies effectiveOpacity() to the fallback image element; keep the bitmap's root
+    // opaque so element/ancestor opacity is multiplied exactly once (comment #17).
+    body.setAttribute("style", `${body.getAttribute("style") || ""};opacity:1!important`);
+  }
   if (options.decorationOnly) while (body.firstChild) body.removeChild(body.firstChild);
   const wrapper = document.createElementNS(XHTML_NS, "div");
   const bodyBackground = view.getComputedStyle(document.body).backgroundColor;
@@ -1925,6 +1978,11 @@ function mostlyBlank(document: Document, canvas: HTMLCanvasElement, transparent 
 }
 
 export async function captureVisualDocument(document: Document, options: CaptureOptions = {}): Promise<ExtractionResult> {
+  // Legacy SVG/foreignObject visual-clone only captures one static document clone: it neither
+  // scrolls per viewport nor expands <details>. Reject unsupported envelopes instead of labelling
+  // the output with strategies that were never executed (comment #27).
+  if (options.envelopeStrategy === "viewport-sequence") throw new Error("UNSUPPORTED_ENVELOPE");
+  if (options.interactionState === "expand-all") throw new Error("UNSUPPORTED_INTERACTION");
   const width = capturePageWidth(document);
   return withExpandedPage(document, (expanded) => captureVisualDocumentExpanded(document, options, expanded, width));
 }
@@ -2018,12 +2076,13 @@ async function captureVisualDocumentExpanded(document: Document, options: Captur
         createdAt: new Date().toISOString(), layout: "visual",
         captureMode: "visual-clone", coverageClass: "U_cur",
         envelope: {
-          strategy: options.envelopeStrategy === "viewport-sequence" ? "viewport-sequence" : "document",
-          interactionState: options.interactionState === "expand-all" ? "expand-all" : "visible",
+          // Actual executed policy for visual-clone: single document clone, visible state only.
+          strategy: "document",
+          interactionState: "visible",
           colorSpace: "srgb",
           scrollLazyLoad: true, lazyReturnToTop: true, animationFreeze: true,
-          stickyMode: options.envelopeStrategy === "viewport-sequence" ? "viewport" : "in-flow",
-          fixedMode: options.envelopeStrategy === "viewport-sequence" ? "per-viewport" : "once-ledger",
+          stickyMode: "in-flow",
+          fixedMode: "once-ledger",
           hCap,
           pCap: options.maxPages && options.maxPages > 0 ? Math.min(200, Math.floor(options.maxPages)) : 200,
           finalHeightPx: capturedHeight,

@@ -96,22 +96,38 @@ function baseWfDeps(overrides = {}) {
   };
 }
 
-test("Q1 risk detector is read-only (never calls canvas.getContext) and prompt explains both modes and costs", () => {
+test("Q1 risk detector is read-only (never calls canvas.getContext on page canvases) and prompt explains both modes and costs", () => {
   const dom = makeDoc(`<canvas id="c" style="width:200px;height:100px"></canvas><iframe src="https://other.example/embed" style="width:200px;height:100px"></iframe>`);
   const { document, window: view } = dom.window;
-  let getContextCalls = 0;
+  const pageCanvas = document.getElementById("c");
+  let pageGetContextCalls = 0;
+  let taintProbeThrows = false;
   const origGetContext = view.HTMLCanvasElement.prototype.getContext;
-  view.HTMLCanvasElement.prototype.getContext = function (...args) { getContextCalls++; return origGetContext.apply(this, args); };
+  const origToDataURL = view.HTMLCanvasElement.prototype.toDataURL;
+  view.HTMLCanvasElement.prototype.getContext = function (...args) {
+    if (this === pageCanvas) { pageGetContextCalls++; return origGetContext.apply(this, args); }
+    return { drawImage() {} };
+  };
+  view.HTMLCanvasElement.prototype.toDataURL = function () {
+    if (this !== pageCanvas && taintProbeThrows) throw new Error("SecurityError: tainted");
+    return "data:image/png;base64,";
+  };
   try {
     const a = policy.detectCaptureRisks(document);
-    assert.equal(getContextCalls, 0, "risk detector must never call getContext on page canvases");
+    assert.equal(pageGetContextCalls, 0, "risk detector must never call getContext on page canvases");
     assert.equal(a.risky, true);
     assert.ok(a.features.includes("canvas-present"));
+    assert.ok(!a.features.includes("tainted-canvas"), "clean canvas probe must not be flagged tainted");
     assert.ok(a.features.includes("cross-origin-iframe"));
     for (const f of a.features) assert.match(f, /^[a-z0-9-]{1,64}$/);
     assert.ok(a.promptText.includes("语义模式") && a.promptText.includes("视觉完备") && a.promptText.includes("代价"));
+    taintProbeThrows = true;
+    const tainted = policy.detectCaptureRisks(document);
+    assert.ok(tainted.features.includes("tainted-canvas"), "1x1 probe encoding failure marks tainted canvas");
+    assert.equal(pageGetContextCalls, 0, "tainted probe still never reads page canvas context");
   } finally {
     view.HTMLCanvasElement.prototype.getContext = origGetContext;
+    view.HTMLCanvasElement.prototype.toDataURL = origToDataURL;
     dom.window.close();
   }
   const clean = makeDoc(`<p>Plain text</p>`);

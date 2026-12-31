@@ -1843,6 +1843,50 @@
       await wait(60);
     }
   }
+  function expandClosedDetailsForCapture(document2, limit = 500) {
+    const selected = Array.from(document2.querySelectorAll("details:not([open])")).slice(0, Math.max(0, limit));
+    if (!selected.length) return { count: 0, restore() {
+    } };
+    const allDetails = Array.from(document2.querySelectorAll("details"));
+    const saved = /* @__PURE__ */ new Map();
+    const remember = (d) => {
+      if (!saved.has(d)) saved.set(d, { open: d.open, name: d.getAttribute("name") });
+    };
+    for (const d of selected) {
+      remember(d);
+      const name = d.getAttribute("name");
+      if (name) {
+        for (const member of allDetails) {
+          if (member.getAttribute("name") !== name) continue;
+          remember(member);
+          try {
+            member.removeAttribute("name");
+          } catch (e) {
+          }
+        }
+      }
+      try {
+        d.open = true;
+      } catch (e) {
+      }
+    }
+    let restored = false;
+    return {
+      count: selected.length,
+      restore() {
+        if (restored) return;
+        restored = true;
+        for (const [el, state] of saved) {
+          try {
+            if (state.name === null) el.removeAttribute("name");
+            else el.setAttribute("name", state.name);
+            el.open = state.open;
+          } catch (e) {
+          }
+        }
+      }
+    };
+  }
   async function withExpandedPage(document2, run) {
     const expansion = expandScrollContainers(document2);
     try {
@@ -2973,6 +3017,9 @@
     if (options.omitRootBackgroundColor) {
       body.setAttribute("style", `${body.getAttribute("style") || ""};background-color:transparent!important`);
     }
+    if (options.omitRootOpacity) {
+      body.setAttribute("style", `${body.getAttribute("style") || ""};opacity:1!important`);
+    }
     if (options.decorationOnly) while (body.firstChild) body.removeChild(body.firstChild);
     const wrapper = document2.createElementNS(XHTML_NS, "div");
     const bodyBackground = view.getComputedStyle(document2.body).backgroundColor;
@@ -3255,6 +3302,8 @@
     return blank;
   }
   async function captureVisualDocument(document2, options = {}) {
+    if (options.envelopeStrategy === "viewport-sequence") throw new Error("UNSUPPORTED_ENVELOPE");
+    if (options.interactionState === "expand-all") throw new Error("UNSUPPORTED_INTERACTION");
     const width = capturePageWidth(document2);
     return withExpandedPage(document2, (expanded) => captureVisualDocumentExpanded(document2, options, expanded, width));
   }
@@ -3357,14 +3406,15 @@
           captureMode: "visual-clone",
           coverageClass: "U_cur",
           envelope: {
-            strategy: options.envelopeStrategy === "viewport-sequence" ? "viewport-sequence" : "document",
-            interactionState: options.interactionState === "expand-all" ? "expand-all" : "visible",
+            // Actual executed policy for visual-clone: single document clone, visible state only.
+            strategy: "document",
+            interactionState: "visible",
             colorSpace: "srgb",
             scrollLazyLoad: true,
             lazyReturnToTop: true,
             animationFreeze: true,
-            stickyMode: options.envelopeStrategy === "viewport-sequence" ? "viewport" : "in-flow",
-            fixedMode: options.envelopeStrategy === "viewport-sequence" ? "per-viewport" : "once-ledger",
+            stickyMode: "in-flow",
+            fixedMode: "once-ledger",
             hCap,
             pCap: options.maxPages && options.maxPages > 0 ? Math.min(200, Math.floor(options.maxPages)) : 200,
             finalHeightPx: capturedHeight,
@@ -3912,10 +3962,11 @@
       }
       return result;
     };
-    if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0 };
+    if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0, placedCount: 0 };
     let truncated = false;
     let linkCount = 0;
     let fragmentCount = 0;
+    let placedCount = 0;
     const seenKeys = slices.map(() => /* @__PURE__ */ new Set());
     for (let li = 0; li < captured.length; li++) {
       if ((li & 63) === 0) check();
@@ -3947,6 +3998,7 @@
           fragmentCount++;
         }
       }
+      let linkPlaced = false;
       fragments.forEach((rawItems, index) => {
         if (!rawItems.length) return;
         const merged = mergeOverlapping(rawItems);
@@ -3962,8 +4014,10 @@ ${JSON.stringify(items)}`;
         if (seenKeys[index].has(key)) return;
         seenKeys[index].add(key);
         links[index].push({ fragments: items, action: link.action, description: link.description });
+        linkPlaced = true;
         linkCount++;
       });
+      if (linkPlaced) placedCount++;
     }
     let placedDestinations = 0;
     const seenDestinationIds = /* @__PURE__ */ new Set();
@@ -3996,7 +4050,7 @@ ${JSON.stringify(items)}`;
       links[index] = links[index].filter((link) => link.action.type !== "goto" || keptDestinationIds.has(link.action.destination));
       if (links[index].length !== before) truncated = true;
     }
-    return { links, destinations, truncated };
+    return { links, destinations, truncated, placedCount };
   }
   var URI_ALLOWED_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#@!$&'()*+,;=[]";
   function toNativeUri(url) {
@@ -6104,27 +6158,14 @@ ${JSON.stringify(items)}`;
     const fetchFont = options.fetchFont;
     const fontPreload = await preloadIconFonts(document2, __spreadValues(__spreadValues({}, options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}), fetchFont ? { fetchFont } : {})).catch(() => null);
     const restoreHeaders = restoreParkedStickyHeaders(document2, document2.defaultView);
-    const openedDetails = [];
-    if (options.interactionState === "expand-all") {
-      for (const item of Array.from(document2.querySelectorAll("details:not([open])")).slice(0, 500)) {
-        const d = item;
-        const prevOpen = d.open;
-        d.open = true;
-        openedDetails.push({ el: d, open: prevOpen });
-      }
-    }
+    const detailsExpansion = options.interactionState === "expand-all" ? expandClosedDetailsForCapture(document2, 500) : null;
     try {
       return await withExpandedPage(document2, async (expanded) => {
         const width = capturePageWidth(document2);
         return captureStructuredDocumentExpanded(document2, options, expanded, width, fontPreload);
       });
     } finally {
-      for (const item of openedDetails) {
-        try {
-          item.el.open = item.open;
-        } catch (e) {
-        }
-      }
+      detailsExpansion == null ? void 0 : detailsExpansion.restore();
       restoreHeaders();
     }
   }
@@ -6249,7 +6290,7 @@ ${JSON.stringify(items)}`;
     const record = (element, source) => {
       let out = element;
       const sourceEl = source ? source.nodeType === 1 ? source : source.parentElement : null;
-      const pseudoComposed = element.type === "image" && element.ref.startsWith("img://pseudo-icon-");
+      const pseudoComposed = element.type === "image" && (element.ref.startsWith("img://pseudo-icon-") || element.ref.startsWith("img://text-icon-"));
       if (sourceEl && !pseudoComposed) {
         const op = effectiveOpacity(sourceEl);
         if (op < 0.999) out = __spreadProps(__spreadValues({}, element), { opacity: Math.round(op * 1e4) / 1e4 });
@@ -6436,7 +6477,13 @@ ${JSON.stringify(items)}`;
       }
       const style = view.getComputedStyle(element);
       const ref = `img://${role}-${fallbackTasks.length}`;
-      fallbackTasks.push({ element, ref, decorationOnly, complex, options: extra.options });
+      fallbackTasks.push({
+        element,
+        ref,
+        decorationOnly,
+        complex,
+        options: __spreadProps(__spreadValues({}, extra.options || {}), { omitRootOpacity: true })
+      });
       if (extra.fullCanvas) {
         record({ type: "image", ref, x: 0, y: 0, width, height, role, fit: "fill", radius: 0 }, element);
       } else {
@@ -8105,7 +8152,7 @@ ${JSON.stringify(items)}`;
       snapshotId: fingerprintText(`v4|${envelopeStrategy}|${interactionState}|${width}|${hCap}|${pCap}|${Math.round(finalHeight)}|${document2.title}`)
     });
     const eligibleLinks = keptCapturedLinks.length + totalSkippedLinks;
-    const linkCoverage = eligibleLinks > 0 ? keptCapturedLinks.length / eligibleLinks : null;
+    const linkCoverage = eligibleLinks > 0 ? Math.min(1, linkLayout.placedCount / eligibleLinks) : null;
     const emptyPages = pageBlocks.reduce((n, pg) => n + (pg.blocks[0].type === "layout" && pg.blocks[0].elements.length === 0 ? 1 : 0), 0);
     const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 ? "PASS" : "PARTIAL";
     return {
@@ -8221,8 +8268,20 @@ ${JSON.stringify(items)}`;
       if (view && !safeRectVisible(canvas, view)) continue;
       features.add("canvas-present");
       if (probedCanvases++ >= 16) continue;
+      if (canvas.width <= 0 || canvas.height <= 0) continue;
       try {
-        if (typeof canvas.toDataURL === "function") canvas.toDataURL();
+        const probe = document2.createElement("canvas");
+        probe.width = 2;
+        probe.height = 2;
+        try {
+          const pctx = typeof probe.getContext === "function" ? probe.getContext("2d") : null;
+          if (!pctx || typeof pctx.drawImage !== "function" || typeof probe.toDataURL !== "function") continue;
+          pctx.drawImage(canvas, 0, 0, 1, 1);
+          probe.toDataURL();
+        } finally {
+          probe.width = 1;
+          probe.height = 1;
+        }
       } catch (e) {
         features.add("tainted-canvas");
       }
@@ -8745,7 +8804,7 @@ ${JSON.stringify(items)}`;
     };
     const fixedRestores = [];
     const stickyRestores = [];
-    const detailsRestores = [];
+    let detailsExpansion = null;
     try {
       if (strategy === "document") {
         let scanned = 0;
@@ -8870,12 +8929,8 @@ ${JSON.stringify(items)}`;
         }
       }
       if (interactionState === "expand-all") {
-        const details = Array.from(document2.querySelectorAll("details:not([open])")).slice(0, MAX_DETAILS_EXPAND);
-        for (const d of details) {
-          detailsRestores.push({ el: d, open: d.open });
-          d.open = true;
-        }
-        loss({ code: "INTERACTION_LIMIT_DOC", count: Math.max(1, details.length), bbox: null, mechanism: "M2", severity: "info", reason: `expand-all envelope opened ${details.length} closed <details> statically; JS click-driven tabs/accordions are not simulated` });
+        detailsExpansion = expandClosedDetailsForCapture(document2, MAX_DETAILS_EXPAND);
+        loss({ code: "INTERACTION_LIMIT_DOC", count: Math.max(1, detailsExpansion.count), bbox: null, mechanism: "M2", severity: "info", reason: `expand-all envelope opened ${detailsExpansion.count} closed <details> statically; JS click-driven tabs/accordions are not simulated` });
       }
       const vpCssH = Math.max(64, document2.documentElement.clientHeight || view.innerHeight || 800);
       const cssWidth = Math.max(64, Math.min(8192, Math.floor(document2.documentElement.clientWidth || view.innerWidth || 390)));
@@ -9702,12 +9757,7 @@ ${JSON.stringify(l.fragments)}`;
         } catch (e) {
         }
       }
-      for (let i = detailsRestores.length - 1; i >= 0; i--) {
-        try {
-          detailsRestores[i].el.open = detailsRestores[i].open;
-        } catch (e) {
-        }
-      }
+      detailsExpansion == null ? void 0 : detailsExpansion.restore();
       view.scrollTo(origScrollX, origScrollY);
       if (freezeStyle.parentNode) freezeStyle.parentNode.removeChild(freezeStyle);
       if (uiHideStyle.parentNode) uiHideStyle.parentNode.removeChild(uiHideStyle);
@@ -10503,7 +10553,7 @@ ${JSON.stringify(l.fragments)}`;
       try {
         return await Promise.race([
           (async () => {
-            var _a2;
+            var _a2, _b, _c;
             const preparation = await this.preparePageFn(document, { shouldCancel });
             this.checkpoint();
             const pendingPlaceholders = preparation && typeof preparation.pendingPlaceholders === "number" ? preparation.pendingPlaceholders : 0;
@@ -10583,17 +10633,7 @@ ${JSON.stringify(l.fragments)}`;
             activeRiskRecord = buildModeRiskRecord(assessment, chosenMode, promptShown, choiceSource, limitationsPresented);
             if (chosenMode === "article") {
               this.status("\u6B63\u5728\u91CD\u6392\u6B63\u6587\u2026");
-              const openedDetails = [];
-              if (interactionState === "expand-all") {
-                for (const item of Array.from(document.querySelectorAll("details:not([open])")).slice(0, 500)) {
-                  const d = item;
-                  try {
-                    d.open = true;
-                    openedDetails.push(d);
-                  } catch (e) {
-                  }
-                }
-              }
+              const detailsExpansion = interactionState === "expand-all" ? expandClosedDetailsForCapture(document, 500) : null;
               try {
                 const extracted = this.extractDocumentFn(
                   document,
@@ -10604,21 +10644,16 @@ ${JSON.stringify(l.fragments)}`;
                 if (interactionState === "expand-all") {
                   pushContractLoss(extracted, {
                     code: "INTERACTION_LIMIT_DOC",
-                    count: Math.max(1, openedDetails.length),
+                    count: Math.max(1, (_b = detailsExpansion == null ? void 0 : detailsExpansion.count) != null ? _b : 0),
                     bbox: null,
                     mechanism: "M2",
                     severity: "info",
-                    reason: `Article expand-all opened ${openedDetails.length} closed <details> before reflow extraction and restored DOM afterwards; JS-driven tabs/accordions are not simulated`
+                    reason: `Article expand-all opened ${(_c = detailsExpansion == null ? void 0 : detailsExpansion.count) != null ? _c : 0} closed <details> before reflow extraction and restored DOM afterwards; JS-driven tabs/accordions are not simulated`
                   });
                 }
                 return attachPrint(extracted);
               } finally {
-                for (const d of openedDetails) {
-                  try {
-                    d.open = false;
-                  } catch (e) {
-                  }
-                }
+                detailsExpansion == null ? void 0 : detailsExpansion.restore();
               }
             }
             if (chosenMode === "visual-complete") {

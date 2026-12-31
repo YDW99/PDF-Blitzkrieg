@@ -242,11 +242,15 @@ class BridgeServer(
         ): Pair<NanoHTTPD.Response, Boolean> {
             val cancelMatch = JOB_CANCEL_PATH.find(uri)
             val getMatch = JOB_PATH.find(uri)
-            if (session.method == NanoHTTPD.Method.POST && cancelMatch != null) {
-                return cancel(cancelMatch.groupValues[1], originDecision) to false
+            // Method dispatch precedes INVALID_JOB_ID shape checks: GET /v1/jobs/active/cancel and
+            // POST /v1/jobs/active are method mismatches (405), not malformed job IDs (400).
+            if (cancelMatch != null) {
+                return if (session.method == NanoHTTPD.Method.POST) cancel(cancelMatch.groupValues[1], originDecision) to false
+                else methodNotAllowed(originDecision) to false
             }
-            if (session.method == NanoHTTPD.Method.GET && getMatch != null) {
-                return job(getMatch.groupValues[1], originDecision) to false
+            if (getMatch != null) {
+                return if (session.method == NanoHTTPD.Method.GET) job(getMatch.groupValues[1], originDecision) to false
+                else methodNotAllowed(originDecision) to false
             }
             val shapeOnly = JOB_SHAPE_REGEX.matches(uri)
             return when {

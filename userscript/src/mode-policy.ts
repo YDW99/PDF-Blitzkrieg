@@ -91,9 +91,23 @@ export function detectCaptureRisks(document: Document): RiskAssessment {
     if (view && !safeRectVisible(canvas, view)) continue;
     features.add("canvas-present");
     if (probedCanvases++ >= 16) continue;
+    if (canvas.width <= 0 || canvas.height <= 0) continue;
     try {
-      // toDataURL is read-only and never changes context type; throws SecurityError when tainted.
-      if (typeof canvas.toDataURL === "function") canvas.toDataURL();
+      // Comment #4: never encode the full page canvas via its own toDataURL(). Draw a 1x1 sample
+      // onto a tiny clean probe canvas; a tainted source taints the destination, so only the 1x1
+      // probe encoding throws SecurityError. Page canvases are never passed to getContext().
+      const probe = document.createElement("canvas");
+      probe.width = 2;
+      probe.height = 2;
+      try {
+        const pctx = typeof probe.getContext === "function" ? probe.getContext("2d") : null;
+        if (!pctx || typeof pctx.drawImage !== "function" || typeof probe.toDataURL !== "function") continue;
+        pctx.drawImage(canvas, 0, 0, 1, 1);
+        probe.toDataURL();
+      } finally {
+        probe.width = 1;
+        probe.height = 1;
+      }
     } catch {
       features.add("tainted-canvas");
     }
