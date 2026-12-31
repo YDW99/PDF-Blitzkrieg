@@ -1,10 +1,10 @@
 {
-  "version": "0.4.0-rc.8",
-  "generatedAt": "2026-12-31T03:59:50.559542+00:00",
+  "version": "0.4.0-rc.9",
+  "generatedAt": "2026-12-31T20:51:19.194276+00:00",
   "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）",
   "chromeVersion": "Chrome/160.0.8195.19",
   "cdpSessionRebuilds": 0,
-  "chromeBrowserWs": "ws://127.0.0.1:33091/devtools/browser/5fd14abd-69ec-4109-acbc-742d42f5ba4e",
+  "chromeBrowserWs": "ws://127.0.0.1:38545/devtools/browser/969f2dd4-7c74-44da-a1e0-cc1881dc1727",
   "driverNote": "Pure Chrome DevTools Protocol (stdlib WebSocket, dual sessions) + product userscript bundle captureStructuredDocument / captureVisualCompleteDocument with TrustedRasterProvider backed by native CDP Page.captureScreenshot (scrollbar-free viewport client box). Independent reference frame sequence F is re-photographed from Python via real scrolled viewports (captureBeyondViewport=False) after product capture restored DOM, because a single giant captureBeyondViewport=True clip (>8k px) was measured to omit composited absolute-positioned labels in Chromium.",
   "pdfAuditBoundary": "Raster/semantic page PDFs packaged by desktop Java PDFBox 2.0.31 and overlaid with PyMuPDF text (invisible render_mode=3 for visual underlay, visible for semantic). Harness text layer wraps strings by measured china-s font advance width with non-overlapping sequential flow per page (china-s uses 1em advance for ASCII; unwrapped lines would overflow page width and be truncated). Android Skia PdfDocument bytes and on-device PDFForge generation are NOT_RUN on this host (tested separately in JVM for link/semantic PDFBox post-processors).",
   "thresholdsDeclaredBeforeRun": {
@@ -301,7 +301,7 @@
           "https://example.test/"
         ],
         "pdfAudit": {
-          "finalPdfSha256": "ee9e26159e1a6fea29b1aadde7ad7ffdf534640bee459fc0e9377520316c4a55",
+          "finalPdfSha256": "fad383aec6695fe07a9bfb28ca12aba10f20d92832e78e50bd8a1c43cbfcae55",
           "finalPdfBytes": 7748,
           "pageCount": 2,
           "uriLinkAnnotations": 2,
@@ -473,7 +473,7 @@
         "visualAttestationStatus": "NOT_RUN",
         "visualLossSummary": {},
         "visualPdfAudit": {
-          "finalPdfSha256": "dec6cd8dd9efcdc921a5ebbc4b3a013cb8b0affe9f8dc73ca896d984eaa103d0",
+          "finalPdfSha256": "7027d375618a316486411edbe0318c2e421f5a3f7c38f9790cdbab7f9c5950dd",
           "finalPdfBytes": 43487,
           "pageCount": 2,
           "maxMediaBoxHeightPt": 583.0,
@@ -639,7 +639,7 @@
           "WIDE_GAMUT_L2": 1
         },
         "visualPdfAudit": {
-          "finalPdfSha256": "cc794bd0acf0297a811298734b03d277aeb563ea6fe545f1bbd0b377ca658647",
+          "finalPdfSha256": "784d35028ce6bb9fd3396617c26c58ff29136c15c347e839f620187d187b7483",
           "finalPdfBytes": 67413,
           "pageCount": 2,
           "maxMediaBoxHeightPt": 563.0,
@@ -807,7 +807,7 @@
         "visualAttestationStatus": "NOT_RUN",
         "visualLossSummary": {},
         "visualPdfAudit": {
-          "finalPdfSha256": "e2a7b2f82f88fda8d85df8d4417122c014336e16000baecfd3685321bea4ca26",
+          "finalPdfSha256": "3d1f1dbba6a248858b33ba13fa76e583ae8b187e4e6a511e144dd953063bed49",
           "finalPdfBytes": 22750,
           "pageCount": 2,
           "maxMediaBoxHeightPt": 583.0,
@@ -973,7 +973,7 @@
         "visualAttestationStatus": "NOT_RUN",
         "visualLossSummary": {},
         "visualPdfAudit": {
-          "finalPdfSha256": "5c6798163c121813f294f466d7b9ecf908b9c642a7d965dd41cb09a92f216f5e",
+          "finalPdfSha256": "58cea7383f3fec753679d949aea9a51ccd07ef520c61880428954e4df7b7dd43",
           "finalPdfBytes": 35868,
           "pageCount": 2,
           "maxMediaBoxHeightPt": 583.0,
@@ -1065,24 +1065,24 @@
         "fixedMode": "once-ledger",
         "hCap": 20000,
         "pCap": 200,
-        "finalHeightPx": 300,
+        "finalHeightPx": 252,
         "coverageRatio": 1,
         "stopReason": "complete",
         "frozen": true,
-        "snapshotId": "46a66313f0e433dfc67788356527ed43"
+        "snapshotId": "5e425bd7dd50c54b860535f5051c3a47"
       },
       "metrics": {
-        "unfrozenHash1": "fd3cb9e160971810bb9d16806744de53a7539e637035cec7d6d65164569bbb4b",
-        "unfrozenHash2": "ccdb551b62ea177f7bf95115f49961dca9a6bd20604083aa7960ab847ac5a9c5",
-        "frozenHash1": "5d14996f259140444f2d44eef1a8865462d5d8d729d73d61933b390a3aaca60c",
-        "frozenHash2": "5d14996f259140444f2d44eef1a8865462d5d8d729d73d61933b390a3aaca60c",
+        "unfrozenHash1": "60bcd3d7d971976933857369299fb61a9e639e06183ab7d4cdd9413928c3d94b",
+        "unfrozenHash2": "011e2e6fb3ebaba3d3708b0b6943f50e3e68ea7212b85183cea9a7472505c745",
+        "frozenHash1": "675a4dfd25b1b6bf8c3123b40332504697bf62f96e8cacc864844f1a187a036b",
+        "frozenHash2": "675a4dfd25b1b6bf8c3123b40332504697bf62f96e8cacc864844f1a187a036b",
         "unfrozenSnapshotIds": [
-          "d42a7f6372d2550f0a37819dd02a9d93",
-          "6a655c0b8ed047676f221bbd7ddc00fb"
+          "3795b4790bff8865b16e03332fd23929",
+          "e96c4cdbb135420f3ac30c317b8609cb"
         ],
         "frozenSnapshotIds": [
-          "46a66313f0e433dfc67788356527ed43",
-          "46a66313f0e433dfc67788356527ed43"
+          "5e425bd7dd50c54b860535f5051c3a47",
+          "5e425bd7dd50c54b860535f5051c3a47"
         ],
         "frozenHashesEqual": true
       },
@@ -1329,7 +1329,7 @@
           "pdfboxAllPagesEVisPass": true,
           "worstMADNormalized": 0.0,
           "worstDeltaGt8Ratio": 0.0,
-          "finalPdfSha256": "7b6b34ef1be328d07fe325bc1f4402f4d8584a6728016d04ecb376da2587e399",
+          "finalPdfSha256": "15dfe916034ee7cc45b78ab345d14e2f2793703fbcd388360d2ff0b79c16b538",
           "finalPdfBytes": 1627717
         },
         "stitchedPdfBoxRenderVsCdpRefSlicesConcat": {

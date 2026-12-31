@@ -1,6 +1,6 @@
 License: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)
 
-> **版本说明（v0.4.0-rc.8，2026-12-31）**：包内 App `0.4.0-rc.8`（versionCode 48）与油猴脚本 `0.4.0-rc.8`（Contract 仅 v4，桥 `contractVersions=[4]`）。`v0.4.0-rc.8` 本容器 debug APK 证书 SHA-256 为 `9036804b427723d06c4958d74c36ac56da0b38e91adb25212fabe3e2c586ac3c`，与 `rc.1`–`rc.7` 所有旧包证书均不同，换证书安装需先卸载旧 debug 包。`rc.1`–`rc.7` 已发布 tag/prerelease 与分发仓旧 `scriptCommit` 全部保持未动；固定准出结论：**证据不足，暂不能准出/关单**。
+> **版本说明（v0.4.0-rc.9，2026-12-31）**：包内 App `0.4.0-rc.9`（versionCode 49）与油猴脚本 `0.4.0-rc.9`（Contract 仅 v4，桥 `contractVersions=[4]`）。`v0.4.0-rc.9` 本容器 debug APK 证书 SHA-256 为 `86ad86e4fbd571a22c9834a39f8d62c114464a6a337798ddf6974aaa9227412b`，与 `rc.1`–`rc.8` 所有旧包证书均不同，换证书安装需先卸载旧 debug 包。`rc.1`–`rc.8` 已发布 tag/prerelease 与分发仓旧 `scriptCommit` 全部保持未动；固定准出结论：**证据不足，暂不能准出/关单**。
 
 # 支持矩阵与本地网络访问（LNA）
 

@@ -1,36 +1,36 @@
-# STATE — PDF-Blitzkrieg v0.4.0-rc.8 接手/交接记录
+# STATE — PDF-Blitzkrieg v0.4.0-rc.9 接手/交接记录
 
-- 当前分支：`feat/v0.4.0`（本地跟踪 `origin/feat/v0.4.0`；远端已发布 rc.7 提交链至 `63d50e6`）。
-- 当前阶段提交：`7d85d3b`（rc.8 修复 + 测试 + 版本同步）；其后流水线/文档见 `git log -5`。
-- 远端状态：已推 `feat/v0.4.0` 至 `9bbf69d`（PR #7 open/unmerged，`main` 仍 `3146d21`）；已发布 annotated tag `v0.4.0-rc.8`（对象 `d77260fec28b7f1b046dbb738e65cac466cdf7ee` -> `9bbf69d9b6a358b212f5f8be61c357ddd65fad1c`）与 GitHub prerelease `v0.4.0-rc.8`（id `504897025`，`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.8`，APK 20,577,198 B SHA `c6e1bfe1…1ee1598d` + 103 B `.sha256` 已回读）；分发仓 `scriptCommit` `169b8131fb07c66ba4e06183a2fd31c01af12d30` 与 README 提交 `be08330977f12f7cec167b5759ce07e8d8ffb90a`（Raw/jsDelivr 下载一致）；`rc.1`–`rc.7` 全部未动。
+- 当前分支：`feat/v0.4.0`（本地跟踪 `origin/feat/v0.4.0`；本地基于平台自动提交 `4e71e7b`，rc.9 尚未推送/发布）。
+- 当前阶段代码提交：`23570e4`（rc.9 嵌套 SPA 壳展开修复 + 回归测试 + 版本同步）；其后流水线/文档回填见 `git log -5`。
+- 远端状态：`main` 仍 `3146d21`、PR #7 open/unmerged；已发布 `rc.1`–`rc.8` tag/资产与分发仓旧 `scriptCommit` 全部未动（最近一次 rc.8：tag `v0.4.0-rc.8` -> `9bbf69d`，prerelease id `504897025`，`scriptCommit` `169b8131…`，README 提交 `be083309…`）。
 
-## 本轮完成（响应 SonarQube Cloud 实采 PDF 缺陷）
+## 本轮完成（响应 SonarCloud Issues 实采 PDF 缺陷）
 
-源 PDF：`/workspace/.uploads/3a67ba57-..._在线代码审查即服务工具-SonarQube-Cloud-原SonarCloud-Sonar-2057877a.pdf`（14 页，A4）与源站 `https://www.sonarsource.com/zh/products/sonarqube/cloud/`（匹配视口 **670×844**，14 页、scrollHeight 14266）。
+源 PDF：`/workspace/.uploads/7098ba35-d376-4824-9ce3-2cfdcf693392_Issues-1b87c044.pdf`（rc.8 生成，1 页 A4，内容 bounds x57..283pt）；源站 `https://sonarcloud.io/project/issues?id=YDW99_Regalia&pullRequest=107&s=IMPACT_RANK&issueStatuses=OPEN%2CCONFIRMED`。
 
-1. **全矩形 `clip-path` 误判 complex**（`userscript/src/structured.ts`）：新增 `clipPathIsFullRect`，仅把顶点覆盖四角的 `polygon(...)`（支持 `0px`/`0%`/`100%`、重复点）与 `inset(0)` 视为无裁剪；真实部分裁剪仍走 complex fallback。此前源站动画残留 `clip-path: polygon(0px 0px, 100% 0px, 100% 100%, ...)` 让按钮进入 fallback，纯深色位图又被 W4/M4 近黑校验拒绝，导致「浏览计划 / 申请试用 / 联系销售部 / 注册」等深色按钮背景丢失、白字白底。
-2. **关闭 `<details>` 内容泄漏**（`userscript/src/visual.ts`）：新增 `hiddenInsideClosedDetails`，沿祖先识别关闭的 `<details>`，仅允许其 `<summary>` 子树可见。此前 Chrome 用 `::details-content { grid-template-rows: 0fr; overflow-clip }` 隐藏内容，DOM 子节点计算样式仍可见，导致 11 个关闭 FAQ 答案全部导出并与展开项重叠；修复后只保留展开项，折叠 `<details>` 警告保留。
-3. **2px 细元素被丢弃**（`structured.ts` `elementVisibleBox`）：最小尺寸阈值 2.5px→0.5px，恢复 2px 高汉堡菜单三条线及细分隔线。
-4. **回归测试**：`userscript/test/v040-rc6.test.mjs` 扩至 10 项（`clipPathIsFullRect` 全矩形/部分 clip 判定 + 深色按钮 capture 无 fallback；关闭/展开 `<details>` 可见性；2px 细条保留）；TAP **364/364**。
-5. **版本同步 `0.4.0-rc.8` / `versionCode=48`**：App `build.gradle.kts`、`MainActivity.kt`、桥 `JobStore.EXPECTED_SCRIPT_VERSION`、`ErrorSanitizer.kt`、`BridgeW17SecurityTest.kt`、脚本 `package.json`/`package-lock.json`/`meta.js`/`main.ts`、`dist`（**529,616 B**, SHA `006dfbcbd80f8b7e1daae4c24a3e96cccc577ba11970177f84a28405465c4311`, blob `59ea77d75de29c9451a48dcaf7767af5ddc0cba3`）/`raw`、benchmark summary version、profile、测试守卫、文档。
-6. **真实源站复采（670px）验证**：14 页结构保持；`#0A0A0A`「浏览计划」按钮 rect 394×48 恢复；关闭 FAQ 答案文本不再出现在契约；汉堡 3 条 16×2 rect 出现；`FALLBACK_BLANK_REJECTED` 类问题消除（warnings 7 条，loss 仅 LINK_SKIPPED 32 / OPAQUE_REGION 3(1×1 iframe) / FORCED_SPLIT 2 / INTERACTION_LIMIT_DOC 1 / PAGE_BUDGET_REACHED 1 / PROTECTED_SPAN_CUT 1）。
+1. **根因定位**：源站为固定高度 SPA。内层纵向滚动壳 `.e1f865c940`（1280×726，scrollHeight 1084）展开后，外层 `.css-10500p3`（1280×843，`overflow: auto hidden`）与更外层 `.css-168zuon`（623×900，`overflow: auto hidden`，`scrollLeft=86`）仍将内容裁到左上角；语义采集只输出 623px 窄条，右侧元数据列（`es2015`/`L6696`/`5min effort`/`11 hours ago` 等）缺失、PDF 大片空白。
+2. **修复（`userscript/src/visual.ts`）**：`isPageScrollContainer` 同时识别纵向或横向大范围页面滚动壳（`scrollHeight/scrollWidth` 超出 `client*` +40 且 ≥1.08×，保留大尺寸/高度 ≥0.6 viewport/非 fixed 限制）；`expandScrollContainers` 构建 `shellSet`，将页面滚动壳与其“大型裁切祖先壳”（`overflow` 非 visible、宽高均 ≥160 且 ≥0.5 viewport）一并 pin 宽度到完整 scroll extent、放宽高度/overflow，展开期间将各壳 `scrollLeft`/`scrollTop` 复位 0，`restore()` 还原属性/宽度/滚动偏移；`capturePageWidth` 继续 union 全部已钉壳。
+3. **回归测试**：`userscript/test/v040-crop-width-rc5.test.mjs` 新增「nested SPA app-shell clipping ancestors expand, widen and reset shifted scrollLeft」（jsdom，623×900 模拟三条嵌套壳：pin 宽 1280、outer.scrollLeft 展开期 0、`capturePageWidth=1280`、restore 后恢复 86 且属性移除）；版本守卫同步 `0.4.0-rc.9`/`versionCode=49`。TAP **365/365**。
+4. **版本同步 `0.4.0-rc.9` / `versionCode=49`**：App `build.gradle.kts`/`MainActivity.kt`、桥 `JobStore.EXPECTED_SCRIPT_VERSION`/`ErrorSanitizer.kt`/`BridgeW17SecurityTest.kt`、脚本 `package.json`/`package-lock.json`/`meta.js`/`main.ts`、`dist`（**531,954 B**，SHA `04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73`，blob `1fc9a23ed4a96c19e21bc3094f3efa36dab30a39`）/`raw`、benchmark summary、profile、测试守卫、文档。
+5. **真实源站复采（623×900，zh-CN，BYPASS_CSP）**：`sourceWidth=1280`、1 页、`pageHeights=[1258]`；文本/图形 bbox 到 x1247/1280、y1232/1258；5 条 issue 标题（2×`codePointAt`、1×`replaceAll`、2×`Cognitive Complexity`）与右侧元数据（`es2015`、`L6696`、`5min effort`、`11 hours ago`）全部进入契约；warnings 3 条（悬浮遮挡省略/1 链接跳过/1 嵌入跳过），losses `OPAQUE_REGION:1`、`LINK_SKIPPED:1`。
 
-## 流水线真实结果（新编号 `413`–`416`，留痕未覆盖）
+## 流水线真实结果（新编号 `417`–`421`，留痕未覆盖）
 
-- `413-v040-run-benchmark-v2`：**exit 0**（`version=0.4.0-rc.8`，样本 9/9、负面 4/4、模式面 4/4、`W2_GO`、`cdpSessionRebuilds=0`，A6 `visualCoverageRatio=0.5657708628005658`，A7 `mad255=0.0`/`worstMADNormalized=0.0`）。
-- `414-v040` clean_build：**localOk=true**，`ws=/tmp/pdfb-v040-clean-ws-rc8-414`，113 输入，总耗时 246,075 ms（clean 11,306 ms + 构建 118,586 ms），TAP 364/364，Core 134(skip1)/Bridge 43/App 6；APK **20,577,198 B** SHA `c6e1bfe16ef5ed301454574e86d8c10dd96d0e1d2c6804efbb5170371ee1598d`，**新容器证书 `9036804b427723d06c4958d74c36ac56da0b38e91adb25212fabe3e2c586ac3c`**（与 rc.1–rc.7 全不同，覆盖旧包需先卸载），badging `versionCode='48' versionName='0.4.0-rc.8'`。
-- `415-v040-release-verification-result.json`：`result="FAIL"` exit 1、device `NOT_RUN`；**8/9 PASS**（工具自测 48/48，唯一 `protected_117` `changed=0, missing=52`，`baselineFilesVerified=655`）。
-- `416-v040-verify-node-modules-install`：**exit 0**（`checked=true`, `packagesChecked=69`）。
-- 安全扫描：因 package-lock 版本变化重跑 OSV/STR：`cleanRuntime=true`/runtime finding 0；4 条 `ws@8.23.1`（benchmark puppeteer-core 开发依赖，`build-or-test`）公告仍使 `cleanExecutableScopes=false`、STR **15 pass + 5 na + 2 fail**（SD-10/A06）；metadata 残余 65 条披露。
+- `417-v040-run-benchmark-v2`：**exit 0**（`version=0.4.0-rc.9`，样本 9/9、负面 4/4、模式面 4/4、`W2_GO`、`cdpSessionRebuilds=0`，A6 `visualCoverageRatio=0.5657708628005658`，A7 `mad255=0.0`/`worstMADNormalized=0.0`）。
+- `418-v040-userscript-*`：工具通道轮询中断，仅留下 typecheck/test/build 步骤日志（3 步 exit 0），无 `418-v040-clean-build-result.json`、无工作区；留痕保留。
+- `419-v040` clean_build：**localOk=true**，`ws=/tmp/pdfb-v040-clean-ws-rc9-419`，113 输入双向一致，总耗时 403,589 ms（clean 23,267 ms + 构建 216,679 ms），TAP 365/365，Core 134(skip1)/Bridge 43/App 6；脚本 **531,954 B** SHA `04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73`；APK **20,577,598 B** SHA `4497deef47daa7518bab74973b5f562bd1e60a94ee9b9be6b69c8e366e80922b`，**新容器证书 `86ad86e4fbd571a22c9834a39f8d62c114464a6a337798ddf6974aaa9227412b`**（与 rc.1–rc.8 全不同，覆盖旧包需先卸载），badging `versionCode='49' versionName='0.4.0-rc.9'`。
+- `420-v040-release-verification-result.json`：`result="FAIL"` exit 1、device `NOT_RUN`；**8/9 PASS**（工具自测 48/48，TAP 365/365，唯一 `protected_117` `changed=0, missing=52`，`baselineFilesVerified=655`）。
+- `421-v040-verify-node-modules-install`：**exit 0**（`checked=true`, `packagesChecked=69`）。
+- 安全扫描：因 `userscript/package-lock.json` 版本变化重跑 OSV/STR：`cleanRuntime=true`/runtime finding 0；4 条 `ws@8.23.1`（benchmark puppeteer-core 开发依赖，`build-or-test`）公告仍使 `cleanExecutableScopes=false`、STR **15 pass + 5 na + 2 fail**（SD-10/A06）；metadata 残余 65 条披露；`npmLockFileSha256.userscript/package-lock.json = 8c6d27b49d6f780211d0053d8e6b87ed8a5117765b9aac48bf0a45471e4cffd0`。
 
-## 工具链说明（本轮容器重建后）
+## 工具链说明（本轮容器再次重置后重建）
 
-- JDK17：`/tmp/toolchain/jdk17` -> mise `17.0.21.1+2`；SDK `/tmp/toolchain/sdk`（platform 35/build-tools 35.0.0/platform-tools）；Python venv `/tmp/v040-venv`（pymupdf/fonttools/pillow/numpy/playwright）；`/tmp/sonar-venv`（pymupdf/playwright，用于源站诊断）。
-- Gradle 8.14.9 缓存 `/tmp/toolchain/gradle-home` 已预热（在线需 `GRADLE_OPTS` JVM proxy `127.0.0.1:18080`）；Robolectric 14/15 android-all jar 在 `/root/.m2/repository` 预置；字体 `core/src/main/assets/blitzkrieg_text.otf` 已生成 `c8b30cd0…952f93`（gitignore，不入库）；`/workspace/userscript/node_modules` 已 `npm ci`（隐藏锁版本 rc.8）。
+- JDK17：`/tmp/toolchain/jdk17` -> mise `17.0.21.1+2`；SDK `/tmp/toolchain/sdk`（cmdline-tools + platform 35/build-tools 35.0.0/platform-tools）；Python venv `/tmp/v040-venv`（pymupdf/fonttools/pillow/numpy/playwright）。
+- Gradle 8.14.9（mise）依赖缓存 `/tmp/toolchain/gradle-home` 已重新在线预热（需 `GRADLE_OPTS` JVM proxy `127.0.0.1:18080`）；Robolectric 14/15 `android-all-instrumented` jar + pom 已重新预置到 `/root/.m2/repository`；字体 `core/src/main/assets/blitzkrieg_text.otf` 仍为 `c8b30cd0…952f93`（gitignore，不入库）；`/workspace/userscript/node_modules` 仍在（隐藏锁版本 rc.9）。
 
-## 发布执行记录（已完成）
+## 发布执行记录
 
-- 2026-12-31 已按约定发布 rc.8：分支快进推送 `63d50e6..9bbf69d`；annotated tag `v0.4.0-rc.8` 指向 `9bbf69d`；draft release 上传资产并 API 下载回读后发布 prerelease id `504897025`（URL 见上）；分发仓脚本提交 `169b813`（仅脚本 529,616 B SHA `006dfbcb…65c4311`）与 README 提交 `be08330`（仅 README，固定指向 S1，S1/S2 脚本 blob 不变，Raw/jsDelivr 回读一致）；主仓文档/STATE 已回填；`rc.1`–`rc.7`/`main`/PR #7 保持未动。
+- rc.9 尚未推送/打 tag/建 Release/同步分发仓；待用户确认或按既有授权流程执行后在此回填：分支推送范围、annotated tag 对象与目标 commit、prerelease id/URL、资产回读、分发仓 `scriptCommit` 与 README 提交、Raw/jsDelivr 回读结果。
 
 ## 后续可选
 
@@ -39,8 +39,8 @@
 ## 怎么验证
 
 ```bash
-cd /workspace/userscript && npm run typecheck && npm test   # 364/364
-python3 -c "import json;d=json.load(open('/workspace/verifier/runs/414-v040-clean-build-result.json'));print(d['localOk'],d['inputCount'],d['apk'])"
-python3 -c "import json;d=json.load(open('/workspace/verifier/runs/415-v040-release-verification-result.json'));print(d['result'],[c['name'] for c in d['checks'] if not c['pass']])"
-cat /workspace/verifier/runs/416-v040-verify-node-modules-install.exit   # 0
+cd /workspace/userscript && npm run typecheck && npm test   # 365/365
+python3 -c "import json;d=json.load(open('/workspace/verifier/runs/419-v040-clean-build-result.json'));print(d['localOk'],d['inputCount'],d['apk'])"
+python3 -c "import json;d=json.load(open('/workspace/verifier/runs/420-v040-release-verification-result.json'));print(d['result'],[c['name'] for c in d['checks'] if not c['pass']])"
+cat /workspace/verifier/runs/421-v040-verify-node-modules-install.exit   # 0
 ```
