@@ -2,7 +2,7 @@
 
 - 当前分支：`feat/v0.4.0`（本地跟踪 `origin/feat/v0.4.0`；远端已发布 rc.6 为 `d122783`）。
 - 当前阶段提交：`3e03fa4`（rc.7 代码/测试/版本同步）；其后文档与流水线留痕提交见 `git log -5`。
-- 远端状态：`origin/feat/v0.4.0` 仍停在 `d122783`（rc.6），本轮 rc.7 提交**尚未 push**；`main` 仍为 `3146d21`；未打 rc.7 tag、未建 Release、未动分发仓（对外动作需用户确认）。
+- 远端状态：`origin/feat/v0.4.0` 已推送至 `cc26bc201385ccc55bc2a72561bfcba7267c7bad`（远端历史含平台自动备份提交 `46e7693`，非强推）；PR #7 open/unmerged；`main` 仍为 `3146d21`；已按用户确认发布 annotated tag `v0.4.0-rc.7`（tag 对象 `3ec687af6a66e5b6b6da7e9e9f12e493e0af2ad8` -> `cc26bc2`）与 GitHub prerelease `v0.4.0-rc.7`（release id `504810810`，`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.7`，APK 20,576,554 B SHA `a89be197…656bf03` + 103 B `.sha256` 已回读）；分发仓 `scriptCommit` `eb4780bcc345766d8a98026f9f8903c5ca152eda`（仅脚本 527,038 B SHA `f8b8ca61…4c077`）与 README 提交 `5670014bfcc940bb7ac8219d1d327ef39b3cb5da`（固定指向 S1，Raw/jsDelivr 下载一致）；`rc.1`–`rc.6` 全部未动。
 - 已发布历史：`v0.4.0-rc.6` prerelease（id `504718948`，tag 指向 `43b3025`）与分发仓 `scriptCommit` `6b0b9c3…` / README `3153eca…` 均未动；`rc.1`–`rc.6` 全部保留。
 
 ## 本轮完成（rc.7：在 rc.6 基础上补强 PDF 保真度）
@@ -35,10 +35,10 @@
 - Robolectric android-all-instrumented 14/15 已预置 `/root/.m2/repository`；内嵌字体 `core/src/main/assets/blitzkrieg_text.otf` 已由系统 Noto CJK 生成且 SHA `c8b30cd0…952f93` 与 metadata 一致（gitignore，不提交）。
 - `/workspace/userscript/node_modules` 已 `npm ci`（隐藏锁根版本已同步 `0.4.0-rc.7`）。
 
-## 下一步（等待用户确认对外动作）
+## 发布执行记录（已完成，经用户确认）
 
-1. 向用户确认后：推 `feat/v0.4.0`（非强推）→ 打 annotated tag `v0.4.0-rc.7` → 建 prerelease（上传 `PDF-Blitzkrieg-v0.4.0-rc.7-debug.apk` 20,576,554 B / SHA `a89be197…656bf03` 与 `.sha256`；正文写明证据不足、G1/G2/G5/instrumentation `NOT_RUN`、`protected_117 missing=52`、STR `ws@8.23.1` 4 条公告、证书变更需卸载旧包）→ 分发仓先推脚本（527,038 B / SHA `f8b8ca61…4c077`）拿 `scriptCommit` 再改 README 固定指向 → 主仓文档回填提交。
-2. 可选复核：浏览器 E2E `run_fixture.py` / `verify-*.js` 本轮未重跑（历史凭证保留）。
+- 2026-12-31 已执行全部对外动作：推 `feat/v0.4.0`（非强推；基于远端自动备份提交 `46e7693` 快进至 `cc26bc2`，文件树与本地验证树一致）；annotated tag `v0.4.0-rc.7`（对象 `3ec687af…f2ad8`，指向 `cc26bc2`）；GitHub prerelease id `504810810`（URL 见上，资产回读 SHA 一致）；分发仓 `scriptCommit` `eb4780b…`（仅脚本）与 README 提交 `5670014…`（仅 README，固定指向 S1，Raw/jsDelivr 回读一致）；主仓 `main`/PR #7 与 `rc.1`–`rc.6` 全部未动。
+- 可选后续：浏览器 E2E `run_fixture.py` / `verify-*.js` 本轮未重跑（历史凭证保留）；STR 0 fail 需另行决定是否升级 benchmark 开发依赖 `ws`（超出范围）。
 
 ## 怎么验证
 
