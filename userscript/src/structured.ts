@@ -1413,11 +1413,11 @@ function boxShadowRects(style: CSSStyleDeclaration, rect: DOMRect, radius: numbe
   return output;
 }
 
-function decoration(element: Element, style: CSSStyleDeclaration, rect: DOMRect, view: Window): StructuredRect[] {
+function decoration(element: Element, style: CSSStyleDeclaration, rect: DOMRect, view: Window, includeFill = true): StructuredRect[] {
   const x = rect.left + view.scrollX;
   const y = rect.top + view.scrollY;
   const base = { x: rounded(x), y: rounded(y), width: rounded(rect.width), height: rounded(rect.height) };
-  const fill = androidColor(style.backgroundColor);
+  const fill = includeFill ? androidColor(style.backgroundColor) : null;
   const radius = Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0);
   const widths = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
     .map(value => Math.max(0, Number.parseFloat(value) || 0));
@@ -1446,6 +1446,334 @@ function decoration(element: Element, style: CSSStyleDeclaration, rect: DOMRect,
       height: rounded(side.height), fill: side.color, radius: 0,
     });
   });
+  return output;
+}
+
+interface RgbaColor { r: number; g: number; b: number; a: number }
+interface LinearGradientStop { pos: number; color: RgbaColor }
+interface LinearGradientSpec { angleDeg: number; lineLength: number; stops: LinearGradientStop[] }
+
+function parseCssColorRgba(raw: string): RgbaColor | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (/^transparent$/i.test(value)) return { r: 0, g: 0, b: 0, a: 0 };
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(value);
+  if (hex) {
+    const h = hex[1];
+    if (h.length === 3 || h.length === 4) {
+      return {
+        r: Number.parseInt(h[0] + h[0], 16), g: Number.parseInt(h[1] + h[1], 16), b: Number.parseInt(h[2] + h[2], 16),
+        a: h.length === 4 ? Number.parseInt(h[3] + h[3], 16) / 255 : 1,
+      };
+    }
+    if (h.length === 6 || h.length === 8) {
+      return {
+        r: Number.parseInt(h.slice(0, 2), 16), g: Number.parseInt(h.slice(2, 4), 16), b: Number.parseInt(h.slice(4, 6), 16),
+        a: h.length === 8 ? Number.parseInt(h.slice(6, 8), 16) / 255 : 1,
+      };
+    }
+    return null;
+  }
+  const rgb = /^rgba?\(\s*([^)]*)\)$/i.exec(value);
+  if (rgb) {
+    const parts = rgb[1].split(/[\s,/]+/).filter(Boolean);
+    if (parts.length < 3) return null;
+    const channel = (part: string): number | null => {
+      const number = Number.parseFloat(part);
+      if (!Number.isFinite(number)) return null;
+      return Math.max(0, Math.min(255, part.endsWith("%") ? number * 255 / 100 : number));
+    };
+    const channels = parts.slice(0, 3).map(channel);
+    if (channels.some(channel => channel === null)) return null;
+    let a = 1;
+    if (parts.length >= 4) {
+      const parsed = Number.parseFloat(parts[3]);
+      if (!Number.isFinite(parsed)) return null;
+      a = Math.max(0, Math.min(1, parts[3].endsWith("%") ? parsed / 100 : parsed));
+    }
+    return { r: channels[0]!, g: channels[1]!, b: channels[2]!, a };
+  }
+  const android = androidColor(value);
+  if (!android) return null;
+  if (android.length === 7) {
+    return {
+      r: Number.parseInt(android.slice(1, 3), 16), g: Number.parseInt(android.slice(3, 5), 16),
+      b: Number.parseInt(android.slice(5, 7), 16), a: 1,
+    };
+  }
+  if (android.length === 9) {
+    return {
+      r: Number.parseInt(android.slice(3, 5), 16), g: Number.parseInt(android.slice(5, 7), 16),
+      b: Number.parseInt(android.slice(7, 9), 16), a: Number.parseInt(android.slice(1, 3), 16) / 255,
+    };
+  }
+  return null;
+}
+
+function gradientColorHex(color: RgbaColor): string {
+  const channel = (value: number): string => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, "0");
+  const alphaByte = Math.round(Math.max(0, Math.min(1, color.a)) * 255);
+  if (alphaByte <= 0) return "#00000000";
+  if (alphaByte >= 255) return `#${channel(color.r)}${channel(color.g)}${channel(color.b)}`.toUpperCase();
+  return `#${channel(alphaByte)}${channel(color.r)}${channel(color.g)}${channel(color.b)}`.toUpperCase();
+}
+
+function splitCssSpaceTokens(value: string): string[] {
+  const tokens: string[] = [];
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0 && /\s/.test(ch)) {
+      if (start >= 0) { tokens.push(value.slice(start, i)); start = -1; }
+    } else if (start < 0) start = i;
+  }
+  if (start >= 0) tokens.push(value.slice(start));
+  return tokens;
+}
+
+function gradientStopPosition(token: string, lineLength: number): number | null {
+  const t = token.trim();
+  if (!t) return null;
+  if (t === "0") return 0;
+  let match = /^calc\(\s*([+-]?[\d.]+)%\s*([+-])\s*([\d.]+)px\s*\)$/i.exec(t);
+  if (match) return lineLength * Number.parseFloat(match[1]) / 100 + (match[2] === "-" ? -1 : 1) * Number.parseFloat(match[3]);
+  match = /^([+-]?[\d.]+)%$/.exec(t);
+  if (match) return lineLength * Number.parseFloat(match[1]) / 100;
+  match = /^([+-]?[\d.]+)px$/i.exec(t);
+  if (match) return Number.parseFloat(match[1]);
+  return null;
+}
+
+function parseLinearGradientDirection(token: string, boxWidth: number, boxHeight: number): number | null {
+  const t = token.trim().toLowerCase();
+  if (t.startsWith("to ")) {
+    const sides = t.slice(3).split(/\s+/).filter(Boolean);
+    if (sides.length === 0 || sides.length > 2) return null;
+    const set = new Set(sides);
+    if (set.size !== sides.length) return null;
+    if (sides.some(side => !["top", "bottom", "left", "right"].includes(side))) return null;
+    if (sides.length === 1) {
+      if (set.has("top")) return 0;
+      if (set.has("right")) return 90;
+      if (set.has("bottom")) return 180;
+      return 270;
+    }
+    const vertical = set.has("top") ? "top" : set.has("bottom") ? "bottom" : null;
+    const horizontal = set.has("left") ? "left" : set.has("right") ? "right" : null;
+    if (!vertical || !horizontal) return null;
+    const width = Math.max(1e-6, boxWidth), height = Math.max(1e-6, boxHeight);
+    const corner = Math.atan2(width, height) * 180 / Math.PI;
+    if (vertical === "top" && horizontal === "right") return corner;
+    if (vertical === "bottom" && horizontal === "right") return 180 - corner;
+    if (vertical === "bottom" && horizontal === "left") return 180 + corner;
+    return 360 - corner;
+  }
+  const angle = /^([+-]?(?:\d+\.?\d*|\.\d+))(deg|rad|grad|turn)$/.exec(t);
+  if (!angle) return null;
+  const number = Number.parseFloat(angle[1]);
+  let deg = number;
+  if (angle[2] === "rad") deg = number * 180 / Math.PI;
+  else if (angle[2] === "grad") deg = number * 0.9;
+  else if (angle[2] === "turn") deg = number * 360;
+  return ((deg % 360) + 360) % 360;
+}
+
+function parseGradientStopPart(part: string, lineLength: number): Array<{ pos: number | null; color: RgbaColor }> | null {
+  const tokens = splitCssSpaceTokens(part.trim());
+  if (!tokens.length) return null;
+  const color = parseCssColorRgba(tokens[0]);
+  if (!color) return null;
+  const positions: number[] = [];
+  for (const token of tokens.slice(1)) {
+    const pos = gradientStopPosition(token, lineLength);
+    if (pos === null || !Number.isFinite(pos)) return null;
+    positions.push(pos);
+  }
+  if (positions.length > 2) return null;
+  if (!positions.length) return [{ pos: null, color }];
+  return positions.map(pos => ({ pos, color }));
+}
+
+/** Parse a single pure computed `linear-gradient(...)`; stacked layers, url() or other functions return null. */
+export function parsePureLinearGradient(backgroundImage: string, boxWidth: number, boxHeight: number): LinearGradientSpec | null {
+  const raw = (backgroundImage || "").trim();
+  if (!raw || raw === "none") return null;
+  const layers = splitTopLevelCss(raw, ",");
+  if (layers.length !== 1) return null;
+  const layer = layers[0].trim();
+  if (!/^linear-gradient\(/i.test(layer)) return null;
+  if (/\sin\s+[a-z0-9-]+/i.test(layer)) return null;
+  let depth = 0;
+  let closeAt = -1;
+  for (let i = 0; i < layer.length; i++) {
+    if (layer[i] === "(") depth++;
+    else if (layer[i] === ")") {
+      depth--;
+      if (depth === 0) { closeAt = i; break; }
+    }
+    if (depth < 0) return null;
+  }
+  if (closeAt !== layer.length - 1) return null;
+  const inner = layer.slice(layer.indexOf("(") + 1, closeAt);
+  const args = splitTopLevelCss(inner, ",");
+  if (args.length < 2) return null;
+  let angleDeg = 180;
+  let stopArgs = args;
+  const first = args[0].trim();
+  if (/^to\s+/i.test(first) || /^[+-]?(?:\d+\.?\d*|\.\d+)(deg|rad|grad|turn)$/i.test(first)) {
+    const parsed = parseLinearGradientDirection(first, boxWidth, boxHeight);
+    if (parsed === null) return null;
+    angleDeg = parsed;
+    stopArgs = args.slice(1);
+  }
+  if (!stopArgs.length) return null;
+  const rad = angleDeg * Math.PI / 180;
+  const dx = Math.sin(rad);
+  const dy = -Math.cos(rad);
+  const lineLength = Math.max(1e-6, Math.abs(boxWidth * dx) + Math.abs(boxHeight * dy));
+  const rawStops: Array<{ pos: number | null; color: RgbaColor }> = [];
+  for (const arg of stopArgs) {
+    const parsed = parseGradientStopPart(arg, lineLength);
+    if (!parsed) return null;
+    rawStops.push(...parsed);
+  }
+  if (!rawStops.length) return null;
+  if (rawStops.length === 1) {
+    const color = rawStops[0].color;
+    return { angleDeg, lineLength, stops: [{ pos: 0, color }, { pos: lineLength, color }] };
+  }
+  if (rawStops[0].pos === null) rawStops[0].pos = 0;
+  if (rawStops[rawStops.length - 1].pos === null) rawStops[rawStops.length - 1].pos = lineLength;
+  for (let i = 1; i < rawStops.length; i++) {
+    if (rawStops[i].pos !== null) continue;
+    let j = i;
+    while (j < rawStops.length && rawStops[j].pos === null) j++;
+    const left = rawStops[i - 1].pos!;
+    const right = rawStops[j]?.pos ?? lineLength;
+    const count = j - i + 1;
+    for (let k = i; k < j; k++) rawStops[k].pos = left + (right - left) * (k - i + 1) / count;
+    i = j - 1;
+  }
+  const stops: LinearGradientStop[] = [];
+  let previous = Number.NEGATIVE_INFINITY;
+  for (const stop of rawStops) {
+    const pos = Math.max(previous, stop.pos ?? 0);
+    stops.push({ pos, color: stop.color });
+    previous = pos;
+  }
+  return { angleDeg, lineLength, stops };
+}
+
+function sampleLinearGradient(spec: LinearGradientSpec, position: number): RgbaColor {
+  const stops = spec.stops;
+  if (!stops.length) return { r: 0, g: 0, b: 0, a: 0 };
+  if (position <= stops[0].pos) return stops[0].color;
+  const last = stops[stops.length - 1];
+  if (position >= last.pos) return last.color;
+  for (let i = 1; i < stops.length; i++) {
+    const right = stops[i];
+    if (position > right.pos) continue;
+    const left = stops[i - 1];
+    if (right.pos <= left.pos + 1e-9) return right.color;
+    const t = (position - left.pos) / (right.pos - left.pos);
+    const aL = left.color.a, aR = right.color.a;
+    const a = aL + (aR - aL) * t;
+    if (a <= 1e-9) return { r: 0, g: 0, b: 0, a: 0 };
+    const mix = (cl: number, cr: number): number => (cl * aL * (1 - t) + cr * aR * t) / a;
+    return {
+      r: mix(left.color.r, right.color.r), g: mix(left.color.g, right.color.g),
+      b: mix(left.color.b, right.color.b), a,
+    };
+  }
+  return last.color;
+}
+
+/** Raster-free linear gradient: sample the computed stops into vector color-band rects. */
+export function linearGradientRects(
+  backgroundImage: string,
+  rect: DOMRect,
+  style: CSSStyleDeclaration,
+  view: Window,
+  clip: VisibleBox,
+): StructuredRect[] | null {
+  const spec = parsePureLinearGradient(backgroundImage, rect.width, rect.height);
+  if (!spec) return null;
+  const sizeRaw = `${style.backgroundSize || ""}`.trim().toLowerCase();
+  if (sizeRaw && !["auto", "auto auto", "100% 100%"].includes(sizeRaw)) return null;
+  const width = rect.width, height = rect.height;
+  if (!(width > 0 && height > 0)) return null;
+  const x0 = rect.left + view.scrollX;
+  const y0 = rect.top + view.scrollY;
+  const radius = Math.min(Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0), Math.min(width, height) / 2);
+  const rad = spec.angleDeg * Math.PI / 180;
+  const dx = Math.sin(rad), dy = -Math.cos(rad);
+  const cx = x0 + width / 2, cy = y0 + height / 2;
+  const sample = (px: number, py: number): string => gradientColorHex(
+    sampleLinearGradient(spec, spec.lineLength / 2 + (px - cx) * dx + (py - cy) * dy),
+  );
+  const cornerInset = (distance: number): number => {
+    if (radius <= 0 || distance >= radius) return 0;
+    const d = Math.max(0, radius - Math.max(0, distance));
+    return radius - Math.sqrt(Math.max(0, radius * radius - d * d));
+  };
+  const output: StructuredRect[] = [];
+  const pushBand = (bx0: number, by0: number, bx1: number, by1: number): void => {
+    if (bx1 - bx0 < 0.05 || by1 - by0 < 0.05) return;
+    const band: StructuredRect = {
+      type: "rect", x: rounded(bx0), y: rounded(by0),
+      width: rounded(bx1 - bx0), height: rounded(by1 - by0),
+      fill: sample((bx0 + bx1) / 2, (by0 + by1) / 2), radius: 0,
+    };
+    const clipped = clampStructuredRect(band, clip);
+    if (clipped) output.push(clipped);
+  };
+  const axis = Math.abs(dx) <= 1e-6 ? "vertical" : (Math.abs(dy) <= 1e-6 ? "horizontal" : "diagonal");
+  if (axis === "vertical") {
+    const bands = Math.max(2, Math.min(64, Math.ceil(height / 4)));
+    const step = height / bands;
+    for (let i = 0; i < bands; i++) {
+      const ry0 = i * step, ry1 = (i + 1) * step;
+      const inset = radius > 0 ? Math.max(cornerInset(ry0), cornerInset(height - ry1)) : 0;
+      pushBand(x0 + inset, y0 + ry0, x0 + width - inset, y0 + ry1);
+    }
+    return output;
+  }
+  if (axis === "horizontal") {
+    const bands = Math.max(2, Math.min(64, Math.ceil(width / 4)));
+    const step = width / bands;
+    for (let i = 0; i < bands; i++) {
+      const rx0 = i * step, rx1 = (i + 1) * step;
+      const inset = radius > 0 ? Math.max(cornerInset(rx0), cornerInset(width - rx1)) : 0;
+      pushBand(x0 + rx0, y0 + inset, x0 + rx1, y0 + height - inset);
+    }
+    return output;
+  }
+  const cellSize = Math.max(6, Math.sqrt((width * height) / 120));
+  let cols = Math.max(1, Math.min(24, Math.ceil(width / cellSize)));
+  let rows = Math.max(1, Math.min(24, Math.ceil(height / cellSize)));
+  while (cols * rows > 144) {
+    if (cols >= rows && cols > 1) cols--;
+    else if (rows > 1) rows--;
+    else break;
+  }
+  const cw = width / cols, ch = height / rows;
+  for (let r = 0; r < rows; r++) {
+    const ry0 = r * ch, ry1 = (r + 1) * ch;
+    for (let c = 0; c < cols; c++) {
+      const rx0 = c * cw, rx1 = (c + 1) * cw;
+      let lx0 = rx0, lx1 = rx1, ly0 = ry0, ly1 = ry1;
+      if (radius > 0) {
+        if (rx0 < radius) lx0 = Math.max(lx0, Math.max(cornerInset(ry0), cornerInset(height - ry1)));
+        if (rx1 > width - radius) lx1 = Math.min(lx1, width - Math.max(cornerInset(ry0), cornerInset(height - ry1)));
+        if (ry0 < radius) ly0 = Math.max(ly0, Math.max(cornerInset(rx0), cornerInset(width - rx1)));
+        if (ry1 > height - radius) ly1 = Math.min(ly1, height - Math.max(cornerInset(rx0), cornerInset(width - rx1)));
+      }
+      pushBand(x0 + lx0, y0 + ly0, x0 + lx1, y0 + ly1);
+    }
+  }
   return output;
 }
 
@@ -1479,10 +1807,10 @@ export function collectCardKeepSpans(
   options: CaptureOptions = {},
 ): Array<{ top: number; bottom: number; atomic?: boolean }> {
   const spans: Array<{ top: number; bottom: number; atomic?: boolean }> = [];
-  const add = (el: Element, rect: DOMRect): void => {
+  const add = (el: Element, rect: DOMRect, atomic = false): void => {
     const top = Math.max(0, Math.min(sourceHeight, rect.top + view.scrollY));
     const bottom = Math.max(0, Math.min(sourceHeight, rect.bottom + view.scrollY));
-    if (bottom - top >= 44) spans.push({ top: rounded(top), bottom: rounded(bottom) });
+    if (bottom - top >= 44) spans.push({ top: rounded(top), bottom: rounded(bottom), ...(atomic ? { atomic: true } : {}) });
   };
   // Leg 1 (v0.3.5): anchors wrapping a real thumbnail plus text, and article/list-item cards.
   const thumbnailHosts = new Set<Element>();
@@ -1868,6 +2196,84 @@ export function collectCardKeepSpans(
     const top = rounded(Math.max(0, Math.min(sourceHeight, targetRect.top + view.scrollY)));
     const bottom = rounded(Math.max(0, Math.min(sourceHeight, targetRect.bottom + view.scrollY)));
     if (bottom - top >= 44) spans.push({ top, bottom, atomic: true });
+  }
+  // Leg 10 (v0.4.0-rc.6): transparent module sections. Some sites (e.g. Ctrip's 企业商旅 block) wrap
+  // a short module title and its body in plain transparent divs with zero card chrome
+  // (no fill/border/shadow/radius), so Leg 2's chrome >= 2 filter skipped them and a page cut could
+  // land between the module title and its body. Keep such title+body modules atomic.
+  const moduleNodes = Array.from(document.body.querySelectorAll("section, div, article, aside, main")).slice(0, 4000);
+  const moduleSeen = new Set<string>();
+  for (const el of moduleNodes) {
+    checkpoint(options);
+    if (el.matches(OWN_UI) || el.closest(OWN_UI) || options.omitElements?.has(el)) continue;
+    if (el.matches("nav, header, footer, form")) continue;
+    if (isInFixedTree(el, view)) continue;
+    const rect = el.getBoundingClientRect();
+    if (!(rect.width >= sourceWidth * 0.18 && rect.width <= sourceWidth + 1 &&
+      rect.height >= 44 && rect.height <= idealHeight * 0.85)) continue;
+    const style = view.getComputedStyle(el);
+    if (!style || style.display === "inline" || style.display === "contents" || style.display === "none") continue;
+    if (style.position === "fixed" || style.position === "sticky") continue;
+    const fill = androidColor(style.backgroundColor);
+    const borderWidth = (["borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth"] as const)
+      .reduce((sum, key) => sum + Math.max(0, Number.parseFloat(style[key]) || 0), 0);
+    const shadow = Boolean(style.boxShadow && style.boxShadow !== "none");
+    const radius = Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0);
+    const hasBgImage = Boolean(style.backgroundImage && style.backgroundImage !== "none");
+    if (fill || borderWidth > 0 || shadow || radius > 0 || hasBgImage) continue;
+    if (!visibleTextParent(el, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
+    const totalText = (el.textContent || "").replace(/\s+/g, "");
+    if (totalText.length < 4 || totalText.length > 1500) continue;
+    const visibleChildren = Array.from(el.children)
+      .map(child => ({ child, box: child.getBoundingClientRect(), style: view.getComputedStyle(child) }))
+      .filter(item => item.style && item.style.display !== "none" && item.style.visibility !== "hidden" &&
+        Number.parseFloat(item.style.opacity || "1") !== 0 && item.box.width > 1 && item.box.height > 1);
+    if (visibleChildren.length < 2) continue;
+    const blockText = (node: Element): string => (node.textContent || "").replace(/\s+/g, "");
+    let matched = false;
+    for (let i = 0; i < Math.min(2, visibleChildren.length - 1) && !matched; i++) {
+      const title = visibleChildren[i];
+      const titleText = blockText(title.child);
+      if (titleText.length < 1 || titleText.length > 40) continue;
+      if (title.box.height < 12 || title.box.height > 80) continue;
+      if (title.box.top < rect.top - 2 || title.box.top > rect.top + Math.max(48, rect.height * 0.35)) continue;
+      if (title.child.querySelector("img, svg, video, canvas, a, button, input, textarea, select")) continue;
+      for (let j = i + 1; j < visibleChildren.length; j++) {
+        const body = visibleChildren[j];
+        if (body.box.top < title.box.bottom - 8) continue;
+        const bodyText = blockText(body.child);
+        const hasMediaOrLink = Boolean(body.child.matches("a, img, video, canvas, ul, ol") ||
+          body.child.querySelector("a, img, video, canvas, ul, ol"));
+        if (bodyText.length < 8 && !hasMediaOrLink) continue;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) continue;
+    const top = Math.max(0, Math.min(sourceHeight, rect.top + view.scrollY));
+    const bottom = Math.max(0, Math.min(sourceHeight, rect.bottom + view.scrollY));
+    const key = `${rounded(top)}:${rounded(bottom)}`;
+    if (moduleSeen.has(key)) continue;
+    moduleSeen.add(key);
+    add(el, rect, true);
+  }
+  // Leg 11 (v0.4.0-rc.6): protect embedded images/media from being sliced in half across pages.
+  // Media already covered by a card/module keep span is skipped; tiny icons (<24px) and media
+  // taller than a normal page stay in normal flow.
+  const mediaNodes = Array.from(document.body.querySelectorAll("img, video, canvas")).slice(0, 1500);
+  for (const node of mediaNodes) {
+    checkpoint(options);
+    if (options.omitElements?.has(node) || node.matches(OWN_UI) || node.closest(OWN_UI)) continue;
+    if (isInFixedTree(node, view)) continue;
+    const style = view.getComputedStyle(node);
+    if (style && (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0)) continue;
+    const rect = node.getBoundingClientRect();
+    if (!(rect.width >= 24 && rect.height >= 24 && rect.height <= idealHeight * 0.85)) continue;
+    const top = Math.max(0, Math.min(sourceHeight, rect.top + view.scrollY));
+    const bottom = Math.max(0, Math.min(sourceHeight, rect.bottom + view.scrollY));
+    if (bottom - top < 24) continue;
+    if (spans.some(span => span.top <= top + 0.5 && span.bottom >= bottom - 0.5)) continue;
+    spans.push({ top: rounded(top), bottom: rounded(bottom), atomic: true });
   }
   return spans;
 }
@@ -3713,11 +4119,21 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       pushLoss({ code: "OPAQUE_REGION", count: 1, bbox: sourceBbox(element), mechanism: "M1", severity: "opaque", category: "F1", reason: `<${tag.toLowerCase()}> embedded region cannot be enumerated into DOM text (cross-origin or opaque plugin); ledgered explicitly` });
     }
     else if (rect.width > 0 && rect.height > 0) {
-      const pseudoBgVisible = elementVisibleBox(element);
-      if (pseudoBgVisible) addPseudoBackground(element, rect, pseudoBgVisible);
-      const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none") ||
-        (style.clipPath && style.clipPath !== "none") || (style.maskImage && style.maskImage !== "none"));
+      const visible = elementVisibleBox(element);
+      if (visible) addPseudoBackground(element, rect, visible);
+      const hasClipPath = Boolean(style.clipPath && style.clipPath !== "none");
+      const hasMaskImage = Boolean(style.maskImage && style.maskImage !== "none");
       const hasBlend = Boolean(style.mixBlendMode && style.mixBlendMode !== "normal");
+      // Pure linear-gradient backgrounds are emitted as interpolated vector color bands instead
+      // of an SVG-clone bitmap fallback (which faded to the base color when composites went wrong).
+      let gradientBands: StructuredRect[] | null = null;
+      if (!hasClipPath && !hasMaskImage && !hasBlend && visible &&
+        style.backgroundImage && style.backgroundImage !== "none") {
+        const gradientClip = elementDecorationBox(element) ?? visible;
+        gradientBands = linearGradientRects(style.backgroundImage, rect, style, view, gradientClip);
+      }
+      const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none" && !gradientBands) ||
+        hasClipPath || hasMaskImage);
       if (complex || hasBlend) {
         addFallback(element, "fallback", true, true);
         if (hasBlend) {
@@ -3725,10 +4141,8 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         }
         // The local snapshot is decoration-only (no children/pseudo boxes), so icon-font pseudo
         // glyphs painted by ::before/::after (e.g. Outlook's carousel arrows) are rasterized on top.
-        const visible = elementVisibleBox(element);
         if (visible) drawPseudoIcons(element, rect, visible);
       } else {
-        const visible = elementVisibleBox(element);
         if (visible) {
           // Shadows extend beyond the element's own border box, so clip them to ancestor overflow
           // and the printable canvas instead of the element's visible box.
@@ -3744,9 +4158,27 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
             if (clipped) record(clipped, element);
           }
           const decorationBox = elementDecorationBox(element) ?? visible;
-          for (const item of decoration(element, style, rect, view)) {
-            const clipped = clampStructuredRect(item, decorationBox);
-            if (clipped) record(clipped, element);
+          if (gradientBands) {
+            const fill = androidColor(style.backgroundColor);
+            if (fill) {
+              const baseFill: StructuredRect = {
+                type: "rect", x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
+                width: rounded(rect.width), height: rounded(rect.height), fill,
+                radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0),
+              };
+              const clippedFill = clampStructuredRect(baseFill, decorationBox);
+              if (clippedFill) record(clippedFill, element);
+            }
+            for (const band of gradientBands) record(band, element);
+            for (const item of decoration(element, style, rect, view, false)) {
+              const clipped = clampStructuredRect(item, decorationBox);
+              if (clipped) record(clipped, element);
+            }
+          } else {
+            for (const item of decoration(element, style, rect, view)) {
+              const clipped = clampStructuredRect(item, decorationBox);
+              if (clipped) record(clipped, element);
+            }
           }
           drawPseudoIcons(element, rect, visible);
         }

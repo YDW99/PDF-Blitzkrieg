@@ -370,7 +370,7 @@ test("#82 fallback 44 MiB budget stop never leaves dangling image refs (includin
   const chunkChars = 6 * 1024 * 1024; // 7 commit (42 Mi chars), 8th trips 44 Mi budget.
   const N = 16; // With 4 workers, at budget stop cursor <= 11 < 16 => at least 5 unstarted tasks.
   const boxes = Array.from({ length: N }, (_, i) =>
-    `<div id="fx${i}" style="background-image:linear-gradient(90deg,#f00,#00f);width:40px;height:40px">fx${i}</div>`).join("");
+    `<div id="fx${i}" style="background-image:radial-gradient(circle,#f00,#00f);width:40px;height:40px">fx${i}</div>`).join("");
   const { dom, document, view } = makeDom(`<p>fallback host text</p>${boxes}`, { width: 390, height: 900 });
   document.querySelectorAll("[id^='fx']").forEach((el, i) => { el.getBoundingClientRect = () => rect(10 + (i % 2) * 50, 60 + i * 45, 40, 40); });
   const restoreCanvas = installCanvasMock(view, {

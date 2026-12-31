@@ -561,7 +561,7 @@ test("visual-complete document growing during frame capture is ledgered as trunc
 });
 
 test("blank fallback rejection alpha-composites to white so dark transparent icons are kept while blank/black frames rejected", async () => {
-  const dom = makeDoc(`<div id="fxbg" style="background-image:linear-gradient(90deg,#f00,#00f);width:64px;height:64px">装饰块</div>`, 600, 390);
+  const dom = makeDoc(`<div id="fxbg" style="background-image:radial-gradient(circle,#f00,#00f);width:64px;height:64px">装饰块</div>`, 600, 390);
   const view = dom.window;
   let pixelMode = "darkIcon";
   const pixelsFor = () => {
