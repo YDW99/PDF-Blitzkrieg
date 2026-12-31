@@ -185,4 +185,117 @@ test("rc.6 parsePureLinearGradient rejects stacked layers, url(), radial and rep
   const style = { backgroundSize: "50% 50%", borderTopLeftRadius: "0px" };
   const view = { scrollX: 0, scrollY: 0 };
   assert.equal(linearGradientRects("linear-gradient(90deg, #f00, #00f)", rect(0, 0, 200, 60), style, view, { x: 0, y: 0, right: 200, bottom: 60 }), null);
+  // Mixed layers (url/radial) are not pure linear gradients and must keep the bitmap fallback.
+  const multiStyle = {
+    backgroundClip: "border-box, border-box", backgroundSize: "auto, auto",
+    backgroundPosition: "0% 0%, 0% 0%", backgroundBlendMode: "normal, normal",
+    borderTopWidth: "0px", borderRightWidth: "0px", borderBottomWidth: "0px", borderLeftWidth: "0px",
+    paddingTop: "0px", paddingRight: "0px", paddingBottom: "0px", paddingLeft: "0px", borderTopLeftRadius: "0px",
+  };
+  assert.equal(linearGradientRects("linear-gradient(90deg, #f00, #00f), url(https://example.test/a.png)", rect(0, 0, 200, 60), multiStyle, view, { x: 0, y: 0, right: 200, bottom: 60 }), null);
+  assert.equal(linearGradientRects("linear-gradient(90deg, #f00, #00f), radial-gradient(circle, #000, #fff)", rect(0, 0, 200, 60), multiStyle, view, { x: 0, y: 0, right: 200, bottom: 60 }), null);
+});
+
+test("rc.7 multi-layer pure linear gradients honor per-layer background-clip boxes, solid optimization and paint order", () => {
+  const style = {
+    backgroundImage: "linear-gradient(rgb(255, 255, 255), rgb(255, 255, 255)), linear-gradient(90deg, rgb(220, 241, 254) 0%, rgb(177, 219, 255) 100%)",
+    backgroundClip: "padding-box, border-box",
+    backgroundSize: "auto, auto",
+    backgroundPosition: "0% 0%, 0% 0%",
+    backgroundBlendMode: "normal, normal",
+    borderTopWidth: "1px", borderRightWidth: "1px", borderBottomWidth: "1px", borderLeftWidth: "1px",
+    paddingTop: "0px", paddingRight: "0px", paddingBottom: "0px", paddingLeft: "0px",
+    borderTopLeftRadius: "12px",
+  };
+  const rects = linearGradientRects(style.backgroundImage, rect(20, 30, 333, 74), style, { scrollX: 0, scrollY: 0 }, { x: 0, y: 0, right: 500, bottom: 500 });
+  assert.ok(rects && rects.length > 20, "layered gradient must emit vector rects");
+  const solid = rects[rects.length - 1];
+  assert.equal(solid.fill, "#FFFFFF", "topmost padding-box layer is a single solid white rect");
+  assert.ok(Math.abs(solid.x - 21) < 0.01 && Math.abs(solid.y - 31) < 0.01 &&
+    Math.abs(solid.width - 331) < 0.01 && Math.abs(solid.height - 72) < 0.01,
+    `padding-box clip insets by 1px border: ${JSON.stringify(solid)}`);
+  assert.ok(Math.abs(solid.radius - 11) < 0.01, `inner radius reduced by border inset: ${solid.radius}`);
+  const bands = rects.slice(0, -1);
+  assert.ok(bands.length >= 20 && bands.every(band => band.fill !== "#FFFFFF"));
+  const first = parseHex(bands[0].fill);
+  const last = parseHex(bands[bands.length - 1].fill);
+  assert.ok(first.r > 210 && first.r < 230 && first.g > 235 && first.b > 248, `first blue band near rgb(220,241,254): ${bands[0].fill}`);
+  assert.ok(last.r > 168 && last.r < 186 && last.g > 210 && last.b > 248, `last blue band near rgb(177,219,255): ${bands[bands.length - 1].fill}`);
+  assert.ok(bands.every(band => band.x >= 20 && band.x + band.width <= 353.5), "bottom layer spans the border box");
+
+  const alphaStyle = {
+    backgroundClip: "border-box, border-box", backgroundSize: "auto, auto",
+    backgroundPosition: "0% 0%, 0% 0%", backgroundBlendMode: "normal, normal",
+    borderTopWidth: "0px", borderRightWidth: "0px", borderBottomWidth: "0px", borderLeftWidth: "0px",
+    paddingTop: "0px", paddingRight: "0px", paddingBottom: "0px", paddingLeft: "0px", borderTopLeftRadius: "0px",
+  };
+  const alphaRects = linearGradientRects(
+    "linear-gradient(rgba(255, 0, 0, 0.5), rgba(255, 0, 0, 0.5)), linear-gradient(90deg, rgb(0, 0, 255), rgb(0, 255, 0))",
+    rect(0, 0, 100, 40), alphaStyle, { scrollX: 0, scrollY: 0 }, { x: 0, y: 0, right: 500, bottom: 500 },
+  );
+  assert.ok(alphaRects && alphaRects.length > 5);
+  assert.equal(alphaRects[alphaRects.length - 1].fill, "#80FF0000", "translucent solid layer keeps alpha fill");
+
+  const contentStyle = {
+    backgroundClip: "content-box", backgroundSize: "auto", backgroundPosition: "0% 0%", backgroundBlendMode: "normal",
+    borderTopWidth: "5px", borderRightWidth: "5px", borderBottomWidth: "5px", borderLeftWidth: "5px",
+    paddingTop: "7px", paddingRight: "7px", paddingBottom: "7px", paddingLeft: "7px", borderTopLeftRadius: "0px",
+  };
+  const contentRects = linearGradientRects("linear-gradient(90deg, #f00, #00f)", rect(10, 10, 100, 40), contentStyle, { scrollX: 0, scrollY: 0 }, { x: 0, y: 0, right: 500, bottom: 500 });
+  assert.ok(contentRects && contentRects.length > 5);
+  assert.ok(contentRects.every(item => item.x >= 22 && item.x + item.width <= 98.01 && Math.abs(item.y - 22) < 0.01 && Math.abs(item.height - 16) < 0.01),
+    `content-box insets border+padding: ${JSON.stringify(contentRects.slice(0, 2))}`);
+});
+
+test("rc.7 capture renders multi-layer pure gradient card as vector rects without fallback bitmap", async () => {
+  const dom = makeDoc(`<div id="layered" style="width:200px;height:60px;border:1px solid rgba(0,0,0,0);border-radius:8px;background-image:linear-gradient(rgb(255,255,255),rgb(255,255,255)),linear-gradient(90deg,rgb(220,241,254) 0%,rgb(177,219,255) 100%);background-clip:padding-box,border-box"><span id="t">分层渐变</span></div>`, 600, 390);
+  const { document, window: view } = dom.window;
+  const layered = document.getElementById("layered");
+  const label = document.getElementById("t");
+  setRect(layered, [20, 100, 200, 60]);
+  setRect(label, [28, 112, 120, 24]);
+  const original = view.getComputedStyle.bind(view);
+  view.getComputedStyle = (node, pseudo) => {
+    const base = original(node, pseudo);
+    if (node !== layered || pseudo) return base;
+    return new Proxy(base, {
+      get(target, prop) {
+        if (prop === "backgroundClip") return "padding-box, border-box";
+        if (prop === "backgroundSize") return "auto, auto";
+        if (prop === "backgroundPosition") return "0% 0%, 0% 0%";
+        if (prop === "backgroundBlendMode") return "normal, normal";
+        if (prop === "borderTopWidth" || prop === "borderRightWidth" || prop === "borderBottomWidth" || prop === "borderLeftWidth") return "1px";
+        if (prop === "borderTopLeftRadius") return "8px";
+        const value = target[prop];
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+  try {
+    const result = await captureStructuredDocument(document, {});
+    const elements = result.contract.pages.flatMap(page => page.blocks.flatMap(block => block.elements || []));
+    assert.equal(elements.filter(element => element.type === "image" && element.role === "fallback").length, 0,
+      "multi-layer pure linear-gradient must not create a fallback bitmap");
+    assert.ok(elements.some(element => element.type === "text" && element.text.includes("分层渐变")));
+    const white = elements.find(element => element.type === "rect" && element.fill === "#FFFFFF" && Math.abs(element.width - 198) < 0.01 && Math.abs(element.height - 58) < 0.01);
+    assert.ok(white, `inner padding-box solid layer present: ${JSON.stringify(elements.filter(e => e.type === "rect").slice(0, 5))}`);
+    const blueBands = elements.filter(element => element.type === "rect" && element.width < 10 && Math.abs(element.height - 60) < 0.01);
+    assert.ok(blueBands.length >= 20, `border-box gradient bands present: ${blueBands.length}`);
+  } finally {
+    view.getComputedStyle = original;
+    dom.window.close();
+  }
+});
+
+test("rc.7 planner keeps module keep-span edges in candidate pool despite dense text boundaries", () => {
+  const boundaries = [];
+  for (let y = 1760; y <= 1782; y++) boundaries.push(y);
+  const softSpans = [
+    { top: 1607, bottom: 1759, atomic: true },
+    { top: 1759, bottom: 2100, atomic: true },
+  ];
+  const result = planStructuredSlices(3539, 1783, boundaries, 20, [], { softSpans });
+  assert.equal(result.slices[0].height, 1759,
+    `planner must pick the shared module edge 1759 rather than retreating before 1607: ${JSON.stringify(result.slices)}`);
+  assert.equal(result.slices[1].height, 1780);
 });

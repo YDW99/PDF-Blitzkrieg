@@ -95,6 +95,7 @@ interface ElasticPlanConfig {
   maxCap: number;
   minFill: number;
   softTops: number[];
+  softEdges: number[];
   softBottomRounds: Map<number, number>;
   check: () => void;
   cutsTextLine: (c: number) => boolean;
@@ -234,6 +235,27 @@ function collectPoolCandidates(top: number, cfg: ElasticPlanConfig): number[] {
       pool.add(cfg.sorted[idx]);
     }
   }
+  // Keep card/module keep-span edges in the candidate pool even when densely packed text-line
+  // boundaries crowd them out of the ±12 sorted neighborhood (a skipped card/module boundary
+  // forces the DP to retreat to an earlier cut and leaves a large blank page tail).
+  const softLo = lowerBoundNum(cfg.softEdges, top + cfg.tinySlice);
+  const softHi = lowerBoundNum(cfg.softEdges, hiY);
+  const softCount = softHi - softLo;
+  if (softCount > 0) {
+    if (softCount <= 32) {
+      for (let idx = softLo; idx < softHi; idx++) pool.add(cfg.softEdges[idx]);
+    } else {
+      const softIdeal = lowerBoundNum(cfg.softEdges, top + cfg.idealHeight);
+      for (let d = -12; d <= 12; d++) {
+        const idx = softIdeal + d;
+        if (idx >= softLo && idx < softHi) pool.add(cfg.softEdges[idx]);
+      }
+      for (let s = 0; s < 4; s++) {
+        const idx = softLo + Math.min(softCount - 1, Math.floor((softCount * s) / 4));
+        pool.add(cfg.softEdges[idx]);
+      }
+    }
+  }
   return Array.from(pool);
 }
 
@@ -356,6 +378,9 @@ export function planStructuredSlices(
   for (const span of softRaw) softBottomRounds.set(Math.round(span.bottom), span.bottom - span.top);
   const lineBottoms = merged.map(span => Math.ceil(span.bottom - 1e-6));
   const softEdges = softRaw.flatMap(span => [Math.round(span.top), Math.round(span.bottom)]);
+  const sortedSoftEdges = Array.from(new Set(softEdges
+    .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
+    .map(value => Math.round(value)))).sort((a, b) => a - b);
   const sorted = Array.from(new Set([...boundaries, ...lineBottoms, ...softEdges]
     .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
     .map(value => Math.round(value)))).sort((a, b) => a - b);
@@ -368,7 +393,7 @@ export function planStructuredSlices(
     sourceHeight, idealHeight, limit, sorted, sortedSet: new Set(sorted),
     tinySlice: Math.min(44, idealHeight * 0.08),
     normalCap: 1 + normalOver, maxCap: 1 + cardOver, minFill,
-    softTops, softBottomRounds,
+    softTops, softEdges: sortedSoftEdges, softBottomRounds,
     check: () => { if (options.shouldCancel?.()) throw new Error("CANCELLED"); },
     cutsTextLine, softCutInfo: createSoftCutEvaluator(softRaw, softTops, idealHeight), countCutSpans,
   };
@@ -1597,13 +1622,8 @@ function parseGradientStopPart(part: string, lineLength: number): Array<{ pos: n
   return positions.map(pos => ({ pos, color }));
 }
 
-/** Parse a single pure computed `linear-gradient(...)`; stacked layers, url() or other functions return null. */
-export function parsePureLinearGradient(backgroundImage: string, boxWidth: number, boxHeight: number): LinearGradientSpec | null {
-  const raw = (backgroundImage || "").trim();
-  if (!raw || raw === "none") return null;
-  const layers = splitTopLevelCss(raw, ",");
-  if (layers.length !== 1) return null;
-  const layer = layers[0].trim();
+function parseLinearGradientLayer(rawLayer: string, boxWidth: number, boxHeight: number): LinearGradientSpec | null {
+  const layer = rawLayer.trim();
   if (!/^linear-gradient\(/i.test(layer)) return null;
   if (/\sin\s+[a-z0-9-]+/i.test(layer)) return null;
   let depth = 0;
@@ -1667,6 +1687,15 @@ export function parsePureLinearGradient(backgroundImage: string, boxWidth: numbe
   return { angleDeg, lineLength, stops };
 }
 
+/** Parse a single pure computed `linear-gradient(...)`; stacked layers, url() or other functions return null. */
+export function parsePureLinearGradient(backgroundImage: string, boxWidth: number, boxHeight: number): LinearGradientSpec | null {
+  const raw = (backgroundImage || "").trim();
+  if (!raw || raw === "none") return null;
+  const layers = splitTopLevelCss(raw, ",");
+  if (layers.length !== 1) return null;
+  return parseLinearGradientLayer(layers[0], boxWidth, boxHeight);
+}
+
 function sampleLinearGradient(spec: LinearGradientSpec, position: number): RgbaColor {
   const stops = spec.stops;
   if (!stops.length) return { r: 0, g: 0, b: 0, a: 0 };
@@ -1691,7 +1720,26 @@ function sampleLinearGradient(spec: LinearGradientSpec, position: number): RgbaC
   return last.color;
 }
 
-/** Raster-free linear gradient: sample the computed stops into vector color-band rects. */
+function splitStyleLayers(value: string | undefined | null): string[] {
+  const raw = `${value || ""}`.trim();
+  if (!raw) return [];
+  return splitTopLevelCss(raw, ",").map(part => part.trim().toLowerCase());
+}
+
+function styleLayerValue(values: string[], index: number, fallback: string): string {
+  if (!values.length) return fallback;
+  return values[index % values.length] || fallback;
+}
+
+function gradientStopsAreSolid(spec: LinearGradientSpec): boolean {
+  if (spec.stops.length < 2) return true;
+  const first = spec.stops[0].color;
+  return spec.stops.every(stop =>
+    Math.abs(stop.color.r - first.r) < 0.01 && Math.abs(stop.color.g - first.g) < 0.01 &&
+    Math.abs(stop.color.b - first.b) < 0.01 && Math.abs(stop.color.a - first.a) < 0.01);
+}
+
+/** Raster-free linear gradients: sample each pure linear-gradient layer (with its background-clip box) into vector rects. */
 export function linearGradientRects(
   backgroundImage: string,
   rect: DOMRect,
@@ -1699,79 +1747,130 @@ export function linearGradientRects(
   view: Window,
   clip: VisibleBox,
 ): StructuredRect[] | null {
-  const spec = parsePureLinearGradient(backgroundImage, rect.width, rect.height);
-  if (!spec) return null;
-  const sizeRaw = `${style.backgroundSize || ""}`.trim().toLowerCase();
-  if (sizeRaw && !["auto", "auto auto", "100% 100%"].includes(sizeRaw)) return null;
+  const raw = (backgroundImage || "").trim();
+  if (!raw || raw === "none") return null;
+  const layers = splitTopLevelCss(raw, ",");
+  if (!layers.length || layers.length > 8) return null;
+  if (layers.some(layer => !/^linear-gradient\(/i.test(layer.trim()))) return null;
   const width = rect.width, height = rect.height;
   if (!(width > 0 && height > 0)) return null;
+  const styleAny = style as CSSStyleDeclaration & { backgroundBlendMode?: string };
+  const clips = splitStyleLayers(style.backgroundClip);
+  const sizes = splitStyleLayers(style.backgroundSize);
+  const positions = splitStyleLayers(style.backgroundPosition);
+  const blends = splitStyleLayers(styleAny.backgroundBlendMode);
+  const borderTop = Math.max(0, Number.parseFloat(style.borderTopWidth) || 0);
+  const borderRight = Math.max(0, Number.parseFloat(style.borderRightWidth) || 0);
+  const borderBottom = Math.max(0, Number.parseFloat(style.borderBottomWidth) || 0);
+  const borderLeft = Math.max(0, Number.parseFloat(style.borderLeftWidth) || 0);
+  const paddingTop = Math.max(0, Number.parseFloat(style.paddingTop) || 0);
+  const paddingRight = Math.max(0, Number.parseFloat(style.paddingRight) || 0);
+  const paddingBottom = Math.max(0, Number.parseFloat(style.paddingBottom) || 0);
+  const paddingLeft = Math.max(0, Number.parseFloat(style.paddingLeft) || 0);
   const x0 = rect.left + view.scrollX;
   const y0 = rect.top + view.scrollY;
-  const radius = Math.min(Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0), Math.min(width, height) / 2);
-  const rad = spec.angleDeg * Math.PI / 180;
-  const dx = Math.sin(rad), dy = -Math.cos(rad);
-  const cx = x0 + width / 2, cy = y0 + height / 2;
-  const sample = (px: number, py: number): string => gradientColorHex(
-    sampleLinearGradient(spec, spec.lineLength / 2 + (px - cx) * dx + (py - cy) * dy),
-  );
-  const cornerInset = (distance: number): number => {
-    if (radius <= 0 || distance >= radius) return 0;
-    const d = Math.max(0, radius - Math.max(0, distance));
-    return radius - Math.sqrt(Math.max(0, radius * radius - d * d));
-  };
+  const outerRadius = Math.min(Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0), Math.min(width, height) / 2);
   const output: StructuredRect[] = [];
-  const pushBand = (bx0: number, by0: number, bx1: number, by1: number): void => {
-    if (bx1 - bx0 < 0.05 || by1 - by0 < 0.05) return;
-    const band: StructuredRect = {
-      type: "rect", x: rounded(bx0), y: rounded(by0),
-      width: rounded(bx1 - bx0), height: rounded(by1 - by0),
-      fill: sample((bx0 + bx1) / 2, (by0 + by1) / 2), radius: 0,
+  // CSS paints the last background layer first (bottom-most) and the first layer last (top-most).
+  for (let layerIndex = layers.length - 1; layerIndex >= 0; layerIndex--) {
+    const clipKind = styleLayerValue(clips, layerIndex, "border-box");
+    const sizeValue = styleLayerValue(sizes, layerIndex, "auto");
+    const positionValue = styleLayerValue(positions, layerIndex, "0% 0%");
+    const blendValue = styleLayerValue(blends, layerIndex, "normal");
+    if (!["border-box", "padding-box", "content-box"].includes(clipKind)) return null;
+    if (sizeValue && !["auto", "auto auto", "100% 100%"].includes(sizeValue)) return null;
+    if (positionValue && !["0% 0%", "0px 0px", "0% 0px", "0px 0%"].includes(positionValue)) return null;
+    if (blendValue && blendValue !== "normal") return null;
+    let insetLeft = 0, insetTop = 0, insetRight = 0, insetBottom = 0;
+    if (clipKind !== "border-box") {
+      insetLeft += borderLeft; insetTop += borderTop; insetRight += borderRight; insetBottom += borderBottom;
+    }
+    if (clipKind === "content-box") {
+      insetLeft += paddingLeft; insetTop += paddingTop; insetRight += paddingRight; insetBottom += paddingBottom;
+    }
+    const bx0 = x0 + insetLeft;
+    const by0 = y0 + insetTop;
+    const bw = width - insetLeft - insetRight;
+    const bh = height - insetTop - insetBottom;
+    if (!(bw > 0 && bh > 0)) continue;
+    const spec = parseLinearGradientLayer(layers[layerIndex], bw, bh);
+    if (!spec) return null;
+    const radius = Math.min(Math.max(0, outerRadius - Math.max(insetLeft, insetTop, insetRight, insetBottom)), Math.min(bw, bh) / 2);
+    if (gradientStopsAreSolid(spec)) {
+      const color = spec.stops[0]?.color;
+      if (!color || color.a <= 1e-6) continue;
+      const solid: StructuredRect = {
+        type: "rect", x: rounded(bx0), y: rounded(by0), width: rounded(bw), height: rounded(bh),
+        fill: gradientColorHex(color), radius,
+      };
+      const clipped = clampStructuredRect(solid, clip);
+      if (clipped) output.push(clipped);
+      continue;
+    }
+    const rad = spec.angleDeg * Math.PI / 180;
+    const dx = Math.sin(rad), dy = -Math.cos(rad);
+    const cx = bx0 + bw / 2, cy = by0 + bh / 2;
+    const sample = (px: number, py: number): string => gradientColorHex(
+      sampleLinearGradient(spec, spec.lineLength / 2 + (px - cx) * dx + (py - cy) * dy),
+    );
+    const cornerInset = (distance: number): number => {
+      if (radius <= 0 || distance >= radius) return 0;
+      const d = Math.max(0, radius - Math.max(0, distance));
+      return radius - Math.sqrt(Math.max(0, radius * radius - d * d));
     };
-    const clipped = clampStructuredRect(band, clip);
-    if (clipped) output.push(clipped);
-  };
-  const axis = Math.abs(dx) <= 1e-6 ? "vertical" : (Math.abs(dy) <= 1e-6 ? "horizontal" : "diagonal");
-  if (axis === "vertical") {
-    const bands = Math.max(2, Math.min(64, Math.ceil(height / 4)));
-    const step = height / bands;
-    for (let i = 0; i < bands; i++) {
-      const ry0 = i * step, ry1 = (i + 1) * step;
-      const inset = radius > 0 ? Math.max(cornerInset(ry0), cornerInset(height - ry1)) : 0;
-      pushBand(x0 + inset, y0 + ry0, x0 + width - inset, y0 + ry1);
-    }
-    return output;
-  }
-  if (axis === "horizontal") {
-    const bands = Math.max(2, Math.min(64, Math.ceil(width / 4)));
-    const step = width / bands;
-    for (let i = 0; i < bands; i++) {
-      const rx0 = i * step, rx1 = (i + 1) * step;
-      const inset = radius > 0 ? Math.max(cornerInset(rx0), cornerInset(width - rx1)) : 0;
-      pushBand(x0 + rx0, y0 + inset, x0 + rx1, y0 + height - inset);
-    }
-    return output;
-  }
-  const cellSize = Math.max(6, Math.sqrt((width * height) / 120));
-  let cols = Math.max(1, Math.min(24, Math.ceil(width / cellSize)));
-  let rows = Math.max(1, Math.min(24, Math.ceil(height / cellSize)));
-  while (cols * rows > 144) {
-    if (cols >= rows && cols > 1) cols--;
-    else if (rows > 1) rows--;
-    else break;
-  }
-  const cw = width / cols, ch = height / rows;
-  for (let r = 0; r < rows; r++) {
-    const ry0 = r * ch, ry1 = (r + 1) * ch;
-    for (let c = 0; c < cols; c++) {
-      const rx0 = c * cw, rx1 = (c + 1) * cw;
-      let lx0 = rx0, lx1 = rx1, ly0 = ry0, ly1 = ry1;
-      if (radius > 0) {
-        if (rx0 < radius) lx0 = Math.max(lx0, Math.max(cornerInset(ry0), cornerInset(height - ry1)));
-        if (rx1 > width - radius) lx1 = Math.min(lx1, width - Math.max(cornerInset(ry0), cornerInset(height - ry1)));
-        if (ry0 < radius) ly0 = Math.max(ly0, Math.max(cornerInset(rx0), cornerInset(width - rx1)));
-        if (ry1 > height - radius) ly1 = Math.min(ly1, height - Math.max(cornerInset(rx0), cornerInset(width - rx1)));
+    const pushBand = (x1: number, y1: number, x2: number, y2: number): void => {
+      if (x2 - x1 < 0.05 || y2 - y1 < 0.05) return;
+      const band: StructuredRect = {
+        type: "rect", x: rounded(x1), y: rounded(y1),
+        width: rounded(x2 - x1), height: rounded(y2 - y1),
+        fill: sample((x1 + x2) / 2, (y1 + y2) / 2), radius: 0,
+      };
+      const clipped = clampStructuredRect(band, clip);
+      if (clipped) output.push(clipped);
+    };
+    const axis = Math.abs(dx) <= 1e-6 ? "vertical" : (Math.abs(dy) <= 1e-6 ? "horizontal" : "diagonal");
+    if (axis === "vertical") {
+      const bands = Math.max(2, Math.min(64, Math.ceil(bh / 4)));
+      const step = bh / bands;
+      for (let i = 0; i < bands; i++) {
+        const ry0 = i * step, ry1 = (i + 1) * step;
+        const inset = radius > 0 ? Math.max(cornerInset(ry0), cornerInset(bh - ry1)) : 0;
+        pushBand(bx0 + inset, by0 + ry0, bx0 + bw - inset, by0 + ry1);
       }
-      pushBand(x0 + lx0, y0 + ly0, x0 + lx1, y0 + ly1);
+      continue;
+    }
+    if (axis === "horizontal") {
+      const bands = Math.max(2, Math.min(64, Math.ceil(bw / 4)));
+      const step = bw / bands;
+      for (let i = 0; i < bands; i++) {
+        const rx0 = i * step, rx1 = (i + 1) * step;
+        const inset = radius > 0 ? Math.max(cornerInset(rx0), cornerInset(bw - rx1)) : 0;
+        pushBand(bx0 + rx0, by0 + inset, bx0 + rx1, by0 + bh - inset);
+      }
+      continue;
+    }
+    const cellSize = Math.max(6, Math.sqrt((bw * bh) / 120));
+    let cols = Math.max(1, Math.min(24, Math.ceil(bw / cellSize)));
+    let rows = Math.max(1, Math.min(24, Math.ceil(bh / cellSize)));
+    while (cols * rows > 144) {
+      if (cols >= rows && cols > 1) cols--;
+      else if (rows > 1) rows--;
+      else break;
+    }
+    const cw = bw / cols, ch = bh / rows;
+    for (let r = 0; r < rows; r++) {
+      const ry0 = r * ch, ry1 = (r + 1) * ch;
+      for (let c = 0; c < cols; c++) {
+        const rx0 = c * cw, rx1 = (c + 1) * cw;
+        let lx0 = rx0, lx1 = rx1, ly0 = ry0, ly1 = ry1;
+        if (radius > 0) {
+          if (rx0 < radius) lx0 = Math.max(lx0, Math.max(cornerInset(ry0), cornerInset(bh - ry1)));
+          if (rx1 > bw - radius) lx1 = Math.min(lx1, bw - Math.max(cornerInset(ry0), cornerInset(bh - ry1)));
+          if (ry0 < radius) ly0 = Math.max(ly0, Math.max(cornerInset(rx0), cornerInset(bw - rx1)));
+          if (ry1 > bh - radius) ly1 = Math.min(ly1, bh - Math.max(cornerInset(rx0), cornerInset(bw - rx1)));
+        }
+        pushBand(bx0 + lx0, by0 + ly0, bx0 + lx1, by0 + ly1);
+      }
     }
   }
   return output;
