@@ -1,0 +1,171 @@
+UTC start: 2026-12-31T02:13:19.291Z
+COMMAND: /root/.local/share/mise/installs/gradle/8.14/gradle-8.14.9/bin/gradle --offline --no-daemon --no-parallel --max-workers=1 --no-build-cache :app:assembleDebug :core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :core:assembleDebugAndroidTest :app:assembleDebugAndroidTest :benchmark:runner:assembleDebug
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.14.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:generateDebugBuildConfig
+> Task :bridge:preBuild UP-TO-DATE
+> Task :bridge:preDebugBuild UP-TO-DATE
+> Task :bridge:writeDebugAarMetadata
+> Task :core:verifyVisualTextFont
+> Task :core:preBuild
+> Task :core:preDebugBuild
+> Task :core:writeDebugAarMetadata
+> Task :app:checkDebugAarMetadata
+> Task :app:generateDebugResValues
+> Task :bridge:generateDebugResValues
+> Task :bridge:generateDebugResources
+> Task :bridge:packageDebugResources
+> Task :core:generateDebugResValues
+> Task :core:generateDebugResources
+> Task :core:packageDebugResources
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:mergeDebugResources
+> Task :app:packageDebugResources
+> Task :app:parseDebugLocalResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :bridge:extractDeepLinksDebug
+> Task :bridge:processDebugManifest
+> Task :core:extractDeepLinksDebug
+> Task :core:processDebugManifest
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :bridge:compileDebugLibraryResources
+> Task :bridge:parseDebugLocalResources
+> Task :bridge:generateDebugRFile
+> Task :core:compileDebugLibraryResources
+> Task :core:parseDebugLocalResources
+> Task :core:generateDebugRFile
+> Task :app:processDebugResources
+> Task :bridge:checkKotlinGradlePluginConfigurationErrors
+> Task :core:checkKotlinGradlePluginConfigurationErrors
+
+> Task :core:compileDebugKotlin
+w: file:///tmp/pdfb-v040-clean-ws-rc7-409/core/src/main/java/dev/pdfblitzkrieg/core/ContractV4.kt:165:48 Parameter 'captureMode' is never used
+w: file:///tmp/pdfb-v040-clean-ws-rc7-409/core/src/main/java/dev/pdfblitzkrieg/core/PdfForge.kt:100:17 The value 'chunk' assigned to 'var inTransit: PreparedChunk? defined in dev.pdfblitzkrieg.core.PdfForge.generateValidated' is never used
+w: file:///tmp/pdfb-v040-clean-ws-rc7-409/core/src/main/java/dev/pdfblitzkrieg/core/PdfLinkPostProcessor.kt:445:40 'doubleValue(): Double' is deprecated. Deprecated in Java
+w: file:///tmp/pdfb-v040-clean-ws-rc7-409/core/src/main/java/dev/pdfblitzkrieg/core/PdfLinkPostProcessor.kt:446:53 'doubleValue(): Double' is deprecated. Deprecated in Java
+
+> Task :core:javaPreCompileDebug
+> Task :core:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:bundleLibCompileToJarDebug
+> Task :bridge:compileDebugKotlin
+> Task :bridge:javaPreCompileDebug
+> Task :bridge:compileDebugJavaWithJavac NO-SOURCE
+> Task :bridge:bundleLibCompileToJarDebug
+
+> Task :app:compileDebugKotlin
+w: file:///tmp/pdfb-v040-clean-ws-rc7-409/app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt:89:16 'setter for statusBarColor: Int' is deprecated. Deprecated in Java
+w: file:///tmp/pdfb-v040-clean-ws-rc7-409/app/src/main/java/dev/pdfblitzkrieg/MainActivity.kt:90:16 'setter for navigationBarColor: Int' is deprecated. Deprecated in Java
+
+> Task :app:javaPreCompileDebug
+> Task :app:compileDebugJavaWithJavac
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :bridge:mergeDebugShaders
+> Task :bridge:compileDebugShaders NO-SOURCE
+> Task :bridge:generateDebugAssets UP-TO-DATE
+> Task :bridge:packageDebugAssets
+> Task :core:mergeDebugShaders
+> Task :core:compileDebugShaders NO-SOURCE
+> Task :core:generateDebugAssets UP-TO-DATE
+> Task :core:packageDebugAssets
+> Task :app:mergeDebugAssets
+> Task :app:compressDebugAssets
+> Task :bridge:bundleLibRuntimeToJarDebug
+> Task :core:bundleLibRuntimeToJarDebug
+> Task :app:desugarDebugFileDependencies
+> Task :app:dexBuilderDebug
+> Task :app:mergeDebugGlobalSynthetics
+> Task :app:processDebugJavaRes
+> Task :bridge:processDebugJavaRes
+> Task :core:processDebugJavaRes
+> Task :app:mergeDebugJavaResource
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeExtDexDebug
+> Task :bridge:bundleLibRuntimeToDirDebug
+> Task :core:bundleLibRuntimeToDirDebug
+> Task :app:mergeLibDexDebug
+> Task :app:mergeProjectDexDebug
+> Task :app:mergeDebugJniLibFolders
+> Task :bridge:mergeDebugJniLibFolders
+> Task :bridge:mergeDebugNativeLibs NO-SOURCE
+> Task :bridge:copyDebugJniLibsProjectOnly
+> Task :core:mergeDebugJniLibFolders
+> Task :core:mergeDebugNativeLibs NO-SOURCE
+> Task :core:copyDebugJniLibsProjectOnly
+> Task :app:mergeDebugNativeLibs NO-SOURCE
+> Task :app:stripDebugDebugSymbols NO-SOURCE
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+> Task :core:preDebugUnitTestBuild
+> Task :core:checkDebugUnitTestAarMetadata
+> Task :core:generateDebugUnitTestResValues
+> Task :core:mapDebugUnitTestSourceSetPaths
+> Task :core:generateDebugUnitTestResources
+> Task :core:mergeDebugUnitTestResources
+> Task :core:processDebugUnitTestManifest
+> Task :core:processDebugUnitTestResources
+
+> Task :core:compileDebugUnitTestKotlin
+w: file:///tmp/pdfb-v040-clean-ws-rc7-409/core/src/test/java/dev/pdfblitzkrieg/core/CoreContractHardeningTest.kt:91:24 Check for instance is always 'true'
+w: file:///tmp/pdfb-v040-clean-ws-rc7-409/core/src/test/java/dev/pdfblitzkrieg/core/CoreContractHardeningTest.kt:92:25 Check for instance is always 'false'
+w: file:///tmp/pdfb-v040-clean-ws-rc7-409/core/src/test/java/dev/pdfblitzkrieg/core/RenderTaskRegistryTest.kt:95:58 Unchecked cast: AtomicReference<RenderTask?> to AtomicReference<RenderTask>
+
+> Task :core:javaPreCompileDebugUnitTest
+> Task :core:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:mergeDebugAssets
+> Task :core:generateDebugUnitTestAssets UP-TO-DATE
+> Task :core:mergeDebugUnitTestAssets
+> Task :core:packageDebugUnitTestForUnitTest
+> Task :core:generateDebugUnitTestConfig
+> Task :core:processDebugUnitTestJavaRes
+> Task :core:testDebugUnitTest FAILED
+
+[Incubating] Problems report is available at: file:///tmp/pdfb-v040-clean-ws-rc7-409/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.14.9/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+92 actionable tasks: 92 executed
+
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':core:testDebugUnitTest'.
+> Could not resolve all files for configuration ':core:debugUnitTestRuntimeClasspath'.
+   > Failed to transform error_prone_annotation-2.34.0.jar (com.google.errorprone:error_prone_annotation:2.34.0) to match attributes {artifactType=android-classes-jar, org.gradle.category=library, org.gradle.libraryelements=jar, org.gradle.status=release, org.gradle.usage=java-runtime}.
+      > Could not download error_prone_annotation-2.34.0.jar (com.google.errorprone:error_prone_annotation:2.34.0): No cached version available for offline mode
+   > Failed to transform conscrypt-openjdk-uber-2.5.2.jar (org.conscrypt:conscrypt-openjdk-uber:2.5.2) to match attributes {artifactType=android-classes-jar, org.gradle.category=library, org.gradle.libraryelements=jar, org.gradle.status=release, org.gradle.usage=java-runtime}.
+      > Could not download conscrypt-openjdk-uber-2.5.2.jar (org.conscrypt:conscrypt-openjdk-uber:2.5.2): No cached version available for offline mode
+   > Failed to transform test-parameter-injector-1.18.jar (com.google.testparameterinjector:test-parameter-injector:1.18) to match attributes {artifactType=android-classes-jar, org.gradle.libraryelements=jar, org.gradle.status=release, org.gradle.usage=java-runtime}.
+      > Could not download test-parameter-injector-1.18.jar (com.google.testparameterinjector:test-parameter-injector:1.18): No cached version available for offline mode
+   > Failed to transform snakeyaml-2.3.jar (org.yaml:snakeyaml:2.3) to match attributes {artifactType=android-classes-jar, org.gradle.category=library, org.gradle.libraryelements=jar, org.gradle.status=release, org.gradle.usage=java-runtime}.
+      > Could not download snakeyaml-2.3.jar (org.yaml:snakeyaml:2.3): No cached version available for offline mode
+   > Failed to transform nativeruntime-dist-compat-1.0.16.jar (org.robolectric:nativeruntime-dist-compat:1.0.16) to match attributes {artifactType=android-classes-jar, org.gradle.category=library, org.gradle.libraryelements=jar, org.gradle.status=release, org.gradle.usage=java-runtime}.
+      > Could not download nativeruntime-dist-compat-1.0.16.jar (org.robolectric:nativeruntime-dist-compat:1.0.16): No cached version available for offline mode
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 1m 25s
+
+UTC end: 2026-12-31T02:14:45.061Z
+EXIT_CODE=1

@@ -1,0 +1,24 @@
+UTC start: 2026-12-31T02:13:06.406Z
+COMMAND: /root/.local/share/mise/installs/gradle/8.14/gradle-8.14.9/bin/gradle --offline --no-daemon --no-parallel --max-workers=1 clean
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.14.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:clean UP-TO-DATE
+> Task :bridge:clean UP-TO-DATE
+> Task :core:clean UP-TO-DATE
+> Task :benchmark:inspector:clean UP-TO-DATE
+> Task :benchmark:runner:clean UP-TO-DATE
+
+[Incubating] Problems report is available at: file:///tmp/pdfb-v040-clean-ws-rc7-409/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.14.9/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 12s
+5 actionable tasks: 5 up-to-date
+
+
+UTC end: 2026-12-31T02:13:19.286Z
+EXIT_CODE=0
