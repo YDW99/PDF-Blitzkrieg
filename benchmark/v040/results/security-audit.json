@@ -2,11 +2,11 @@
   "specRef": "SPEC.md §9.4 (W17 STR 22 compliance)",
   "scopeNote": "Design + code + tests + lock/CVE evidence audit. Not a runtime penetration test on Android hardware (device NOT_RUN).",
   "totalRules": 22,
-  "passCount": 17,
+  "passCount": 15,
   "naCount": 5,
-  "failCount": 0,
+  "failCount": 2,
   "partialCount": 0,
-  "noFailCompliant": true,
+  "noFailCompliant": false,
   "g6Interpretation": "Per recovery-guide §6 hard rule '22 条合规无 fail': satisfied when failCount==0. Residual disclosures remain in individual notes and cve-scan.json.",
   "rules": [
     {
@@ -181,16 +181,18 @@
       "id": "SD-10",
       "title": "依赖锁定与漏洞扫描",
       "v4PriorStatus": "fail",
-      "status": "pass",
+      "status": "fail",
       "checks": {
         "gradleLockAllEnabledAndLockfilesPresent": true,
         "npmIntegrityComplete": true,
         "osvScanCompletedCleanRuntime": true,
-        "osvCleanExecutableScopes": true,
+        "osvCleanExecutableScopes": false,
         "scanMatchesCurrentLockfileHashes": true,
         "cveScanToolCommitted": true
       },
-      "failedChecks": [],
+      "failedChecks": [
+        "osvCleanExecutableScopes"
+      ],
       "evidence": [
         "build.gradle.kts",
         "core/gradle.lockfile",
@@ -336,14 +338,16 @@
       "id": "A06",
       "title": "脆弱过时组件",
       "v4PriorStatus": "fail",
-      "status": "pass",
+      "status": "fail",
       "checks": {
         "runtimeCveZeroFromRealOsv": true,
-        "executableScopeCveZero": true,
+        "executableScopeCveZero": false,
         "bcBumpedFrom172To185": true,
         "runtimeClasspathsCleanProvenByResolvedSet": true
       },
-      "failedChecks": [],
+      "failedChecks": [
+        "executableScopeCveZero"
+      ],
       "evidence": [
         "core/build.gradle.kts",
         "benchmark/v040/results/cve-scan.json",
