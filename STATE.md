@@ -2,7 +2,7 @@
 
 - 当前分支：`feat/v0.4.0`（已推送至 `origin/feat/v0.4.0`，远端 HEAD `bd558866d2f62ddbee974fd2ea79a31007eb5be1`，基于平台自动提交 `4e71e7b`）。
 - 当前阶段代码提交：`23570e4`（rc.9 嵌套 SPA 壳展开修复 + 回归测试 + 版本同步）；发布绑定提交 `bd55886`（流水线留痕+文档+profile，tag `v0.4.0-rc.9` 指向该提交）；其后发布记录回填见 `git log -5`。
-- 远端状态：已推 `feat/v0.4.0` 至 `bd558866d2f62ddbee974fd2ea79a31007eb5be1`（PR #7 open/unmerged，`main` 仍 `3146d21`）；已发布 annotated tag `v0.4.0-rc.9`（对象 `84a259f93642036697628f58da92b98a93d1d7f2` -> `bd558866d2f62ddbee974fd2ea79a31007eb5be1`）与 GitHub prerelease `v0.4.0-rc.9`（id `505858605`，`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.9`，APK 20,577,598 B SHA `4497deef…e80922b` + 103 B `.sha256` 已回读）；分发仓 `scriptCommit` `eb29ab36065996fd8fadfafdc51e1979024ada40` 与 README 提交 `0a5cef75a20c3819b1115794475132f194b63f87`（Raw/jsDelivr 一致）；`rc.1`–`rc.8` 全部未动。
+- 远端状态：已推 `feat/v0.4.0` 至 `bd558866d2f62ddbee974fd2ea79a31007eb5be1`（PR #7 open/unmerged，`main` 仍 `3146d21`）；已发布 annotated tag `v0.4.0-rc.9`（对象 `84a259f93642036697628f58da92b98a93d1d7f2` -> `bd558866d2f62ddbee974fd2ea79a31007eb5be1`）与 GitHub prerelease `v0.4.0-rc.9`（id `505858605`，`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.9`，APK 20,577,598 B SHA `4497deef…e80922b` + 103 B `.sha256` 已回读；另附 `Blitzkrieg-Extractor.user.js`（531,954 B，SHA-256 `04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73`）与同名 95 B `.sha256` 已补传）；分发仓 `scriptCommit` `eb29ab36065996fd8fadfafdc51e1979024ada40` 与 README 提交 `0a5cef75a20c3819b1115794475132f194b63f87`（Raw/jsDelivr 一致）；`rc.1`–`rc.8` 全部未动。
 
 ## 本轮完成（响应 SonarCloud Issues 实采 PDF 缺陷）
 
@@ -30,7 +30,7 @@
 
 ## 发布执行记录
 
-- 2026-12-31 已按用户确认发布 rc.9：`feat/v0.4.0` 非强推快进推送 `4e71e7b..bd55886`；annotated tag `v0.4.0-rc.9`（对象 `84a259f93642036697628f58da92b98a93d1d7f2`）指向 `bd558866d2f62ddbee974fd2ea79a31007eb5be1`；draft release 上传资产并 API 下载回读后发布 prerelease id `505858605`（`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.9`，公开链接回读 APK 20,577,598 B SHA `4497deef…e80922b` 与 103 B `.sha256` 一致）；分发仓脚本提交 `eb29ab3`（仅脚本 531,954 B SHA `04bd8686…7ed1f73`，blob `1fc9a23e…`）与 README 提交 `0a5cef7`（仅 README，固定指向 S1；S1/S2 脚本 blob 不变，Raw/jsDelivr HTTP 200 且 SHA 一致）；主仓发布记录回填后推送；`rc.1`–`rc.8`/`main`/PR #7 保持未动。
+- 2026-12-31 已按用户确认发布 rc.9：`feat/v0.4.0` 非强推快进推送 `4e71e7b..bd55886`；annotated tag `v0.4.0-rc.9`（对象 `84a259f93642036697628f58da92b98a93d1d7f2`）指向 `bd558866d2f62ddbee974fd2ea79a31007eb5be1`；draft release 上传资产并 API 下载回读后发布 prerelease id `505858605`（`https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.9`，公开链接回读 APK 20,577,598 B SHA `4497deef…e80922b` 与 103 B `.sha256` 一致；另附 `Blitzkrieg-Extractor.user.js`（531,954 B，SHA-256 `04bd86860c630c544c5e902e1048ae427f83162fd3e071a06751a98617ed1f73`）与同名 95 B `.sha256` 公开回读一致）；分发仓脚本提交 `eb29ab3`（仅脚本 531,954 B SHA `04bd8686…7ed1f73`，blob `1fc9a23e…`）与 README 提交 `0a5cef7`（仅 README，固定指向 S1；S1/S2 脚本 blob 不变，Raw/jsDelivr HTTP 200 且 SHA 一致）；主仓发布记录回填后推送；`rc.1`–`rc.8`/`main`/PR #7 保持未动。
 
 ## 后续可选
 
