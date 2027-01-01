@@ -26,7 +26,7 @@ import {
 
 export const SCRIPT_VERSION = "0.4.0-rc.14";
 export const MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
-/** v0.4.0-rc.14: persistent menu toggle for rc.12-style in-place scroll-panel expansion. */
+/** Persistent menu toggle for thorough in-place scroll-panel expansion. */
 export const THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY = "thoroughScrollContainerExpansion";
 const BUTTON_ID = "pdf-blitzkrieg-generate";
 const STYLE_ID = "pdf-blitzkrieg-style";
@@ -496,12 +496,12 @@ export function install(): void {
       else if (v === "2" || v === "expand-all") { writeValue("interactionState", "expand-all"); alert("已选择展开全部静态折叠入口（仅限静态规则，不执行网页脚本交互）"); }
       else alert("输入无效，未修改可见态策略");
     });
-    GM_registerMenuCommand("滚动容器彻底展开：开关（默认关闭，点击切换）", () => {
+    GM_registerMenuCommand("滚动容器彻底展开：开关（点击切换）", () => {
       const next = !thoroughScrollContainerExpansionEnabled();
       writeValue(THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY, next);
       alert(next
-        ? "已开启“彻底展开页面中的滚动容器”：语义模式生成 PDF 时，遇到内部 overflow:auto/scroll 滚动面板会原地展开到完整内容高度（scrollHeight），同步拉高背景壳并按位移下推底部绝对定位装饰/页脚，放出当前被裁剪的全部溢出文字；代价是页面总高增大、可能触发整页等比缩小及背景拉伸（rc.12 行为），采集结束后恢复原网页 DOM。"
-        : "已关闭“彻底展开页面中的滚动容器”：恢复默认 rc.13 行为——第 1 页保持当前屏幕可见布局不变，隐藏的滚动内容以续页克隆追加到分页点之后，不拉伸背景、不移位地标。");
+        ? "已开启“彻底展开页面中的滚动容器”：语义模式生成 PDF 时，将内部滚动面板原地展开到完整内容高度，释放被裁剪的溢出文字，采集结束后恢复原网页。"
+        : "已关闭“彻底展开页面中的滚动容器”：保持当前屏幕可见布局，隐藏的滚动内容以续页追加到分页点之后。");
     });
     GM_registerMenuCommand("广色域／ICC 色彩策略说明", () => {
       alert("默认色彩策略（Q7）：统一按 sRGB 输出（探针 6/6 口径），检测到 display-p3/rec2020 时提示并在 losses 中落 L2 宽色域账本（WIDE_GAMUT_L2）。\n\n广色域/ICC 捕获入口当前未开放：按 Q7 拍板，必须等目标真机与目标阅读器验证通过（当前设备矩阵为 NOT_RUN）后才开放，本菜单不会静默启用未经证实的能力。");

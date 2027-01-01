@@ -6,7 +6,7 @@
 ## 当前候选（rc.13）
 
 - 版本：App `versionName=0.4.0-rc.14` / `versionCode=54`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.14`；脚本 `@version 0.4.0-rc.14`；Contract 仅 v4。
-- rc.14：新增菜单开关「滚动容器彻底展开」（`thoroughScrollContainerExpansion`，默认关闭=rc.13 续页；开启=rc.12 原地展开内部滚动面板释放全部溢出文字并还原），新增 JS 回归 4 项（TAP 387/387）。
+- rc.14：新增菜单开关「滚动容器彻底展开」（`thoroughScrollContainerExpansion`，默认关闭；开启后原地展开内部滚动面板释放全部溢出文字并还原），新增 JS 回归 4 项（TAP 387/387）。
 - 脚本：`userscript/dist/Blitzkrieg-Extractor.user.js`（= `app/src/main/res/raw/blitzkrieg_extractor_user.js`，逐字节一致）**584,633 B**，SHA-256 `1f3fa90470cfd9380b016911977fa6cb47422d3dc637c56eef878c1d1d2a72a3`，git blob `d1d7d35bec9e855acb1476ffe0e355f98e8e7262`。
 - APK（rc.13 快照记录，移动端工作区构建，未上传）：**20,723,271 B**，SHA-256 `96aa8170…1a837`，debug 证书 `b2e7505f…19d93ea`（与 rc.12、rc.9 均不同；安装需先卸载旧 debug 包）；badging `versionCode='53' versionName='0.4.0-rc.13'`。
 - Contract v4 新增可选字段（rc.13）：`Text.fontFamily`（`""`/`serif`/`sans-serif`/`monospace`）、`Text.textDecorationStyle`（`""`/`solid`/`dotted`/`dashed`/`double`）、`Rect.strokeStyle`（同前）。

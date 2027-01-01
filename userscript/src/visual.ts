@@ -64,7 +64,7 @@ export interface CaptureOptions {
   riskRecord?: import("./contract-v4").ModeRiskRecord;
   envelopeStrategy?: "document" | "viewport-sequence";
   interactionState?: "visible" | "expand-all";
-  /** v0.4.0-rc.14: user toggle to thoroughly expand inner overflow scroll panels in place (rc.12 behavior) instead of appending continuation pages. */
+  /** User toggle to thoroughly expand inner overflow scroll panels in place instead of appending continuation pages. */
   thoroughScrollContainerExpansion?: boolean;
   hCap?: number;
   colorSpace?: "srgb";

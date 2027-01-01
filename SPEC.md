@@ -554,5 +554,5 @@ W16 口径说明（v4 §10.4.10 已指出两种口径并存）：§3.5 反证表
 
 ### 10.11 `v0.4.0-rc.14` 滚动容器彻底展开开关
 
-- 用户选项 `thoroughScrollContainerExpansion`（默认 false）：false=rc.13 续页；true=rc.12 原地展开内部滚动面板并释放全部溢出文字（DOM 采集后还原，warnings 记录数量）。
+- 用户选项 `thoroughScrollContainerExpansion`（默认 false）：false=保持当前可见布局并追加续页；true=原地展开内部滚动面板并释放全部溢出文字（DOM 采集后还原，warnings 记录数量）。
 - 版本四处同步 `0.4.0-rc.14` / `versionCode=54`；新增 JS 回归 4 项，TAP 387/387；JVM Core 139（1 skip）/Bridge 43/App 8；本机构建 APK 与脚本见 README §1.25。

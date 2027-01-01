@@ -3188,7 +3188,7 @@ export async function captureStructuredDocument(document: Document, options: Cap
     // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
     return await withExpandedPage(document, async (expanded) => {
       const railExpansion = expanded ? { count: 0, restore() {} } : linearizeHorizontalRailsForCapture(document);
-      // v0.4.0-rc.14 toggle: thorough in-place expansion (rc.12) vs screen-faithful continuation pages (rc.13 default).
+      // Toggle: thorough in-place panel expansion vs screen-faithful continuation pages.
       const thoroughExpansion = options.thoroughScrollContainerExpansion === true
         ? expandScrollablePanelsForCapture(document)
         : null;

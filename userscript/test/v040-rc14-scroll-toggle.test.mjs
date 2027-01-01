@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 YDW99
-// rc.14 回归：把“是否彻底展开页面中的滚动容器”做成可开关选项（默认关闭=rc.13 续页；开启=rc.12 原地展开）。
+// rc.14 回归：把“是否彻底展开页面中的滚动容器”做成可开关选项。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
@@ -53,7 +53,7 @@ test("rc.14 toggle default is off and reads persisted GM storage", () => {
   try {
     delete globalThis.GM_getValue;
     assert.equal(THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY, "thoroughScrollContainerExpansion");
-    assert.equal(thoroughScrollContainerExpansionEnabled(), false, "default keeps rc.13 continuation behavior");
+    assert.equal(thoroughScrollContainerExpansionEnabled(), false, "default keeps continuation behavior");
     const storage = installStorage({ [THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY]: true });
     try {
       assert.equal(thoroughScrollContainerExpansionEnabled(), true);
@@ -93,7 +93,7 @@ test("rc.14 menu toggle flips and persists the thorough expansion option", () =>
   }
 });
 
-test("rc.14 rc.12 in-place expansion unfolds panel, stretches backdrop, shifts bottom decorations and restores", () => {
+test("rc.14 in-place expansion unfolds panel, stretches backdrop, shifts bottom decorations and restores", () => {
   const longText = "支持正文完整内容 ".repeat(20);
   const dom = new JSDOM(`<html><body>
     <div id="panel" style="overflow-y:auto"><p>${longText}</p></div>

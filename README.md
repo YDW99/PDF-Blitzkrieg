@@ -340,14 +340,14 @@ App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖�
 - **脚本指纹**：**584,633 B**，SHA-256 **`1f3fa90470cfd9380b016911977fa6cb47422d3dc637c56eef878c1d1d2a72a3`**，git blob `d1d7d35bec9e855acb1476ffe0e355f98e8e7262`（`dist`==`raw`）。
 - **未重跑**：`clean_build`/`verify_release`/`benchmark`/安装树门禁/OSV-STR 与真机 instrumentation（`verifier/runs` 最新 425、benchmark 最新 rc.12、profile `paths` 仍 423/424）；发布前须以 ≥426 新编号整套重跑。
 
-### 1.25 `v0.4.0-rc.14`：滚动容器彻底展开开关（rc.12 原地展开 / rc.13 续页可切换）
+### 1.25 `v0.4.0-rc.14`：滚动容器彻底展开开关
 
 - **版本**：App `0.4.0-rc.14`（versionCode 54）、桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.14`、脚本 `@version 0.4.0-rc.14` / `SCRIPT_VERSION=0.4.0-rc.14`；Contract 仍为 v4。
-- **新增选项**：油猴菜单「滚动容器彻底展开：开关（默认关闭，点击切换）」，持久化 GM 键 `thoroughScrollContainerExpansion`（默认 `false` 保持 rc.13 续页方案）。
-  - 开启：语义模式捕获时调用 `expandScrollablePanelsForCapture`（rc.12 机制）——把内部 `overflow:auto/scroll` 面板原地展开到 `scrollHeight`、`overflow:visible`，同步拉高覆盖它的背景壳（`background-size:100% 100%`）并按位移下推底部绝对定位装饰/页脚，释放全部被裁剪的溢出文字；采集结束恢复原 DOM，并在 `warnings` 记录展开容器数量。
-  - 关闭：保持默认 rc.13 行为（首屏原样 + 续页克隆，不拉伸背景、不移位地标）。
-- **测试**：新增 `userscript/test/v040-rc14-scroll-toggle.test.mjs` 4 项（默认值/存储读取、菜单切换持久化、rc.12 原地展开与还原、主流程把开关传入结构化捕获）；`npm test` TAP **387/387**；`tsc --noEmit` PASS；JVM Core 139（1 skip）/ Bridge 43 / App 8。
-- **本机构建产物**：APK 20,593,010 B，SHA-256 `10b1f844…3a0e68`，debug 证书 `f4454d9c…c58892ba`；脚本 595,557 B，SHA-256 `a2618bd6…ade334c9`，与 APK 内 `res/raw` 逐字节一致。
+- **新增选项**：油猴菜单「滚动容器彻底展开：开关（点击切换）」，持久化 GM 键 `thoroughScrollContainerExpansion`（默认 `false`）。
+  - 开启：语义模式捕获时调用 `expandScrollablePanelsForCapture`——把内部 `overflow:auto/scroll` 面板原地展开到 `scrollHeight`、`overflow:visible`，同步拉高覆盖它的背景壳（`background-size:100% 100%`）并按位移下推底部绝对定位装饰/页脚，释放全部被裁剪的溢出文字；采集结束恢复原 DOM，并在 `warnings` 记录展开容器数量。
+  - 关闭：首屏保持当前可见布局，隐藏内容以续页克隆追加到分页点之后，不拉伸背景、不移位地标。
+- **测试**：新增 `userscript/test/v040-rc14-scroll-toggle.test.mjs` 4 项（默认值/存储读取、菜单切换持久化、原地展开与还原、主流程把开关传入结构化捕获）；`npm test` TAP **387/387**；`tsc --noEmit` PASS；JVM Core 139（1 skip）/ Bridge 43 / App 8。
+- **本机构建产物**：APK 20,593,010 B，SHA-256 `310e8c1e…3a0e68`，debug 证书 `f4454d9c…c58892ba`；脚本 594,944 B，SHA-256 `41792005…5346da`，与 APK 内 `res/raw` 逐字节一致。
 
 ### 2. 最新候选实测与快照证据（rc.13 + PR #7 审查修复 @ `cc22af8`，如实区分“已执行/未重跑”）
 
