@@ -7,6 +7,7 @@ import {
   boundariesOf,
   capturePageWidth,
   contentClipBox,
+  expandScrollablePanelsForCapture,
   visibleAriaHiddenTickerText,
   detectAriaHiddenContentTrap,
   expandClosedDetailsForCapture,
@@ -3104,10 +3105,12 @@ export async function captureStructuredDocument(document: Document, options: Cap
     // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
     return await withExpandedPage(document, async (expanded) => {
       const railExpansion = expanded ? { count: 0, restore() {} } : linearizeHorizontalRailsForCapture(document);
+      const panelExpansion = expandScrollablePanelsForCapture(document);
       try {
         const width = capturePageWidth(document);
         return await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload);
       } finally {
+        panelExpansion.restore();
         railExpansion.restore();
       }
     });

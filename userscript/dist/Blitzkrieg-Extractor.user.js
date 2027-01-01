@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.4.0-rc.11
+// @version      0.4.0-rc.12
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -2089,6 +2089,198 @@
         }
       }
     };
+  }
+  function expandScrollablePanelsForCapture(document2) {
+    const view = document2.defaultView;
+    const body = document2.body;
+    const root = document2.documentElement;
+    if (!view || !body || !root) return { count: 0, restore() {
+    } };
+    const computed = (element) => {
+      try {
+        return view.getComputedStyle(element);
+      } catch (e) {
+        return null;
+      }
+    };
+    const rootStyle = computed(root);
+    const bodyStyle = computed(body);
+    if (!rootStyle || !bodyStyle) return { count: 0, restore() {
+    } };
+    const clipped = (style) => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
+    if (clipped(rootStyle) || clipped(bodyStyle)) return { count: 0, restore() {
+    } };
+    const saved = [];
+    const remembered = /* @__PURE__ */ new Set();
+    const remember = (element) => {
+      if (!(element instanceof view.HTMLElement)) return null;
+      const html = element;
+      if (!remembered.has(html)) {
+        remembered.add(html);
+        saved.push({
+          element: html,
+          style: html.getAttribute("style"),
+          scrollTop: typeof html.scrollTop === "number" ? html.scrollTop : 0,
+          scrollLeft: typeof html.scrollLeft === "number" ? html.scrollLeft : 0
+        });
+      }
+      return html;
+    };
+    const setImportant = (element, properties) => {
+      const html = remember(element);
+      if (!html || !html.style) return;
+      for (const [name, value] of Object.entries(properties)) html.style.setProperty(name, value, "important");
+    };
+    const isFixed = (element) => {
+      let current = element;
+      while (current && current !== body) {
+        const style = computed(current);
+        if (style && style.position === "fixed") return true;
+        current = current.parentElement;
+      }
+      return false;
+    };
+    const candidates = Array.from(body.querySelectorAll("*")).filter((element) => {
+      const tag = element.tagName.toUpperCase();
+      if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO"].includes(tag)) return false;
+      if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
+      if (element.getAttribute(EXPAND_ATTR) !== null) return false;
+      const style = computed(element);
+      if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed" || isFixed(element)) return false;
+      const overflowY = style.overflowY || style.overflow || "";
+      if (!/(auto|scroll|overlay)/.test(overflowY)) return false;
+      const width = element.clientWidth || 0;
+      const height = element.clientHeight || 0;
+      const scrollHeight = element.scrollHeight || 0;
+      if (width < 160 || height < 100) return false;
+      if (!(scrollHeight > height + 60 && scrollHeight >= height * 1.12 && scrollHeight <= height * 6 + 400)) return false;
+      let text = "";
+      try {
+        text = (element.innerText || element.textContent || "").trim();
+      } catch (e) {
+        text = (element.textContent || "").trim();
+      }
+      return text.length >= 80;
+    });
+    const processed = [];
+    let count = 0;
+    for (const panel of candidates) {
+      if (processed.some((done) => done.contains(panel) || panel.contains(done))) continue;
+      const panelStyle = computed(panel);
+      if (!panelStyle) continue;
+      const panelRect = panel.getBoundingClientRect();
+      const viewScrollY = view.scrollY || 0;
+      const oldTop = panelRect.top + viewScrollY;
+      const oldBottom = panelRect.bottom + viewScrollY;
+      const oldHeight = panel.clientHeight || 0;
+      const targetHeight = Math.max(oldHeight, panel.scrollHeight || 0);
+      const delta = targetHeight - oldHeight;
+      if (delta < 20) continue;
+      const others = Array.from(body.querySelectorAll("*")).filter((other) => {
+        if (other === panel || other === body || other === root || panel.contains(other) || other.contains(panel)) return false;
+        const tag = other.tagName.toUpperCase();
+        if (["SCRIPT", "STYLE", "NOSCRIPT", "HTML", "HEAD"].includes(tag)) return false;
+        if (other.matches(OWN_UI) || other.closest(OWN_UI)) return false;
+        const style = computed(other);
+        if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0 || style.position !== "absolute" || isFixed(other)) return false;
+        const rect = other.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return false;
+        const hOverlap = Math.min(rect.right, panelRect.right) - Math.max(rect.left, panelRect.left);
+        return hOverlap > 0.5;
+      });
+      const backdrop = [];
+      const shifted = [];
+      for (const other of others) {
+        const rect = other.getBoundingClientRect();
+        const top = rect.top + viewScrollY;
+        const style = computed(other);
+        if (!style) continue;
+        const containsPanel = rect.left <= panelRect.left + 24 && rect.right >= panelRect.right - 24 && top <= oldTop + 48 && rect.bottom + viewScrollY >= oldBottom - 24;
+        let hasText = false;
+        try {
+          hasText = (other.innerText || "").trim().length > 0;
+        } catch (e) {
+          hasText = (other.textContent || "").trim().length > 0;
+        }
+        const background = style.backgroundImage && style.backgroundImage !== "none" || Boolean(androidColorOrNull(style.backgroundColor));
+        if (containsPanel && !hasText && background) {
+          backdrop.push(other);
+          continue;
+        }
+        if (top >= oldBottom - 90 && !hasText) {
+          shifted.push(other);
+          continue;
+        }
+        if (top >= oldBottom - 90) shifted.push(other);
+      }
+      try {
+        setImportant(panel, {
+          height: `${targetHeight}px`,
+          "max-height": "none",
+          overflow: "visible",
+          "overflow-x": "visible",
+          "overflow-y": "visible"
+        });
+        const htmlPanel = remember(panel);
+        if (htmlPanel) htmlPanel.scrollTop = 0;
+        for (const shell of backdrop) {
+          const style = computed(shell);
+          const rect = shell.getBoundingClientRect();
+          if (!style) continue;
+          const properties = { height: `${rect.height + delta}px` };
+          if ((style.backgroundImage || "").includes("url(")) properties["background-size"] = "100% 100%";
+          setImportant(shell, properties);
+        }
+        for (const item of shifted) {
+          if (shifted.some((other) => other !== item && other.contains(item))) continue;
+          if (backdrop.some((shell) => shell.contains(item))) continue;
+          const style = computed(item);
+          if (!style) continue;
+          const topValue = Number.parseFloat(style.top);
+          if (Number.isFinite(topValue)) {
+            setImportant(item, { top: `${topValue + delta}px` });
+            continue;
+          }
+          const bottomValue = Number.parseFloat(style.bottom);
+          if (Number.isFinite(bottomValue)) {
+            setImportant(item, { bottom: `${bottomValue - delta}px` });
+            continue;
+          }
+          setImportant(item, { transform: `translateY(${delta}px)` });
+        }
+        processed.push(panel);
+        count++;
+      } catch (e) {
+      }
+    }
+    void body.getBoundingClientRect();
+    let restored = false;
+    return {
+      count,
+      restore: () => {
+        if (restored) return;
+        restored = true;
+        for (let index = saved.length - 1; index >= 0; index--) {
+          const item = saved[index];
+          try {
+            if (item.style === null) item.element.removeAttribute("style");
+            else item.element.setAttribute("style", item.style);
+          } catch (e) {
+          }
+          try {
+            item.element.scrollTop = item.scrollTop;
+            item.element.scrollLeft = item.scrollLeft;
+          } catch (e) {
+          }
+        }
+      }
+    };
+  }
+  function androidColorOrNull(value) {
+    if (!value) return null;
+    const color = String(value).trim().toLowerCase();
+    if (!color || color === "transparent" || color === "rgba(0, 0, 0, 0)") return null;
+    return color;
   }
   function expandClosedDetailsForCapture(document2, limit = 500) {
     const selected = Array.from(document2.querySelectorAll("details:not([open])")).slice(0, Math.max(0, limit));
@@ -6417,10 +6609,12 @@ ${JSON.stringify(items)}`;
       return await withExpandedPage(document2, async (expanded) => {
         const railExpansion = expanded ? { count: 0, restore() {
         } } : linearizeHorizontalRailsForCapture(document2);
+        const panelExpansion = expandScrollablePanelsForCapture(document2);
         try {
           const width = capturePageWidth(document2);
           return await captureStructuredDocumentExpanded(document2, options, expanded, width, fontPreload);
         } finally {
+          panelExpansion.restore();
           railExpansion.restore();
         }
       });
@@ -10210,7 +10404,7 @@ ${JSON.stringify(l.fragments)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.4.0-rc.11";
+  var SCRIPT_VERSION = "0.4.0-rc.12";
   var MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
   var STYLE_ID = "pdf-blitzkrieg-style";
@@ -11328,7 +11522,7 @@ ${JSON.stringify(l.fragments)}`;
         case "TRUSTED_SURFACE_UNAVAILABLE":
           return "\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u53D7\u4FE1\u4EFB\u6805\u683C\u622A\u56FE\u9762\uFF0C\u4E0D\u80FD\u627F\u8BFA U_ref \u89C6\u89C9\u539F\u6837\uFF1A\u8BF7\u5728\u6269\u5C55/\u8C03\u8BD5\u534F\u8BAE\u5165\u53E3\u4F7F\u7528\uFF0C\u6216\u663E\u5F0F\u6539\u9009\u8BED\u4E49\u6A21\u5F0F";
         case "UNSUPPORTED_CONTRACT_VERSION":
-          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.11 \u53CA\u4EE5\u4E0A";
+          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.12 \u53CA\u4EE5\u4E0A";
         default:
           return `\u751F\u6210\u5931\u8D25\uFF1A${code.slice(0, 90)}`;
       }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 YDW99
-// rc.5 修复回归：① 内部 App 滚动壳展开后横向宽度从 viewport 回落导致携程右列被切；② 四处版本字段同步（当前版本 0.4.0-rc.11）。
+// rc.5 修复回归：① 内部 App 滚动壳展开后横向宽度从 viewport 回落导致携程右列被切；② 四处版本字段同步（当前版本 0.4.0-rc.12）。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -10,7 +10,7 @@ import mainMod from "./.build/main.cjs";
 import structured from "./.build/structured.cjs";
 import contract from "./.build/contract-v4.cjs";
 
-const { capturePageWidth, expandScrollContainers, withExpandedPage, linearizeHorizontalRailsForCapture } = visual;
+const { capturePageWidth, expandScrollContainers, withExpandedPage, linearizeHorizontalRailsForCapture, expandScrollablePanelsForCapture } = visual;
 const { normalizeFontGlyphs } = contract;
 
 function box(left, top, width, height) {
@@ -194,7 +194,7 @@ test("nested SPA app-shell clipping ancestors expand, widen and reset shifted sc
   dom.window.close();
 });
 
-test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VERSION, @version/package.json and SCRIPT_VERSION all equal 0.4.0-rc.11", () => {
+test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VERSION, @version/package.json and SCRIPT_VERSION all equal 0.4.0-rc.12", () => {
   const root = new URL("..", import.meta.url).pathname;
   const repo = new URL("../..", import.meta.url).pathname;
   const pkg = JSON.parse(fs.readFileSync(root + "package.json", "utf8"));
@@ -205,20 +205,20 @@ test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VER
   const jobStore = fs.readFileSync(repo + "bridge/src/main/java/dev/pdfblitzkrieg/bridge/JobStore.kt", "utf8");
   const prof = JSON.parse(fs.readFileSync(repo + "verifier/releases/v0.4.0-rc.1.json", "utf8"));
 
-  assert.equal(pkg.version, "0.4.0-rc.11");
-  assert.equal(lock.version, "0.4.0-rc.11");
-  assert.equal(lock.packages[""].version, "0.4.0-rc.11");
-  assert.ok(meta.includes("@version      0.4.0-rc.11"));
-  assert.equal(mainMod.SCRIPT_VERSION, "0.4.0-rc.11");
-  assert.ok(mainSrc.includes('export const SCRIPT_VERSION = "0.4.0-rc.11";'));
-  assert.ok(gradle.includes('versionName = "0.4.0-rc.11"'));
-  assert.ok(gradle.includes("versionCode = 51"));
-  assert.ok(jobStore.includes('const val EXPECTED_SCRIPT_VERSION = "0.4.0-rc.11"'));
-  assert.equal(prof.script.version, "0.4.0-rc.11");
-  assert.equal(prof.appVersion, "0.4.0-rc.11");
-  assert.equal(prof.versionCode, 51);
-  assert.equal(prof.apk.versionCode, "51");
-  assert.equal(prof.apk.appVersion, "0.4.0-rc.11");
+  assert.equal(pkg.version, "0.4.0-rc.12");
+  assert.equal(lock.version, "0.4.0-rc.12");
+  assert.equal(lock.packages[""].version, "0.4.0-rc.12");
+  assert.ok(meta.includes("@version      0.4.0-rc.12"));
+  assert.equal(mainMod.SCRIPT_VERSION, "0.4.0-rc.12");
+  assert.ok(mainSrc.includes('export const SCRIPT_VERSION = "0.4.0-rc.12";'));
+  assert.ok(gradle.includes('versionName = "0.4.0-rc.12"'));
+  assert.ok(gradle.includes("versionCode = 52"));
+  assert.ok(jobStore.includes('const val EXPECTED_SCRIPT_VERSION = "0.4.0-rc.12"'));
+  assert.equal(prof.script.version, "0.4.0-rc.12");
+  assert.equal(prof.appVersion, "0.4.0-rc.12");
+  assert.equal(prof.versionCode, 52);
+  assert.equal(prof.apk.versionCode, "52");
+  assert.equal(prof.apk.appVersion, "0.4.0-rc.12");
 });
 
 test("rc.11 horizontal carousel in normally scrolling document is not expanded as a page shell", () => {
@@ -388,5 +388,61 @@ test("rc.11 absolute-position-only page with collapsed body height captures via 
   assert.ok(block, "collapsed body page still yields a layout page");
   assert.ok(block.sourceHeight >= 210, `descendant bounding boxes must supply the height, got ${block.sourceHeight}`);
   assert.ok(block.elements.some(e => e.type === "text" && e.text.includes("绝对定位正文")));
+  dom.window.close();
+});
+
+test("rc.12 inner scroll panel expands to full scroll height, stretches backdrop, shifts bottom decorations and restores", () => {
+  const longText = "支持正文完整内容 ".repeat(20);
+  const dom = new JSDOM(`<html><body>
+    <div id="panel" style="overflow-y:auto"><p>${longText}</p></div>
+    <div id="backdrop" style="position:absolute;background-image:url(https://example.test/paper.gif)"></div>
+    <div id="deco" style="position:absolute"></div>
+    <div id="footer" style="position:absolute">底部导航</div>
+  </body></html>`, { pretendToBeVisual: true });
+  const win = dom.window, doc = win.document;
+  const panel = doc.getElementById("panel"), backdrop = doc.getElementById("backdrop");
+  const deco = doc.getElementById("deco"), footer = doc.getElementById("footer");
+  setMetrics(win, { innerWidth: 800, innerHeight: 600 });
+  setMetrics(doc.documentElement, { clientWidth: 800, clientHeight: 600, scrollWidth: 800, scrollHeight: 1200 });
+  setMetrics(doc.body, { clientWidth: 800, clientHeight: 600, scrollWidth: 800, scrollHeight: 1200 });
+  doc.documentElement.getBoundingClientRect = () => box(0, 0, 800, 1200);
+  doc.body.getBoundingClientRect = () => box(0, 0, 800, 1200);
+  panel.getBoundingClientRect = () => box(100, 100, 300, 200);
+  setMetrics(panel, { clientWidth: 300, clientHeight: 200, scrollWidth: 300, scrollHeight: 420 });
+  backdrop.getBoundingClientRect = () => box(90, 80, 320, 250);
+  setMetrics(backdrop, { clientWidth: 320, clientHeight: 250, scrollWidth: 320, scrollHeight: 250 });
+  deco.getBoundingClientRect = () => box(120, 250, 100, 70);
+  footer.getBoundingClientRect = () => box(100, 340, 300, 40);
+  mockStyle(win, (node) => {
+    if (node === panel) {
+      return { display: "block", visibility: "visible", opacity: "1", position: "static", overflowY: "auto", overflowX: "hidden", overflow: "auto hidden" };
+    }
+    if (node === backdrop || node === deco || node === footer) {
+      return {
+        display: "block", visibility: "visible", opacity: "1", position: "absolute", top: `${node.getBoundingClientRect().top}px`,
+        backgroundImage: node === backdrop ? "url(https://example.test/paper.gif)" : "none",
+        backgroundColor: "rgba(0, 0, 0, 0)", backgroundSize: "auto", overflowX: "visible", overflowY: "visible",
+      };
+    }
+    return { display: "block", visibility: "visible", opacity: "1", position: "static", overflowX: "visible", overflowY: "visible", overflow: "visible" };
+  });
+  const originalPanel = panel.getAttribute("style");
+  const originalBackdrop = backdrop.getAttribute("style");
+  const exp = expandScrollablePanelsForCapture(doc);
+  try {
+    assert.equal(exp.count, 1);
+    assert.equal(panel.style.getPropertyValue("height"), "420px", "panel unfolds to scrollHeight");
+    assert.equal(panel.style.getPropertyValue("overflow"), "visible");
+    assert.equal(backdrop.style.getPropertyValue("height"), "470px", "backdrop grows by the 220px delta");
+    assert.equal(backdrop.style.getPropertyValue("background-size"), "100% 100%");
+    assert.equal(deco.style.getPropertyValue("top"), "470px", "bottom decoration pushed down by delta");
+    assert.equal(footer.style.getPropertyValue("top"), "560px", "footer absolute bar pushed down by delta");
+  } finally {
+    exp.restore();
+  }
+  assert.equal(panel.getAttribute("style"), originalPanel);
+  assert.equal(backdrop.getAttribute("style"), originalBackdrop);
+  assert.equal(deco.getAttribute("style"), "position:absolute");
+  assert.equal(footer.getAttribute("style"), "position:absolute");
   dom.window.close();
 });

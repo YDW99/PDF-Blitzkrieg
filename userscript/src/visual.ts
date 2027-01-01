@@ -913,6 +913,201 @@ export function linearizeHorizontalRailsForCapture(document: Document): Horizont
   };
 }
 
+export interface ScrollablePanelExpansion {
+  count: number;
+  restore: () => void;
+}
+
+/**
+ * v0.4.0-rc.12 inner scroll panels (CSS Zen Garden 110: #zen-supporting is a 630px
+ * overflow:auto box holding 1162px of article + footer links). Screen capture clips the hidden
+ * remainder; print output should keep it. Expand such panels to their scroll height, stretch the
+ * opaque backdrop shell that sits behind the panel, and push bottom-anchored absolute decorations
+ * and footer bars down by the same delta so nothing overlaps. In-flow content below the panel
+ * shifts naturally. The DOM is restored after capture.
+ */
+export function expandScrollablePanelsForCapture(document: Document): ScrollablePanelExpansion {
+  const view = document.defaultView;
+  const body = document.body;
+  const root = document.documentElement;
+  if (!view || !body || !root) return { count: 0, restore() {} };
+  const computed = (element: Element): CSSStyleDeclaration | null => {
+    try { return view.getComputedStyle(element); } catch { return null; }
+  };
+  const rootStyle = computed(root);
+  const bodyStyle = computed(body);
+  if (!rootStyle || !bodyStyle) return { count: 0, restore() {} };
+  const clipped = (style: CSSStyleDeclaration): boolean => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
+  if (clipped(rootStyle) || clipped(bodyStyle)) return { count: 0, restore() {} };
+  type Saved = { element: HTMLElement; style: string | null; scrollTop: number; scrollLeft: number };
+  const saved: Saved[] = [];
+  const remembered = new Set<HTMLElement>();
+  const remember = (element: Element): HTMLElement | null => {
+    if (!(element instanceof view.HTMLElement)) return null;
+    const html = element as HTMLElement;
+    if (!remembered.has(html)) {
+      remembered.add(html);
+      saved.push({
+        element: html, style: html.getAttribute("style"),
+        scrollTop: typeof html.scrollTop === "number" ? html.scrollTop : 0,
+        scrollLeft: typeof html.scrollLeft === "number" ? html.scrollLeft : 0,
+      });
+    }
+    return html;
+  };
+  const setImportant = (element: Element, properties: Record<string, string>): void => {
+    const html = remember(element);
+    if (!html || !html.style) return;
+    for (const [name, value] of Object.entries(properties)) html.style.setProperty(name, value, "important");
+  };
+  const isFixed = (element: Element): boolean => {
+    let current: Element | null = element;
+    while (current && current !== body) {
+      const style = computed(current);
+      if (style && style.position === "fixed") return true;
+      current = current.parentElement;
+    }
+    return false;
+  };
+  const candidates = Array.from(body.querySelectorAll("*")).filter(element => {
+    const tag = element.tagName.toUpperCase();
+    if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO"].includes(tag)) return false;
+    if (element.matches(OWN_UI) || element.closest(OWN_UI) ||
+      element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
+    if (element.getAttribute(EXPAND_ATTR) !== null) return false;
+    const style = computed(element);
+    if (!style || style.display === "none" || style.visibility === "hidden" ||
+      Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed" || isFixed(element)) return false;
+    const overflowY = style.overflowY || style.overflow || "";
+    if (!/(auto|scroll|overlay)/.test(overflowY)) return false;
+    const width = element.clientWidth || 0;
+    const height = element.clientHeight || 0;
+    const scrollHeight = element.scrollHeight || 0;
+    if (width < 160 || height < 100) return false;
+    if (!(scrollHeight > height + 60 && scrollHeight >= height * 1.12 && scrollHeight <= height * 6 + 400)) return false;
+    let text = "";
+    try { text = ((element as HTMLElement).innerText || element.textContent || "").trim(); } catch { text = (element.textContent || "").trim(); }
+    return text.length >= 80;
+  });
+  const processed: Element[] = [];
+  let count = 0;
+  for (const panel of candidates) {
+    if (processed.some(done => done.contains(panel) || panel.contains(done))) continue;
+    const panelStyle = computed(panel);
+    if (!panelStyle) continue;
+    const panelRect = panel.getBoundingClientRect();
+    const viewScrollY = view.scrollY || 0;
+    const oldTop = panelRect.top + viewScrollY;
+    const oldBottom = panelRect.bottom + viewScrollY;
+    const oldHeight = panel.clientHeight || 0;
+    const targetHeight = Math.max(oldHeight, panel.scrollHeight || 0);
+    const delta = targetHeight - oldHeight;
+    if (delta < 20) continue;
+    // Collect absolute overlays/decorations BEFORE mutating layout so all rects are comparable.
+    const others = Array.from(body.querySelectorAll("*")).filter(other => {
+      if (other === panel || other === body || other === root || panel.contains(other) || other.contains(panel)) return false;
+      const tag = other.tagName.toUpperCase();
+      if (["SCRIPT", "STYLE", "NOSCRIPT", "HTML", "HEAD"].includes(tag)) return false;
+      if (other.matches(OWN_UI) || other.closest(OWN_UI)) return false;
+      const style = computed(other);
+      if (!style || style.display === "none" || style.visibility === "hidden" ||
+        Number.parseFloat(style.opacity || "1") === 0 || style.position !== "absolute" || isFixed(other)) return false;
+      const rect = other.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return false;
+      const hOverlap = Math.min(rect.right, panelRect.right) - Math.max(rect.left, panelRect.left);
+      return hOverlap > 0.5;
+    });
+    const backdrop: Element[] = [];
+    const shifted: Element[] = [];
+    for (const other of others) {
+      const rect = other.getBoundingClientRect();
+      const top = rect.top + viewScrollY;
+      const style = computed(other);
+      if (!style) continue;
+      const containsPanel = rect.left <= panelRect.left + 24 && rect.right >= panelRect.right - 24 &&
+        top <= oldTop + 48 && rect.bottom + viewScrollY >= oldBottom - 24;
+      let hasText = false;
+      try { hasText = ((other as HTMLElement).innerText || "").trim().length > 0; } catch { hasText = (other.textContent || "").trim().length > 0; }
+      const background = (style.backgroundImage && style.backgroundImage !== "none") ||
+        Boolean(androidColorOrNull(style.backgroundColor));
+      if (containsPanel && !hasText && background) {
+        backdrop.push(other);
+        continue;
+      }
+      if (top >= oldBottom - 90 && !hasText) {
+        shifted.push(other);
+        continue;
+      }
+      // Text-bearing absolute elements anchored below the panel (footer/nav bars) also move.
+      if (top >= oldBottom - 90) shifted.push(other);
+    }
+    try {
+      setImportant(panel, {
+        height: `${targetHeight}px`, "max-height": "none", overflow: "visible",
+        "overflow-x": "visible", "overflow-y": "visible",
+      });
+      const htmlPanel = remember(panel);
+      if (htmlPanel) htmlPanel.scrollTop = 0;
+      for (const shell of backdrop) {
+        const style = computed(shell);
+        const rect = shell.getBoundingClientRect();
+        if (!style) continue;
+        const properties: Record<string, string> = { height: `${rect.height + delta}px` };
+        if ((style.backgroundImage || "").includes("url(")) properties["background-size"] = "100% 100%";
+        setImportant(shell, properties);
+      }
+      for (const item of shifted) {
+        if (shifted.some(other => other !== item && other.contains(item))) continue;
+        if (backdrop.some(shell => shell.contains(item))) continue;
+        const style = computed(item);
+        if (!style) continue;
+        const topValue = Number.parseFloat(style.top);
+        if (Number.isFinite(topValue)) {
+          setImportant(item, { top: `${topValue + delta}px` });
+          continue;
+        }
+        const bottomValue = Number.parseFloat(style.bottom);
+        if (Number.isFinite(bottomValue)) {
+          setImportant(item, { bottom: `${bottomValue - delta}px` });
+          continue;
+        }
+        setImportant(item, { transform: `translateY(${delta}px)` });
+      }
+      processed.push(panel);
+      count++;
+    } catch {
+      // Best effort: restore still runs if a host rejects inline styles.
+    }
+  }
+  void body.getBoundingClientRect();
+  let restored = false;
+  return {
+    count,
+    restore: () => {
+      if (restored) return;
+      restored = true;
+      for (let index = saved.length - 1; index >= 0; index--) {
+        const item = saved[index];
+        try {
+          if (item.style === null) item.element.removeAttribute("style");
+          else item.element.setAttribute("style", item.style);
+        } catch { /* detached node */ }
+        try {
+          item.element.scrollTop = item.scrollTop;
+          item.element.scrollLeft = item.scrollLeft;
+        } catch { /* detached node */ }
+      }
+    },
+  };
+}
+
+function androidColorOrNull(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const color = String(value).trim().toLowerCase();
+  if (!color || color === "transparent" || color === "rgba(0, 0, 0, 0)") return null;
+  return color;
+}
+
 export interface ExpandedDetailsHandle {
   count: number;
   restore: () => void;

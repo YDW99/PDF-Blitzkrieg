@@ -441,7 +441,7 @@ test("RED-08 / ROB-57: metadata and globals drop notification grant, redundant c
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   const meta = await readFile(new URL("../src/meta.js", import.meta.url), "utf8");
   const globals = await readFile(new URL("../src/globals.d.ts", import.meta.url), "utf8");
-  assert.equal(pkg.version, "0.4.0-rc.11");
+  assert.equal(pkg.version, "0.4.0-rc.12");
   assert.ok(meta.includes(`@version      ${pkg.version}`));
   assert.ok(meta.includes("// @noframes"));
   assert.ok(!meta.includes("GM_notification") && !globals.includes("GM_notification"));
