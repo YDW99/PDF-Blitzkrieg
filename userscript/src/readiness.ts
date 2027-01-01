@@ -340,6 +340,26 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
     // text until their JavaScript boots. Wait for those placeholders to disappear before
     // scrolling, otherwise the capture documents the unhydrated skeleton.
     await waitForHydration();
+    // Bounded webfont gate: font-display:swap text re-wraps when the webfont arrives, so
+    // measuring heights/boundaries before document.fonts.ready yields stale line breaks.
+    const fontSet = (document as Document & { fonts?: { status?: string; ready?: Promise<unknown> } }).fonts;
+    if (fontSet && fontSet.ready && fontSet.status !== "loaded") {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          clearInterval(poll);
+          resolve();
+        };
+        const remaining = Math.max(0, options.budgetMs - (Date.now() - started - hydrationSpent));
+        const timer = setTimeout(finish, Math.min(2_500, remaining));
+        const poll = setInterval(() => { if (options.shouldCancel()) finish(); }, 100);
+        fontSet.ready!.then(finish, finish);
+      });
+      if (options.shouldCancel()) throw new Error("CANCELLED");
+    }
     let previousHeight = heightOf(document);
     let endReachedRounds = 0;
     if (originalY !== 0) instantScroll(document, view, originalX, 0);

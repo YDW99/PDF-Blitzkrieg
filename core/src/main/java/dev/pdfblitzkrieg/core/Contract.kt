@@ -207,7 +207,9 @@ object Limits {
 private val supportedColor = Regex("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
 private val TEXT_DECORATION_TOKENS = setOf("underline", "line-through")
 private val supportedDestinationId = Regex("^[A-Za-z0-9._:-]{1,128}$")
-private val supportedUriSchemes = setOf("http", "https")
+private val supportedUriSchemes = setOf("http", "https", "mailto", "tel")
+private val MAILTO_FORBIDDEN_RE = Regex("(?i)%0d|%0a|%00")
+private val TEL_NUMBER_RE = Regex("^[+0-9()*#.\\-]{3,40}$")
 private val supportedImageMimes = setOf("image/png", "image/jpeg", "image/webp")
 
 internal fun strictIntegerValue(raw: Any?, field: String): Int {
@@ -293,7 +295,7 @@ internal fun validateSourceRect(rect: SourceRect, layout: Block.Layout) {
     }
 }
 
-private fun validateLinkAction(action: LayoutAction) {
+internal fun validateLinkAction(action: LayoutAction) {
     when (action) {
         is LayoutAction.GoTo -> if (!supportedDestinationId.matches(action.destinationId)) {
             throw ContractException("Invalid structured destination id")
@@ -308,11 +310,25 @@ private fun validateLinkAction(action: LayoutAction) {
                 throw ContractException("Invalid structured link URI")
             }
             val scheme = parsed.scheme?.lowercase()
-            if (scheme !in supportedUriSchemes || !parsed.isAbsolute || parsed.schemeSpecificPart.isNullOrBlank() ||
-                (scheme in supportedUriSchemes && parsed.host.isNullOrBlank()) ||
-                parsed.userInfo != null || parsed.port > 65_535) {
-                throw ContractException("Unsupported structured link URI")
+            val ok = when (scheme) {
+                "http", "https" -> parsed.isAbsolute && !parsed.rawSchemeSpecificPart.isNullOrBlank() &&
+                    !parsed.host.isNullOrBlank() && parsed.userInfo == null && parsed.port in -1..65_535
+                "mailto" -> {
+                    // mailto is an opaque URI (host == null): inspect the raw scheme-specific part so
+                    // percent-encoded CR/LF/NUL cannot hide as decoded whitespace.
+                    val ssp = parsed.rawSchemeSpecificPart.orEmpty()
+                    val qIndex = ssp.indexOf('?')
+                    val addr = if (qIndex >= 0) ssp.substring(0, qIndex) else ssp
+                    val query = if (qIndex >= 0) ssp.substring(qIndex + 1) else ""
+                    parsed.isAbsolute && parsed.rawFragment == null && addr.isNotBlank() && addr.contains("@") && !addr.contains("/") &&
+                        !MAILTO_FORBIDDEN_RE.containsMatchIn(ssp) &&
+                        query.all { it.code > 0x20 && it.code != 0x7f } && parsed.userInfo == null
+                }
+                "tel" -> parsed.isAbsolute && parsed.rawFragment == null &&
+                    TEL_NUMBER_RE.matches(parsed.rawSchemeSpecificPart.orEmpty()) && parsed.userInfo == null
+                else -> false
             }
+            if (!ok) throw ContractException("Unsupported structured link URI")
         }
     }
 }

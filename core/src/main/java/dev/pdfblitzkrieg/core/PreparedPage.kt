@@ -68,13 +68,19 @@ internal fun structuredTransform(
     sourceHeight: Float,
     geometry: PageGeometry,
 ): StructuredTransform {
-    // INV-4: ordinary slices keep contentWidth / sourceWidth regardless of slice height. A legacy
-    // or external over-tall slice (sourceHeight * scale > contentHeight) scales down uniformly so
-    // its bottom is never silently clipped and text/link/form/outline geometry share one transform.
-    val scale = minOf(geometry.contentWidth / sourceWidth, geometry.contentHeight / sourceHeight)
+    // INV-4: ordinary slices keep contentWidth / sourceWidth regardless of slice height. Earlier
+    // builds used min(widthScale, heightScale) per slice, which shrank a page whose slice exceeded
+    // the page height in isolation and made the same source bitmap change width from page to page.
+    // The JS slice planner now hard-caps every normal slice within contentHeight, so a slice that
+    // fits at the constant width scale (0.2% tolerance for float/pt rounding) keeps left aligned to
+    // contentLeft. A legacy or external over-tall slice (sourceHeight * widthScale > contentHeight
+    // beyond tolerance) still scales down uniformly so its bottom is never silently clipped.
+    val widthScale = geometry.contentWidth / sourceWidth
+    val fitsAtWidthScale = sourceHeight * widthScale <= geometry.contentHeight * 1.002f
+    val scale = if (fitsAtWidthScale) widthScale else minOf(widthScale, geometry.contentHeight / sourceHeight)
     val width = sourceWidth * scale
     val height = sourceHeight * scale
-    val left = geometry.contentLeft + (geometry.contentWidth - width) / 2f
+    val left = if (fitsAtWidthScale) geometry.contentLeft else geometry.contentLeft + (geometry.contentWidth - width) / 2f
     val top = geometry.contentTop
     val clipRight = minOf(left + width, geometry.contentRight)
     val clipBottom = minOf(top + height, geometry.contentBottom)
@@ -527,7 +533,7 @@ private fun drawTextDecorationSegment(
  * Complex scripts (RTL, combining marks, Indic/Arabic shaping, emoji) keep the single-run path
  * so HarfBuzz shaping stays intact.
  */
-internal fun usesSimpleGlyphAdvances(text: String): Boolean {
+internal fun usesSimpleGlyphAdvances(text: String, paint: Paint? = null): Boolean {
     if (text.length < 2 || text.length > 512) return false
     for (ch in text) {
         val code = ch.code
@@ -537,6 +543,10 @@ internal fun usesSimpleGlyphAdvances(text: String): Boolean {
             code in 0x0E00..0x0E7F || code in 0x200B..0x200F || code in 0x202A..0x202E ||
             code in 0x2060..0x206F || code in 0xFE00..0xFE0F || code == 0xFEFF
         ) return false
+        // The bundled CFF face has no glyph for some symbols (① ✓ ★ ⌘ …). Drawing those one by
+        // one falls back per glyph while width measurement may use a different fallback advance,
+        // so a missing glyph anywhere in the run keeps the single shaped drawText path.
+        if (paint != null && ch != ' ' && !paint.hasGlyph(ch.code.toString())) return false
     }
     return true
 }
@@ -549,13 +559,12 @@ private const val MAX_FIT_RATIO = 1.7f
 internal fun exactGlyphAdvances(text: String, paint: Paint): FloatArray? {
     val widths = FloatArray(text.length)
     val tracking = paint.letterSpacing * paint.textSize
-    val measurePaint = Paint(paint.flags)
+    // Copy the whole paint so every property that affects glyph advances (fake bold, skew,
+    // flags, typeface variation, feature settings…) is preserved; only tracking is zeroed while
+    // measuring and added back per character below.
+    val measurePaint = Paint(paint)
     try {
-        measurePaint.typeface = paint.typeface
-        measurePaint.hinting = paint.hinting
         measurePaint.letterSpacing = 0f
-        measurePaint.textScaleX = paint.textScaleX
-        measurePaint.fontFeatureSettings = paint.fontFeatureSettings
         measurePaint.textSize = paint.textSize * ADVANCE_MEASURE_SCALE
         val measured = measurePaint.getTextWidths(text, widths)
         if (measured <= 0) return null
@@ -563,13 +572,19 @@ internal fun exactGlyphAdvances(text: String, paint: Paint): FloatArray? {
         measurePaint.reset()
     }
     var total = 0f
+    val minAdvance = paint.textSize * 0.08f
     for (index in widths.indices) {
         val advance = widths[index] / ADVANCE_MEASURE_SCALE + tracking
         if (!advance.isFinite() || advance < 0f) return null
+        // A collapsed ligature/zero advance for a visible glyph means per-glyph drawText would
+        // overprint neighbours (or hasGlyph fallback width disagrees); decline and shape the run.
+        val ch = text[index]
+        if (ch != ' ' && ch != '\u00A0' && (advance <= 0f || advance < minAdvance)) return null
         widths[index] = advance
         total += advance
     }
-    return if (total > 0f) widths else null
+    if (total <= 0f) return null
+    return widths
 }
 
 /**
@@ -584,7 +599,7 @@ internal fun drawWithExactGlyphPositions(
     paint: Paint,
     targetWidth: Float = 0f,
 ): Float? {
-    if (!usesSimpleGlyphAdvances(text)) return null
+    if (!usesSimpleGlyphAdvances(text, paint)) return null
     val advances = exactGlyphAdvances(text, paint) ?: return null
     // Trailing spaces (including inline-gap spaces appended by the collector) are not part of
     // the browser's visible run box: fit only the visible glyphs and advance the spaces un-fitted.

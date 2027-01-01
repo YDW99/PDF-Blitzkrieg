@@ -117,6 +117,34 @@ export function normalizeHttpUrl(url: URL): string | null {
   return href;
 }
 
+/**
+ * Normalize a link ACTION uri (not meta.sourceUrl): http(s) keep the full component encoding,
+ * mailto:/tel: are accepted as opaque URIs with strict, injection-resistant forms, every other
+ * scheme (javascript:, data:, file:, intent:, content:…) is rejected.
+ */
+export function normalizeLinkActionUri(url: URL): string | null {
+  if (url.protocol === "http:" || url.protocol === "https:") return normalizeHttpUrl(url);
+  if (url.username || url.password || url.hash) return null;
+  if (url.protocol === "mailto:") {
+    const cleanPath = encodeUriComponentSafe(url.pathname, URI_PATH_SAFE);
+    if (!cleanPath || !cleanPath.includes("@") || cleanPath.includes("/")) return null;
+    const query = url.search ? encodeUriComponentSafe(url.search.slice(1), URI_QUERY_SAFE) : "";
+    if (query === null) return null;
+    const out = `mailto:${cleanPath}${url.search ? `?${query}` : ""}`;
+    // Refuse encoded CR/LF/NUL and raw controls/spaces: blocks SMTP header injection such as
+    // mailto:x@y.com?subject=a%0d%0aBcc:attacker@evil.com.
+    if (/[\u0000-\u0020\u007f]/i.test(out) || /%0d|%0a|%00/i.test(out)) return null;
+    return out.length <= MAX_URI_CHARS ? out : null;
+  }
+  if (url.protocol === "tel:") {
+    const rawNumber = url.pathname;
+    if (!/^[+0-9()*#.\-]{3,40}$/.test(rawNumber)) return null;
+    const out = `tel:${rawNumber}`;
+    return out.length <= MAX_URI_CHARS ? out : null;
+  }
+  return null;
+}
+
 export function safeSourceUrl(value: string): string {
   try {
     const u = new URL(value || "");

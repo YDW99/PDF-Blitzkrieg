@@ -565,3 +565,12 @@ W16 口径说明（v4 §10.4.10 已指出两种口径并存）：§3.5 反证表
 - **连字**：`newPdfTextPaint()`/`PDF_TEXT_NO_LIGATURES` 在结构化/视觉/表单/advance 测量 paint 禁用 `liga/clig/dlig/hlig`；新增 `LigatureDisableTest`。
 - **Font Awesome**：空值控件保留静态 placeholder（#147 互斥仅对非空值）；允许 href 内部空格并归一化 `%20`（9 个 Google Maps 链接恢复，链接 51→60）。`mailto:`/`tel:` 按既有安全契约继续拒绝。
 - **版本与测试**：版本同步 `0.4.0-rc.15` / `versionCode=55`；TAP **391/391**；JVM Core **140**（1 skip）/Bridge 43/App 8；脚本 596,919 B / SHA-256 `0013fa0f…ea0a19`，APK 20,593,354 B / SHA-256 `5b0e4b82…1d41a2`。
+
+### 10.13 `v0.4.0-rc.16`：rc.15 残余缺陷报告有效方案落地
+
+- **行带切分**：`visual.ts:textNodeLines` 由逐行二分改为 `getClientRects()` 按 centerY 聚类行带 + 字符游标分带，过滤 `::first-letter` 超高框；文本/矩形同源，修复 #216/#219 跳行。
+- **恒定缩放**：`structured.ts` 切片规划加入 `hardCapHeight` 硬上限并优先在保护段边界拆块，超预算仍截断并保持 `truncated=true`；Kotlin `structuredTransform` 正常切片恒用 `widthScale=contentWidth/sourceWidth`、左缘 `contentLeft`，仅对超高 >0.2% 外部切片保留等比缩小居中兜底。
+- **防御性修复**：缺字 `hasGlyph` 回退整段 shaping；`exactGlyphAdvances` 完整复制 `Paint` 属性并在异常 advance 时回退；实色底 fallback 只按 `meanA<6` 判空白且不重复叠半透明底色；`root-scroll` 用 `position:relative` + 清零四边偏移；`preparePage` 有界可取消等待 `document.fonts.ready`。
+- **链接**：安全支持 `mailto:`/`tel:`（`normalizeLinkActionUri` + Kotlin scheme 分支校验，拒绝 userinfo/fragment/控制符/注入形式）；可见性纳入可见 aria-hidden 跑马灯文本，不再丢弃 `pointer-events:none` 可见链接，保留 `aria-disabled` 跳过；同页锚点忽略 query，零尺寸 `<a id>` 目标合法。
+- **未纳入**：§8 F.1–F.3、§6.2/6.3 契约扩展、§6.4 页码开关、§9.2/9.3 策略项、§7.4 native `droppedFragments` 统计、§9.4 structured 入口双保险、`pdf_blitzkrieg_qc.py` 接入发版抽检；理由为需扩展 Contract/原生实现或超出零回归边界。
+- **版本与测试**：版本同步 `0.4.0-rc.16` / `versionCode=56`；TAP **396/396**；JVM Core **142**（1 skip）/Bridge 43/App 8；脚本 602,253 B / SHA-256 `83b7bbe1…d75d6`，APK 20,595,602 B / SHA-256 `36ac9a98…fe211`。

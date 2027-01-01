@@ -1,17 +1,17 @@
 {
-  "release": "v0.4.0-rc.15",
-  "appVersion": "0.4.0-rc.15",
-  "versionCode": 55,
+  "release": "v0.4.0-rc.16",
+  "appVersion": "0.4.0-rc.16",
+  "versionCode": 56,
   "packageName": "dev.pdfblitzkrieg",
   "minSdk": "26",
   "targetSdk": "35",
   "gradleBin": "/root/.local/share/mise/installs/gradle/8.14/gradle-8.14.9/bin/gradle",
   "deviceInstrumentationRequired": false,
   "script": {
-    "version": "0.4.0-rc.15",
-    "sha256": "0013fa0fb5be4d10f7354133fbaea1d1eaffc749b4215594497b256204ea0a19",
-    "bytes": 596919,
-    "gitBlob": "c21ce56b0607a59fea2fd0c75b95fc8c2f1ca52f",
+    "version": "0.4.0-rc.16",
+    "sha256": "83b7bbe161f5307bb660d42e912693f3de5616ad56d3a5a9d5f81c6d449d75d6",
+    "bytes": 602253,
+    "gitBlob": "7719cafe6bdb3aa3ecebde3dfbc6d5c4043ca952",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,18 +29,18 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "5b0e4b82e4e4454e55dc0437ff8e6a9a3d5d2dc6b4b4a9d868e40f98ba1d41a2",
-    "bytes": 20593354,
+    "sha256": "36ac9a980fa495df51f9af0af83c6b73275e52eee9a520531a8a812dfe1fe211",
+    "bytes": 20595602,
     "certSha256": "f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba",
     "packageName": "dev.pdfblitzkrieg",
-    "versionCode": "55",
-    "appVersion": "0.4.0-rc.15",
+    "versionCode": "56",
+    "appVersion": "0.4.0-rc.16",
     "minSdk": "26",
     "targetSdk": "35"
   },
   "paths": {
     "buildResult": "/workspace/verifier/runs/423-v040-clean-build-result.json",
-    "apk": "/workspace/pdf-blitzkrieg-0.4.0-rc.15-debug.apk",
+    "apk": "/workspace/pdf-blitzkrieg-0.4.0-rc.16-debug.apk",
     "script": "/workspace/userscript/dist/Blitzkrieg-Extractor.user.js"
   },
   "tools": {
@@ -62,7 +62,7 @@
   "unitTests": {
     "modules": {
       "core": {
-        "tests": 140,
+        "tests": 142,
         "failures": 0,
         "errors": 0,
         "skipped": 1
@@ -274,7 +274,7 @@
       "dev.pdfblitzkrieg.OutputStoreTransactionTest#successfulCommitResolvesUriRegistersPdfAndReleasesPermit"
     ]
   },
-  "scriptTests": 391,
+  "scriptTests": 396,
   "font": {
     "sha256": "c8b30cd0cb45d723cbfc9937871d13e9f0bbdcbcde064c679791042331952f93",
     "bytes": 13253900

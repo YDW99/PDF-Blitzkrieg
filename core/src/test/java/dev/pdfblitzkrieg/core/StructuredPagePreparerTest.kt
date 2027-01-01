@@ -132,6 +132,18 @@ class StructuredPagePreparerTest {
         assertEquals(shortSlice.bottom, tallSlice.bottom, 0.0001f)
     }
 
+    @Test fun normalSlicesKeepOneConstantWidthScaleAndLeftEdge() {
+        val geometry = PageGeometry.DEFAULT
+        val normal = structuredTransform(390f, 583f, geometry)
+        val expectedScale = geometry.contentWidth / 390f
+        assertEquals(expectedScale, normal.scale, 0.00001f)
+        assertEquals(geometry.contentLeft, normal.left, 0.0001f)
+        // A legacy/external slice beyond the 0.2% tolerance still scales down instead of clipping.
+        val legacy = structuredTransform(390f, 620f, geometry)
+        assertEquals(geometry.contentHeight / 620f, legacy.scale, 0.00001f)
+        assertTrue(legacy.scale < expectedScale)
+    }
+
     @Test fun overTallSliceScalesDownUniformlyWithoutBottomClipping() {
         val geometry = PageGeometry.DEFAULT
         val sourceWidth = 390f

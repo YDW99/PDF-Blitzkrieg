@@ -5,6 +5,7 @@ package dev.pdfblitzkrieg.core
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import java.io.File
 import java.io.FilterOutputStream
@@ -169,6 +170,9 @@ internal class PdfWriter(
                                 color = Color.rgb(100, 116, 139)
                                 textSize = 9f
                                 textAlign = Paint.Align.RIGHT
+                                // Pin the page-number font instead of leaving Paint's default null
+                                // typeface (which MIUI/HyperOS replaces with MiSans in the export).
+                                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
                             }
                             page.canvas.drawText(
                                 "$encounteredPages", geometry.footerX, geometry.footerBaselineY, footer,

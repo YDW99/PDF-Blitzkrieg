@@ -123,7 +123,7 @@ test("collectStructuredLinks uses per-line client rects for multi-line anchors",
   dom.window.close();
 });
 
-test("collectStructuredLinks rejects dangerous URL schemes", () => {
+test("collectStructuredLinks rejects dangerous URL schemes while keeping mailto/tel actions", () => {
   const dom = new JSDOM(`<body>
     <a href="javascript:alert(1)">js</a>
     <a href="data:text/html,test">data</a>
@@ -139,8 +139,8 @@ test("collectStructuredLinks rejects dangerous URL schemes", () => {
     anchor.getBoundingClientRect = () => rect(10, 10, 50, 20);
   }
   const result = collectStructuredLinks(document, view, 390, 200);
-  assert.equal(result.links.length, 0);
-  assert.equal(result.skipped, 7);
+  assert.deepEqual(result.links.map(l => l.action.uri), ["mailto:test@example.com", "tel:+123"]);
+  assert.equal(result.skipped, 5);
   dom.window.close();
 });
 

@@ -25,7 +25,7 @@ import {
 import type { CaptureOptions, ElementClipBox, VisualSlice } from "./visual";
 import {
   DEFAULT_H_CAP, DEFAULT_P_CAP, applyCssTextTransform, buildDefaultEnvelope,
-  cleanSingleLine, finalizeLosses, fingerprintText, normalizeFontGlyphs, normalizeHttpUrl, safeSourceUrl,
+  cleanSingleLine, finalizeLosses, fingerprintText, normalizeFontGlyphs, normalizeHttpUrl, normalizeLinkActionUri, safeSourceUrl,
 } from "./contract-v4";
 import type { LayoutFormField, LayoutHeading, LossItem } from "./contract-v4";
 
@@ -78,6 +78,13 @@ export interface SlicePlanOptions {
   minFillRatio?: number;
   /** Exact slice boundaries (document y) that must terminate a page, e.g. clip + continuation split. */
   forcedBreaks?: number[];
+  /**
+   * Hard slice-height ceiling (document px). When set, elastic overflow is disabled (every slice
+   * must fit a page at the constant width scale), a forced-break bonus may not exceed the cap,
+   * and any remaining over-cap slice is split before returning. Native `structuredTransform`
+   * then uses one width scale across every page instead of min(widthScale, heightScale) per slice.
+   */
+  hardCapHeight?: number;
 }
 
 /** Tall cards may still be split only when even aggressive elastic stretch cannot keep them whole. */
@@ -104,6 +111,7 @@ interface ElasticPlanConfig {
   softEdges: number[];
   forcedBreaks: number[];
   softBottomRounds: Map<number, number>;
+  hardCapHeight: number | null;
   check: () => void;
   cutsTextLine: (c: number) => boolean;
   softCutInfo: (c: number) => { cuts: boolean; hasShort: boolean; count: number };
@@ -190,6 +198,7 @@ function capForSliceCut(top: number, end: number, cfg: ElasticPlanConfig): numbe
   if (bottomSpanH !== undefined && bottomSpanH >= cfg.idealHeight * 0.35 && end > top + cfg.idealHeight - 1) {
     capH = cfg.idealHeight * cfg.maxCap;
   }
+  if (cfg.hardCapHeight !== null) capH = Math.min(capH, cfg.hardCapHeight);
   return Math.min(cfg.sourceHeight, top + capH);
 }
 
@@ -201,8 +210,9 @@ function evaluateSliceCandidate(top: number, rawEnd: number, isFinal: boolean, a
   const nextBreak = cfg.forcedBreaks.find(breakY => breakY > top + 0.5);
   if (nextBreak !== undefined && end > nextBreak + 0.5) return null;
   const atForcedBreak = nextBreak !== undefined && Math.abs(end - nextBreak) <= 0.5;
-  const capAllowance = atForcedBreak ? Math.max(capForSliceCut(top, end, cfg) - top, cfg.idealHeight * 2.5) : capForSliceCut(top, end, cfg) - top;
-  if (h > capAllowance + 0.5) return null;
+  let capAllowance = atForcedBreak ? Math.max(capForSliceCut(top, end, cfg) - top, cfg.idealHeight * 2.5) : capForSliceCut(top, end, cfg) - top;
+  if (cfg.hardCapHeight !== null) capAllowance = Math.min(capAllowance, cfg.hardCapHeight);
+  if (h > capAllowance + 1e-6) return null;
   if (!isFinal && h < cfg.tinySlice) return null;
   const breakPenalty = nextBreak !== undefined && !atForcedBreak ? 200 : 0;
   const textCut = cfg.cutsTextLine(end);
@@ -356,6 +366,50 @@ function chainToSlices(chain: ElasticPlanNode[], complete: boolean, sourceHeight
 }
 
 /**
+ * Splits any slice taller than [cap] at safe text-line bottoms (or the cap itself when no safe
+ * bottom exists). Keeps slice order/coverage intact; the last piece inherits the original
+ * forced flag so forcedCuts still points only at genuinely forced page boundaries.
+ */
+function splitSlicesToHardCap(
+  slices: VisualSlice[],
+  flags: boolean[],
+  cap: number,
+  safeBottoms: number[],
+  sourceHeight: number,
+): { slices: VisualSlice[]; flags: boolean[] } {
+  const out: VisualSlice[] = [];
+  const outFlags: boolean[] = [];
+  for (let i = 0; i < slices.length; i++) {
+    const start = slices[i].top;
+    const end = Math.min(sourceHeight, start + slices[i].height);
+    if (end - start <= cap + 1e-6) {
+      if (end - start > 0.001) { out.push({ top: start, height: end - start }); outFlags.push(Boolean(flags[i])); }
+      continue;
+    }
+    let cur = start;
+    let guard = 0;
+    while (end - cur > cap + 1e-6 && guard++ < 20_000) {
+      const target = cur + cap;
+      const lo = cur + Math.max(Math.min(1, cap), cap * 0.6);
+      let cut = target;
+      let idx = lowerBoundNum(safeBottoms, target + 1e-6) - 1;
+      while (idx >= 0 && safeBottoms[idx] > target + 1e-6) idx--;
+      if (idx >= 0 && safeBottoms[idx] >= lo) cut = safeBottoms[idx];
+      if (cut <= cur + 0.5 || cut > end) cut = Math.min(end, target);
+      if (cut <= cur + 0.5) break;
+      out.push({ top: cur, height: cut - cur });
+      outFlags.push(false);
+      cur = cut;
+    }
+    if (end - cur > 0.001) {
+      out.push({ top: cur, height: end - cur });
+      outFlags.push(Boolean(flags[i]));
+    }
+  }
+  return { slices: out, flags: outFlags };
+}
+
+/**
  * Elastic structured pagination: DP over candidate cut positions restores aggressive elastic
  * over-page height so cards/boards stay whole instead of being split into half-empty pages.
  * Native `structuredTransform` scales any over-tall slice uniformly via min(widthScale, heightScale)
@@ -373,8 +427,11 @@ export function planStructuredSlices(
   if (!Number.isFinite(sourceHeight) || sourceHeight < 1) return { slices: [], truncated: false, linesCut: 0, forcedCuts: [] };
   if (!Number.isFinite(idealHeight) || idealHeight <= 0) throw new Error("EMPTY_PAGE");
   const limit = Number.isFinite(maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(maxPages))) : MAX_STRUCTURED_PAGES;
-  const normalOver = clampFinite(options.elasticOverflowRatio, DEFAULT_ELASTIC_OVERFLOW_RATIO, 0, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
-  const cardOver = clampFinite(options.cardElasticOverflowRatio, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO, normalOver, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
+  const hardCap = options.hardCapHeight !== undefined && Number.isFinite(options.hardCapHeight) && options.hardCapHeight > 0
+    ? Math.max(1, Math.floor(options.hardCapHeight * 1000) / 1000)
+    : null;
+  const normalOver = hardCap !== null ? 0 : clampFinite(options.elasticOverflowRatio, DEFAULT_ELASTIC_OVERFLOW_RATIO, 0, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
+  const cardOver = hardCap !== null ? 0 : clampFinite(options.cardElasticOverflowRatio, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO, normalOver, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
   const minFill = clampFinite(options.minFillRatio, 0.78, 0.3, 0.9);
   const merged = buildMergedProtectedSpans(protectedSpans, sourceHeight);
   const rawSpans = protectedSpans
@@ -409,7 +466,7 @@ export function planStructuredSlices(
     sourceHeight, idealHeight, limit, sorted, sortedSet: new Set(sorted),
     tinySlice: Math.min(44, idealHeight * 0.08),
     normalCap: 1 + normalOver, maxCap: 1 + cardOver, minFill,
-    softTops, softEdges: sortedSoftEdges, forcedBreaks, softBottomRounds,
+    softTops, softEdges: sortedSoftEdges, forcedBreaks, softBottomRounds, hardCapHeight: hardCap,
     check: () => { if (options.shouldCancel?.()) throw new Error("CANCELLED"); },
     cutsTextLine, softCutInfo: createSoftCutEvaluator(softRaw, softTops, idealHeight), countCutSpans,
   };
@@ -424,7 +481,17 @@ export function planStructuredSlices(
     if (end2 > end1 + 0.01) chosen = alt;
   }
 
-  const { slices, flags } = chosen;
+  let { slices, flags } = chosen;
+  if (hardCap !== null && slices.some(slice => slice.height > hardCap + 1e-6)) {
+    // Keep the page-cap contract: split over-cap slices but never emit more than `limit` pages.
+    const split = splitSlicesToHardCap(slices, flags, hardCap, merged.map(span => span.bottom), sourceHeight);
+    slices = split.slices;
+    flags = split.flags;
+    if (slices.length > limit) {
+      slices = slices.slice(0, limit);
+      flags = flags.slice(0, limit);
+    }
+  }
   let linesCut = 0;
   const forcedCuts: Array<{ sliceIndex: number; y: number }> = [];
   for (let i = 0; i < slices.length; i++) {
@@ -891,7 +958,7 @@ interface CollectedLinks {
 
 /** Percent-encode per URL component so java.net.URI accepts the href; never fail the page for one bad href. */
 export function toNativeUri(url: URL): string | null {
-  return normalizeHttpUrl(url);
+  return normalizeLinkActionUri(url);
 }
 
 export function cleanLinkDescription(raw: string): string {
@@ -952,26 +1019,42 @@ export function collectStructuredLinks(
     const anchor = item as HTMLAnchorElement;
     if (options.omitElements?.has(anchor)) { noteSkip("anchor omitted with overlapping fixed overlay", anchor); continue; }
     if (options.linkFilter && !options.linkFilter(anchor)) continue;
-    if (!visibleTextParent(anchor, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
-    const anchorStyle = view.getComputedStyle(anchor);
-    if (anchorStyle.pointerEvents === "none" || anchor.getAttribute("aria-disabled") === "true") { noteSkip("anchor pointer-events disabled or aria-disabled", anchor); continue; }
+    const anchorVisible = visibleTextParent(anchor, view, { ignoreAriaHidden: options.ignoreAriaHidden }) ||
+      (!options.ignoreAriaHidden && visibleAriaHiddenTickerText(anchor, view));
+    if (!anchorVisible) { noteSkip("anchor not visible in captured state", anchor); continue; }
+    // pointer-events:none only changes web hit-testing; the printed link glyphs are still visible,
+    // so the PDF annotation must stay clickable. Explicit aria-disabled is still respected.
+    if (anchor.getAttribute("aria-disabled") === "true") { noteSkip("anchor aria-disabled", anchor); continue; }
     if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) { truncated = true; break; }
     try {
       const raw = anchor.getAttribute("href")?.trim() || "";
       // Internal spaces are legal in HTML href values (e.g. Google Maps links such as
       // "https://www.google.com/maps/place/Bentonville, AR"): WHATWG URL + normalizeHttpUrl
       // percent-encode them into a java.net.URI-safe value. Only C0 controls/DEL are rejected.
-      if (!raw || Array.from(raw).some(character => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f)) {
+      // WHATWG URL strips ASCII tab/LF/CR, so those pass to the parser; NUL, remaining C0 controls
+      // and DEL are rejected, and the final URI still goes through the strict action normalizer.
+      if (!raw || Array.from(raw).some(character => {
+        const code = character.charCodeAt(0);
+        return (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f;
+      })) {
         noteSkip("empty or control-character href", anchor);
         continue;
       }
       const url = new URL(raw, document.baseURI);
       let action: StructuredAction;
-      if (url.hash.length > 1 && withoutHash(url) === withoutHash(documentUrl)) {
+      // Same-document fragments may omit the page's query string (e.g. ?utm_source=…): compare
+      // origin + pathname (or a raw "#fragment" href), otherwise the link becomes an external URI
+      // that reloads the website instead of jumping inside the PDF.
+      const sameDocumentTarget = url.hash.length > 1 && (
+        raw.startsWith("#") || (url.origin === documentUrl.origin && url.pathname === documentUrl.pathname)
+      );
+      if (sameDocumentTarget) {
         let id: string;
         try { id = decodeURIComponent(url.hash.slice(1)); } catch { noteSkip("malformed fragment percent-encoding", anchor); continue; }
         const target = document.getElementById(id) || Array.from(document.getElementsByName(id))[0];
-        if (!target || !visibleTextParent(target, view, { ignoreAriaHidden: options.ignoreAriaHidden })) { noteSkip("internal link target missing or not visible", anchor); continue; }
+        // Empty <a id="fn1"></a> markers have a zero-area box but a valid y coordinate; only a
+        // missing target or non-finite destination is rejected (final bounds are filtered later).
+        if (!target) { noteSkip("internal link target missing", anchor); continue; }
         let destination = destinationTargets.get(target);
         if (!destination) {
           if (destinations.length >= MAX_STRUCTURED_DESTINATIONS) { truncated = true; noteSkip("destination budget reached", anchor); continue; }
@@ -4656,6 +4739,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       }
       const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none" && !gradientBands) ||
         hasClipPath || hasMaskImage);
+      let emittedBaseFill = false;
       if (complex || hasBlend) {
         // A transparent decorative image (e.g. CSS Zen Garden 189's transparent GIF / complex
         // background) must not erase the element's opaque background-color: Skia's fallback
@@ -4672,10 +4756,12 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
               radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0),
             };
             const clippedFill = clampStructuredRect(baseFill, fillBox);
-            if (clippedFill) record(clippedFill, element);
+            if (clippedFill) { record(clippedFill, element); emittedBaseFill = true; }
           }
         }
-        addFallback(element, "fallback", true, true);
+        // The vector baseFill already paints the root background-color; asking the clone to paint it
+        // again doubled translucent colors into a darker band under the fallback bitmap.
+        addFallback(element, "fallback", true, true, emittedBaseFill ? { options: { omitRootBackgroundColor: true } } : {});
         if (hasBlend) {
           pushLoss({ code: "BLEND_RASTERIZED", count: 1, bbox: sourceBbox(element), mechanism: "M9", severity: "degraded", category: "F5", reason: `mix-blend-mode=${style.mixBlendMode} has no PDF display-list state here; decoration rasterized locally and ledgered` });
         }
@@ -4733,7 +4819,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // W4/M4 blank/near-black fallback criterion: meanAlpha < 6 OR (meanLuma < 12 AND stdLuma < 12).
   // If image decoding is unavailable (e.g. minimal jsdom mock), returns false (not proven blank).
   let rejectedBlankFallbacks = 0;
-  const checkFallbackBlank = async (data: string): Promise<boolean> => {
+  const checkFallbackBlank = async (data: string, hasOwnSolidBackdrop = false): Promise<boolean> => {
     if (!data || data.length <= 32) return false;
     try {
       const ImageCtor = (view as unknown as { Image: new () => HTMLImageElement }).Image;
@@ -4773,6 +4859,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       }
       if (!n) return false;
       const meanA = sumA / n, meanL = sumL / n, stdL = Math.sqrt(Math.max(0, sumL2 / n - meanL * meanL));
+      // An element whose own background-color is an opaque/near-opaque solid paints dark frames by
+      // design (e.g. an opaque black card backdrop); only a fully transparent frame is blank there.
+      if (hasOwnSolidBackdrop) return meanA < 6;
       return meanA < 6 || (meanL < 12 && stdL < 12);
     } catch { return false; }
   };
@@ -4797,7 +4886,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         const resource = await rasterizeIndependentElement(document, task.element, {
           ...options, ...(task.options || {}), decorationOnly: task.decorationOnly,
         });
-        if (await checkFallbackBlank(resource.data)) {
+        const taskBgColor = androidColor(view.getComputedStyle(task.element).backgroundColor || "");
+        const hasOwnSolidBackdrop = Boolean(taskBgColor && (taskBgColor.length === 7 || Number.parseInt(taskBgColor.slice(1, 3), 16) >= 8));
+        if (await checkFallbackBlank(resource.data, hasOwnSolidBackdrop)) {
           failedRefs.add(task.ref);
           failedFallbacks++;
           rejectedBlankFallbacks++;
@@ -4978,10 +5069,12 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     : autoHCap;
   const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages as number))) : DEFAULT_P_CAP;
   const plannedSourceHeight = Math.min(height, hCap);
-  // Base ideal height for normal slices (keeps a 0.01px margin for Float32). Elastic slices may exceed
-  // sliceIdealHeight up to planner caps; native structuredTransform scales over-tall slices uniformly.
-  const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.01) * 1000) / 1000);
+  // Hard upper bound for every structured slice: native structuredTransform draws all normal slices
+  // at the constant width scale, so a slice taller than this would either shrink that page or clip.
+  // Keep a 0.5px bottom margin for Float32 conversions and pt/CSS rounding.
+  const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.5) * 1000) / 1000);
   const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter(b => b > 0 && b < plannedSourceHeight), pCap, keepSpans, {
+    hardCapHeight: sliceIdealHeight,
     ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
     ...(forcedBreaks.length ? { forcedBreaks } : {}),
     softSpans: [

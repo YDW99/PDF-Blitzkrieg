@@ -2,6 +2,7 @@
 
 # Verifier 索引
 
+- **v0.4.0-rc.16 rc.15 残余缺陷报告有效方案（2027-01-01，`feat/v0.4.0`）**：行带切分修复 #216/#219 跳行；切片规划 `hardCapHeight` + Kotlin 恒定 `widthScale` 左对齐（超 0.2% 兼容兜底保留）；缺字/异常 advance/实色底 fallback/`root-scroll` 包含块/`document.fonts.ready` 有界等待；安全支持 `mailto:`/`tel:` 并收紧注入校验、可见 `aria-hidden` 跑马灯链接与 `pointer-events:none` 可见链接、同页锚点忽略 query、零尺寸 `<a id>` 合法。真实 Chromium 夹具与 CSS Zen Garden #219/#216 实采验证。脚本 602,253 B / SHA-256 `83b7bbe1…d75d6`，TAP 396/396，JVM Core 142(skip1)/Bridge 43/App 8；本机 APK 20,595,602 B / SHA-256 `36ac9a98…fe211`，versionCode 56。
 - **v0.4.0-rc.15 五份 PDF 保真度报告缺陷修复（2027-01-01，`feat/v0.4.0`）**：BODY 自身 100vh `overflow:auto` 滚动壳按 `root-scroll` 展开（#219 实采 38/38 链接、3,835 非空白字符）；复杂/透明背景 fallback 下补画不透明 `background-color` 矢量底层（#189 6 个黑底矩形）；Structured/Visual/表单/advance 测量 paint 全部禁用 `liga/clig/dlig/hlig` 连字；空值输入框保留静态 placeholder；href 内部空格归一化为 `%20`（Font Awesome 恢复 9 个 Google Maps 链接、链接 51→60）。`mailto:`/`tel:` 仍按安全契约拒绝。脚本 596,919 B / SHA-256 `0013fa0f…ea0a19`，TAP 391/391，JVM Core 140(skip1)/Bridge 43/App 8；APK 20,593,354 B / SHA-256 `5b0e4b82…1d41a2`，versionCode 55。
 - **v0.4.0-rc.14 滚动容器彻底展开开关（2027-01-01，`feat/v0.4.0`）**：菜单开关 `thoroughScrollContainerExpansion` 默认关闭；开启后语义模式原地展开内部 `overflow:auto/scroll` 面板（展开到 `scrollHeight`、拉高背景壳、下推底部装饰、采集后还原 DOM，warnings 记录数量）。脚本 594,944 B / SHA-256 `41792005…5346da`，TAP 387/387，JVM Core 139(skip1)/Bridge 43/App 8；本机 APK 20,593,010 B / SHA-256 `310e8c1e…3a0e68`，versionCode 54。
 ## 当前候选版本：v0.4.0-rc.13／versionCode 53／油猴脚本 0.4.0-rc.13（本地快照，完整流水线待重跑）

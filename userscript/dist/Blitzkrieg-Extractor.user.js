@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.4.0-rc.15
+// @version      0.4.0-rc.16
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -367,6 +367,26 @@
     const href = `${url.protocol}//${url.host}${path}${url.search ? `?${query}` : ""}${url.hash ? `#${fragment}` : ""}`;
     if (!href || href.length > MAX_URI_CHARS || /[\u0000-\u0020\u007f]/.test(href)) return null;
     return href;
+  }
+  function normalizeLinkActionUri(url) {
+    if (url.protocol === "http:" || url.protocol === "https:") return normalizeHttpUrl(url);
+    if (url.username || url.password || url.hash) return null;
+    if (url.protocol === "mailto:") {
+      const cleanPath = encodeUriComponentSafe(url.pathname, URI_PATH_SAFE);
+      if (!cleanPath || !cleanPath.includes("@") || cleanPath.includes("/")) return null;
+      const query = url.search ? encodeUriComponentSafe(url.search.slice(1), URI_QUERY_SAFE) : "";
+      if (query === null) return null;
+      const out = `mailto:${cleanPath}${url.search ? `?${query}` : ""}`;
+      if (/[\u0000-\u0020\u007f]/i.test(out) || /%0d|%0a|%00/i.test(out)) return null;
+      return out.length <= MAX_URI_CHARS ? out : null;
+    }
+    if (url.protocol === "tel:") {
+      const rawNumber = url.pathname;
+      if (!/^[+0-9()*#.\-]{3,40}$/.test(rawNumber)) return null;
+      const out = `tel:${rawNumber}`;
+      return out.length <= MAX_URI_CHARS ? out : null;
+    }
+    return null;
   }
   function safeSourceUrl(value) {
     try {
@@ -1354,6 +1374,26 @@
       promoteLazyImages(document2);
       mutations += await observeQuiet(document2, options.mutationQuietMs, Math.min(1200, options.budgetMs + hydrationSpent));
       await waitForHydration();
+      const fontSet = document2.fonts;
+      if (fontSet && fontSet.ready && fontSet.status !== "loaded") {
+        await new Promise((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            clearInterval(poll);
+            resolve();
+          };
+          const remaining = Math.max(0, options.budgetMs - (Date.now() - started - hydrationSpent));
+          const timer = setTimeout(finish, Math.min(2500, remaining));
+          const poll = setInterval(() => {
+            if (options.shouldCancel()) finish();
+          }, 100);
+          fontSet.ready.then(finish, finish);
+        });
+        if (options.shouldCancel()) throw new Error("CANCELLED");
+      }
       let previousHeight = heightOf(document2);
       let endReachedRounds = 0;
       if (originalY !== 0) instantScroll(document2, view, originalX, 0);
@@ -1754,7 +1794,10 @@
     // A BODY that is itself the page's fixed-viewport scroller (position:absolute/fixed + height:100vh + overflow:auto,
     // e.g. CSS Zen Garden 219) must leave the containing-block constraint (top:0;bottom:0 would otherwise keep the
     // height pinned to the viewport) before height:auto can expose the full scrollHeight.
-    `body[${EXPAND_ATTR}="root-scroll"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;position:static!important}`
+    // Keep position:relative (not static) so absolutely positioned descendants still resolve against the
+    // body box (static changed their containing block to the initial containing block and shifted
+    // them the wrong side of the canvas), while clearing inset offsets releases the viewport pin.
+    `body[${EXPAND_ATTR}="root-scroll"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;position:relative!important;top:auto!important;right:auto!important;bottom:auto!important;left:auto!important}`
   ].join("\n");
   function isFixedPositioned(view, element) {
     const root = view.document.documentElement;
@@ -2706,7 +2749,7 @@
     return { x: left, y: top, width, height, left, right, top, bottom };
   }
   function textNodeLines(document2, node, options) {
-    var _a, _b;
+    var _a;
     const contextEl = options.contextElement || node.parentElement;
     if (!contextEl) return { lines: [], complete: false };
     const value = node.textContent || "";
@@ -2965,68 +3008,78 @@
       appendEllipsisIfClamped();
       return { lines, complete: true };
     }
-    let start = 0;
-    let complete = true;
-    let iterations = 0;
-    while (start < value.length) {
-      checkpoint(options);
-      while (start < value.length && /\s/.test(value[start])) start++;
-      if (start >= value.length) break;
-      if (++iterations > value.length + 8) {
-        complete = false;
-        break;
+    const sortedHeights = initial.map((r) => r.height).sort((x, y) => x - y);
+    const medianHeight = sortedHeights[Math.floor(sortedHeights.length / 2)] || 1;
+    const normalRects = initial.filter((r) => r.height <= medianHeight * 1.6);
+    const wholeRects = (normalRects.length ? normalRects : initial).slice().sort((x, y) => centerY(x) - centerY(y));
+    const bands = [];
+    for (const r of wholeRects) {
+      const cy = centerY(r);
+      const last = bands[bands.length - 1];
+      if (last && Math.abs(cy - last.cy) <= Math.max(2, Math.min(last.bottom - last.top, r.height) * 0.55) && r.top < last.bottom - 0.01 && r.bottom > last.top + 0.01) {
+        last.top = Math.min(last.top, r.top);
+        last.bottom = Math.max(last.bottom, r.bottom);
+        last.cy = (last.top + last.bottom) / 2;
+      } else {
+        bands.push({ top: r.top, bottom: r.bottom, cy });
       }
-      const remaining = rectsFor(start, value.length);
-      if (!remaining.length) {
-        if (normalizedText(value.slice(start))) overflowHiddenText = true;
-        break;
+    }
+    bands.sort((x, y) => x.cy - y.cy);
+    if (bands.length <= 1) {
+      const band = bands[0] || { top: initial[0].top, bottom: initial[0].bottom, cy: centerY(initial[0]) };
+      const whole = rectsFor(0, value.length).filter((r) => r.height <= medianHeight * 1.6);
+      pushLine(0, value.length, whole.length ? whole : initial, band.cy, Math.max(2, band.bottom - band.top), charBox(0));
+      appendEllipsisIfClamped();
+      return { lines, complete: true };
+    }
+    const bandBoundary = (k) => (bands[k].cy + bands[k + 1].cy) / 2;
+    const firstNonSpaceInBand = new Array(bands.length).fill(-1);
+    let curBand = 0;
+    let lastBoxedNonSpace = -1;
+    for (let i = 0; i < value.length; i++) {
+      if (i % 256 === 0) checkpoint(options);
+      if (/\s/.test(value[i])) continue;
+      const b = charBox(i);
+      if (!b) {
+        if (firstNonSpaceInBand[curBand] < 0) firstNonSpaceInBand[curBand] = i;
+        continue;
       }
-      if (remaining.length === 1) {
-        const refBox = charBox(start);
-        const refCenter = refBox ? centerY(refBox) : centerY(remaining[0]);
-        pushLine(start, value.length, remaining, refCenter, Math.max(2, remaining[0].height * 0.5), refBox);
-        break;
+      const oversized = b.height > medianHeight * 1.6;
+      if (!oversized) {
+        const effCy = centerY(b);
+        while (curBand + 1 < bands.length && effCy > bandBoundary(curBand)) curBand++;
+        lastBoxedNonSpace = i;
       }
-      let fontSize = initial[0].height || 16;
-      try {
-        const parsed = Number.parseFloat(((_b = document2.defaultView) == null ? void 0 : _b.getComputedStyle(contextEl).fontSize) || "");
-        if (Number.isFinite(parsed) && parsed > 0) fontSize = parsed;
-      } catch (e) {
-      }
-      const firstBox = charBox(start);
-      const anchorCenter = firstBox ? centerY(firstBox) : centerY(remaining[0]);
-      let lineStep = Math.max(2, fontSize * 0.5);
-      for (let i = start + 1; i < Math.min(value.length, start + 120); i++) {
-        if (/\s/.test(value[i])) continue;
-        const delta = charCenter(i, anchorCenter) - anchorCenter;
-        if (delta > Math.max(2, fontSize * 0.2)) {
-          lineStep = delta;
+      if (firstNonSpaceInBand[curBand] < 0) firstNonSpaceInBand[curBand] = i;
+    }
+    if (lastBoxedNonSpace >= 0) {
+      for (let i = lastBoxedNonSpace + 1; i < value.length; i++) {
+        if (!/\s/.test(value[i])) {
+          overflowHiddenText = true;
           break;
         }
       }
-      const threshold = anchorCenter + lineStep * 0.5;
-      let low = start + 1;
-      let high = value.length;
-      while (low < high) {
-        const middle = Math.floor((low + high) / 2);
-        if (charCenter(middle - 1, anchorCenter) > threshold) high = middle;
-        else low = middle + 1;
+    }
+    for (let k = 0; k < bands.length; k++) {
+      checkpoint(options);
+      let from = -1;
+      let to = value.length;
+      for (let j = k; j < bands.length; j++) if (firstNonSpaceInBand[j] >= 0) {
+        from = firstNonSpaceInBand[j];
+        break;
       }
-      const reachedNextLine = low < value.length || charCenter(value.length - 1, anchorCenter) > threshold;
-      let lineEnd = reachedNextLine ? Math.max(start + 1, low - 1) : value.length;
-      while (lineEnd > start + 1 && charCenter(lineEnd - 1, anchorCenter) > threshold) lineEnd--;
-      if (lineEnd > start && lineEnd < value.length && /[\uD800-\uDBFF]/.test(value[lineEnd - 1]) && /[\uDC00-\uDFFF]/.test(value[lineEnd])) {
-        if (charCenter(lineEnd + 1, anchorCenter) <= threshold || lineEnd + 1 >= value.length) lineEnd++;
-        else lineEnd--;
+      if (from < 0) continue;
+      for (let j = k + 1; j < bands.length; j++) if (firstNonSpaceInBand[j] >= 0) {
+        to = firstNonSpaceInBand[j];
+        break;
       }
-      while (lineEnd > start && /\s/.test(value[lineEnd - 1])) lineEnd--;
-      if (lineEnd <= start) lineEnd = Math.min(value.length, start + 1);
-      const lineRects = rectsFor(start, lineEnd);
-      pushLine(start, lineEnd, lineRects, anchorCenter, lineStep, firstBox);
-      start = lineEnd;
+      if (to <= from) continue;
+      const band = bands[k];
+      const candidates = rectsFor(from, to).filter((r) => r.height <= medianHeight * 1.6);
+      pushLine(from, to, candidates.length ? candidates : rectsFor(from, to), band.cy, Math.max(2, band.bottom - band.top), charBox(from));
     }
     appendEllipsisIfClamped();
-    return { lines, complete };
+    return { lines, complete: true };
   }
   function hasFixedOffset(element, view) {
     let current = element;
@@ -4332,6 +4385,7 @@
     if (bottomSpanH !== void 0 && bottomSpanH >= cfg.idealHeight * 0.35 && end > top + cfg.idealHeight - 1) {
       capH = cfg.idealHeight * cfg.maxCap;
     }
+    if (cfg.hardCapHeight !== null) capH = Math.min(capH, cfg.hardCapHeight);
     return Math.min(cfg.sourceHeight, top + capH);
   }
   function evaluateSliceCandidate(top, rawEnd, isFinal, allowTextCut, cfg) {
@@ -4342,8 +4396,9 @@
     const nextBreak = cfg.forcedBreaks.find((breakY) => breakY > top + 0.5);
     if (nextBreak !== void 0 && end > nextBreak + 0.5) return null;
     const atForcedBreak = nextBreak !== void 0 && Math.abs(end - nextBreak) <= 0.5;
-    const capAllowance = atForcedBreak ? Math.max(capForSliceCut(top, end, cfg) - top, cfg.idealHeight * 2.5) : capForSliceCut(top, end, cfg) - top;
-    if (h > capAllowance + 0.5) return null;
+    let capAllowance = atForcedBreak ? Math.max(capForSliceCut(top, end, cfg) - top, cfg.idealHeight * 2.5) : capForSliceCut(top, end, cfg) - top;
+    if (cfg.hardCapHeight !== null) capAllowance = Math.min(capAllowance, cfg.hardCapHeight);
+    if (h > capAllowance + 1e-6) return null;
     if (!isFinal && h < cfg.tinySlice) return null;
     const breakPenalty = nextBreak !== void 0 && !atForcedBreak ? 200 : 0;
     const textCut = cfg.cutsTextLine(end);
@@ -4485,13 +4540,49 @@
     }
     return { slices, flags };
   }
+  function splitSlicesToHardCap(slices, flags, cap, safeBottoms, sourceHeight) {
+    const out = [];
+    const outFlags = [];
+    for (let i = 0; i < slices.length; i++) {
+      const start = slices[i].top;
+      const end = Math.min(sourceHeight, start + slices[i].height);
+      if (end - start <= cap + 1e-6) {
+        if (end - start > 1e-3) {
+          out.push({ top: start, height: end - start });
+          outFlags.push(Boolean(flags[i]));
+        }
+        continue;
+      }
+      let cur = start;
+      let guard = 0;
+      while (end - cur > cap + 1e-6 && guard++ < 2e4) {
+        const target = cur + cap;
+        const lo = cur + Math.max(Math.min(1, cap), cap * 0.6);
+        let cut = target;
+        let idx = lowerBoundNum(safeBottoms, target + 1e-6) - 1;
+        while (idx >= 0 && safeBottoms[idx] > target + 1e-6) idx--;
+        if (idx >= 0 && safeBottoms[idx] >= lo) cut = safeBottoms[idx];
+        if (cut <= cur + 0.5 || cut > end) cut = Math.min(end, target);
+        if (cut <= cur + 0.5) break;
+        out.push({ top: cur, height: cut - cur });
+        outFlags.push(false);
+        cur = cut;
+      }
+      if (end - cur > 1e-3) {
+        out.push({ top: cur, height: end - cur });
+        outFlags.push(Boolean(flags[i]));
+      }
+    }
+    return { slices: out, flags: outFlags };
+  }
   function planStructuredSlices(sourceHeight, idealHeight, boundaries, maxPages = MAX_STRUCTURED_PAGES, protectedSpans = [], options = {}) {
     var _a, _b;
     if (!Number.isFinite(sourceHeight) || sourceHeight < 1) return { slices: [], truncated: false, linesCut: 0, forcedCuts: [] };
     if (!Number.isFinite(idealHeight) || idealHeight <= 0) throw new Error("EMPTY_PAGE");
     const limit = Number.isFinite(maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(maxPages))) : MAX_STRUCTURED_PAGES;
-    const normalOver = clampFinite(options.elasticOverflowRatio, DEFAULT_ELASTIC_OVERFLOW_RATIO, 0, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
-    const cardOver = clampFinite(options.cardElasticOverflowRatio, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO, normalOver, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
+    const hardCap = options.hardCapHeight !== void 0 && Number.isFinite(options.hardCapHeight) && options.hardCapHeight > 0 ? Math.max(1, Math.floor(options.hardCapHeight * 1e3) / 1e3) : null;
+    const normalOver = hardCap !== null ? 0 : clampFinite(options.elasticOverflowRatio, DEFAULT_ELASTIC_OVERFLOW_RATIO, 0, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
+    const cardOver = hardCap !== null ? 0 : clampFinite(options.cardElasticOverflowRatio, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO, normalOver, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
     const minFill = clampFinite(options.minFillRatio, 0.78, 0.3, 0.9);
     const merged = buildMergedProtectedSpans(protectedSpans, sourceHeight);
     const rawSpans = protectedSpans.filter((span) => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top).map((span) => ({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom) })).filter((span) => span.bottom > span.top);
@@ -4520,6 +4611,7 @@
       softEdges: sortedSoftEdges,
       forcedBreaks,
       softBottomRounds,
+      hardCapHeight: hardCap,
       check: () => {
         var _a2;
         if ((_a2 = options.shouldCancel) == null ? void 0 : _a2.call(options)) throw new Error("CANCELLED");
@@ -4537,7 +4629,16 @@
       const end2 = alt.slices.length ? alt.slices[alt.slices.length - 1].top + alt.slices[alt.slices.length - 1].height : 0;
       if (end2 > end1 + 0.01) chosen = alt;
     }
-    const { slices, flags } = chosen;
+    let { slices, flags } = chosen;
+    if (hardCap !== null && slices.some((slice) => slice.height > hardCap + 1e-6)) {
+      const split = splitSlicesToHardCap(slices, flags, hardCap, merged.map((span) => span.bottom), sourceHeight);
+      slices = split.slices;
+      flags = split.flags;
+      if (slices.length > limit) {
+        slices = slices.slice(0, limit);
+        flags = flags.slice(0, limit);
+      }
+    }
     let linesCut = 0;
     const forcedCuts = [];
     for (let i = 0; i < slices.length; i++) {
@@ -4865,7 +4966,7 @@ ${JSON.stringify(items)}`;
     return { links, destinations, truncated, placedCount };
   }
   function toNativeUri(url) {
-    return normalizeHttpUrl(url);
+    return normalizeLinkActionUri(url);
   }
   function cleanLinkDescription(raw) {
     const cleaned = raw.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").trim();
@@ -4875,11 +4976,6 @@ ${JSON.stringify(items)}`;
       out += ch;
     }
     return out;
-  }
-  function withoutHash(url) {
-    const copy = new URL(url.href);
-    copy.hash = "";
-    return copy.href;
   }
   function collectStructuredLinks(document2, view, sourceWidth, sourceHeight, options = {}) {
     var _a, _b, _c;
@@ -4915,10 +5011,13 @@ ${JSON.stringify(items)}`;
         continue;
       }
       if (options.linkFilter && !options.linkFilter(anchor)) continue;
-      if (!visibleTextParent(anchor, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
-      const anchorStyle = view.getComputedStyle(anchor);
-      if (anchorStyle.pointerEvents === "none" || anchor.getAttribute("aria-disabled") === "true") {
-        noteSkip("anchor pointer-events disabled or aria-disabled", anchor);
+      const anchorVisible = visibleTextParent(anchor, view, { ignoreAriaHidden: options.ignoreAriaHidden }) || !options.ignoreAriaHidden && visibleAriaHiddenTickerText(anchor, view);
+      if (!anchorVisible) {
+        noteSkip("anchor not visible in captured state", anchor);
+        continue;
+      }
+      if (anchor.getAttribute("aria-disabled") === "true") {
+        noteSkip("anchor aria-disabled", anchor);
         continue;
       }
       if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) {
@@ -4927,13 +5026,17 @@ ${JSON.stringify(items)}`;
       }
       try {
         const raw = ((_c = anchor.getAttribute("href")) == null ? void 0 : _c.trim()) || "";
-        if (!raw || Array.from(raw).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) {
+        if (!raw || Array.from(raw).some((character) => {
+          const code = character.charCodeAt(0);
+          return code < 32 && code !== 9 && code !== 10 && code !== 13 || code === 127;
+        })) {
           noteSkip("empty or control-character href", anchor);
           continue;
         }
         const url = new URL(raw, document2.baseURI);
         let action;
-        if (url.hash.length > 1 && withoutHash(url) === withoutHash(documentUrl)) {
+        const sameDocumentTarget = url.hash.length > 1 && (raw.startsWith("#") || url.origin === documentUrl.origin && url.pathname === documentUrl.pathname);
+        if (sameDocumentTarget) {
           let id;
           try {
             id = decodeURIComponent(url.hash.slice(1));
@@ -4942,8 +5045,8 @@ ${JSON.stringify(items)}`;
             continue;
           }
           const target = document2.getElementById(id) || Array.from(document2.getElementsByName(id))[0];
-          if (!target || !visibleTextParent(target, view, { ignoreAriaHidden: options.ignoreAriaHidden })) {
-            noteSkip("internal link target missing or not visible", anchor);
+          if (!target) {
+            noteSkip("internal link target missing", anchor);
             continue;
           }
           let destination = destinationTargets.get(target);
@@ -8507,6 +8610,7 @@ ${JSON.stringify(items)}`;
           gradientBands = linearGradientRects(style.backgroundImage, rect, style, view, gradientClip);
         }
         const complex = Boolean(style.backgroundImage && style.backgroundImage !== "none" && !gradientBands || hasClipPath || hasMaskImage);
+        let emittedBaseFill = false;
         if (complex || hasBlend) {
           if (visible && style.backgroundImage && style.backgroundImage !== "none" && !gradientBands && !hasClipPath && !hasMaskImage && !hasBlend) {
             const fill = androidColor(style.backgroundColor);
@@ -8522,10 +8626,13 @@ ${JSON.stringify(items)}`;
                 radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0)
               };
               const clippedFill = clampStructuredRect(baseFill, fillBox);
-              if (clippedFill) record(clippedFill, element);
+              if (clippedFill) {
+                record(clippedFill, element);
+                emittedBaseFill = true;
+              }
             }
           }
-          addFallback(element, "fallback", true, true);
+          addFallback(element, "fallback", true, true, emittedBaseFill ? { options: { omitRootBackgroundColor: true } } : {});
           if (hasBlend) {
             pushLoss({ code: "BLEND_RASTERIZED", count: 1, bbox: sourceBbox(element), mechanism: "M9", severity: "degraded", category: "F5", reason: `mix-blend-mode=${style.mixBlendMode} has no PDF display-list state here; decoration rasterized locally and ledgered` });
           }
@@ -8580,7 +8687,7 @@ ${JSON.stringify(items)}`;
       current = walker.nextNode();
     }
     let rejectedBlankFallbacks = 0;
-    const checkFallbackBlank = async (data) => {
+    const checkFallbackBlank = async (data, hasOwnSolidBackdrop = false) => {
       if (!data || data.length <= 32) return false;
       try {
         const ImageCtor = view.Image;
@@ -8630,6 +8737,7 @@ ${JSON.stringify(items)}`;
         }
         if (!n) return false;
         const meanA = sumA / n, meanL = sumL / n, stdL = Math.sqrt(Math.max(0, sumL2 / n - meanL * meanL));
+        if (hasOwnSolidBackdrop) return meanA < 6;
         return meanA < 6 || meanL < 12 && stdL < 12;
       } catch (e) {
         return false;
@@ -8655,7 +8763,9 @@ ${JSON.stringify(items)}`;
           const resource = await rasterizeIndependentElement(document2, task.element, __spreadProps(__spreadValues(__spreadValues({}, options), task.options || {}), {
             decorationOnly: task.decorationOnly
           }));
-          if (await checkFallbackBlank(resource.data)) {
+          const taskBgColor = androidColor(view.getComputedStyle(task.element).backgroundColor || "");
+          const hasOwnSolidBackdrop = Boolean(taskBgColor && (taskBgColor.length === 7 || Number.parseInt(taskBgColor.slice(1, 3), 16) >= 8));
+          if (await checkFallbackBlank(resource.data, hasOwnSolidBackdrop)) {
             failedRefs.add(task.ref);
             failedFallbacks++;
             rejectedBlankFallbacks++;
@@ -8799,8 +8909,10 @@ ${JSON.stringify(items)}`;
     const hCap = Number.isFinite(options.hCap) && options.hCap >= 64 ? Math.floor(options.hCap) : autoHCap;
     const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages))) : DEFAULT_P_CAP;
     const plannedSourceHeight = Math.min(height, hCap);
-    const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.01) * 1e3) / 1e3);
-    const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter((b) => b > 0 && b < plannedSourceHeight), pCap, keepSpans, __spreadProps(__spreadValues(__spreadValues({}, options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}), forcedBreaks.length ? { forcedBreaks } : {}), {
+    const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.5) * 1e3) / 1e3);
+    const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter((b) => b > 0 && b < plannedSourceHeight), pCap, keepSpans, __spreadProps(__spreadValues(__spreadValues({
+      hardCapHeight: sliceIdealHeight
+    }, options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}), forcedBreaks.length ? { forcedBreaks } : {}), {
       softSpans: [
         ...cardKeepSpans.filter((span) => span.top < plannedSourceHeight),
         ...paragraphKeepSpans.filter((span) => span.top < plannedSourceHeight && span.bottom - span.top <= sliceIdealHeight * 1.5).map((span) => __spreadProps(__spreadValues({}, span), { atomic: true })),
@@ -10949,7 +11061,7 @@ ${JSON.stringify(l.fragments)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.4.0-rc.15";
+  var SCRIPT_VERSION = "0.4.0-rc.16";
   var MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
   var THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY = "thoroughScrollContainerExpansion";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
@@ -12078,7 +12190,7 @@ ${JSON.stringify(l.fragments)}`;
         case "TRUSTED_SURFACE_UNAVAILABLE":
           return "\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u53D7\u4FE1\u4EFB\u6805\u683C\u622A\u56FE\u9762\uFF0C\u4E0D\u80FD\u627F\u8BFA U_ref \u89C6\u89C9\u539F\u6837\uFF1A\u8BF7\u5728\u6269\u5C55/\u8C03\u8BD5\u534F\u8BAE\u5165\u53E3\u4F7F\u7528\uFF0C\u6216\u663E\u5F0F\u6539\u9009\u8BED\u4E49\u6A21\u5F0F";
         case "UNSUPPORTED_CONTRACT_VERSION":
-          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.15 \u53CA\u4EE5\u4E0A";
+          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.16 \u53CA\u4EE5\u4E0A";
         default:
           return `\u751F\u6210\u5931\u8D25\uFF1A${code.slice(0, 90)}`;
       }

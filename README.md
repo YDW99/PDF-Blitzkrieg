@@ -360,6 +360,18 @@ App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖�
 - **验证**：`npm run typecheck` PASS；`npm test` TAP **391/391**（新增 `v040-fidelity-report-fixes.test.mjs` 4 项）；Gradle `:core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL：Core **140**（1 skip ADR-001）/ Bridge 43 / App 8。
 - **本机构建产物**：APK **20,593,354 B**，SHA-256 `5b0e4b82e4e4454e55dc0437ff8e6a9a3d5d2dc6b4b4a9d868e40f98ba1d41a2`，debug 证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`；脚本 **596,919 B**，SHA-256 `0013fa0fb5be4d10f7354133fbaea1d1eaffc749b4215594497b256204ea0a19`，git blob `c21ce56b0607a59fea2fd0c75b95fc8c2f1ca52f`，与 APK 内 `res/raw` 逐字节一致。
 
+### 1.27 `v0.4.0-rc.16`：rc.15 残余缺陷报告里的有效方案落地
+
+- **版本**：App `0.4.0-rc.16`（versionCode 56）、桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.16`、脚本 `@version 0.4.0-rc.16` / `SCRIPT_VERSION=0.4.0-rc.16`；Contract 仍为 v4。
+- **行带切分（修复 #216/#219 跳行）**：`visual.ts` 的 `textNodeLines` 改为对文本节点 `selectNodeContents().getClientRects()` 按 centerY 聚类行带，逐字符前向游标分带、空白不推进游标、过滤 `::first-letter` 等超高框；每个行带只对同带字符取矩形，文本与几何同源；不再用逐行二分会漏行/串行。
+- **恒定缩放与硬上限**：`structured.ts` 为切片规划加入 `hardCapHeight`（硬上限=理想切片高度），超高内容先按保护段边界拆块；若拆分后仍超页预算则按既有契约截断并记 `truncated=true`（不破坏 pCap）。Kotlin `PreparedPage.structuredTransform` 对正常切片恒用 `widthScale = contentWidth/sourceWidth` 且左缘恒为 `contentLeft`，仅对超出内容高 0.2% 的旧/外部超高切片保留等比缩小居中兜底。真实 Chromium 复验：本地夹具 5 页切片高度均 ≤ 理想切片高−0.5；CSS Zen Garden #219 3 页最大高 1762（≤1913.59），#216 2 页。
+- **字形与装饰防御**：`usesSimpleGlyphAdvances` 增加 `paint.hasGlyph` 检查，缺字回退整段 shaping；`exactGlyphAdvances` 复制完整 `Paint` 属性并在 advance≤0 或 <0.08em 时回退；`checkFallbackBlank` 对自身有实色底（不透明或 alpha≥8）的区域只按 `meanA<6` 判空白，避免误删深色实底 fallback；复杂背景分支仅在确有实色 `baseFill` 矢量矩形时传 `omitRootBackgroundColor`，防止半透明底色叠绘两次。
+- **滚动壳与字体就绪**：`root-scroll` 从 `position:static` 改为 `position:relative` 并清空四边偏移，保持绝对定位子孙包含块不漂移；`preparePage` 在 hydration 后、首次量高前有界可取消等待 `document.fonts.ready`（上限 min(2500ms, 剩余预算)）。
+- **链接**：新增 `normalizeLinkActionUri` 与 Kotlin 对应校验，支持安全的 `mailto:`（无 userinfo/#fragment/控制符、地址含 `@` 且无 `/`、query 合法百分号编码）与 `tel:`（`[+0-9()*#.\-]{3,40}`），拒绝注入形式；链接可见性改为自身或可见 aria-hidden 跑马灯文本可见，不再丢弃 `pointer-events:none` 的可见链接，保留 `aria-disabled` 跳过；同页锚点忽略 query，零尺寸 `<a id>` 目标合法。
+- **未采纳**：§8 F.1–F.3（AcroForm placeholder `/AP`、SELECT label/空 `/AP`/`/DA` CJK）、§6.2/6.3 契约扩展（`StructuredRect` clip/radii）、§6.4 页码开关、§9.2/9.3（滚动账本、ARIA 手风琴、轮播策略）、§7.4 native `droppedFragments` 统计与阈值换算、§9.4 structured 入口双保险、`pdf_blitzkrieg_qc.py` 发版抽检接入——均需契约/原生大改或超出本轮零回归边界，留待后续迭代。
+- **验证**：`npm run typecheck` PASS；`npm test` TAP **396/396**（新增 `v040-rc16-fixes.test.mjs` 5 项）；Gradle `:core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL：Core **142**（1 skip ADR-001）/ Bridge 43 / App 8；新增 Kotlin 回归 2 项（`DirectLinkValidationTest#mailtoAndTelLinkActionsAreAcceptedWhileInjectedFormsAreRejected`、`StructuredPagePreparerTest#normalSlicesKeepOneConstantWidthScaleAndLeftEdge`）。
+- **本机构建产物**：APK **20,595,602 B**，SHA-256 `36ac9a980fa495df51f9af0af83c6b73275e52eee9a520531a8a812dfe1fe211`，debug 证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`；脚本 **602,253 B**，SHA-256 `83b7bbe161f5307bb660d42e912693f3de5616ad56d3a5a9d5f81c6d449d75d6`，git blob `7719cafe6bdb3aa3ecebde3dfbc6d5c4043ca952`，与 APK 内 `res/raw` 逐字节一致。
+
 ### 2. 最新候选实测与快照证据（rc.13 + PR #7 审查修复 @ `cc22af8`，如实区分“已执行/未重跑”）
 
 | 验收层 | 实测结果 | 证据位置 |

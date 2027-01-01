@@ -1,15 +1,15 @@
-# STATE — PDF-Blitzkrieg v0.4.0-rc.15 接手/交接记录
+# STATE — PDF-Blitzkrieg v0.4.0-rc.16 接手/交接记录
 
 - 当前分支：`feat/v0.4.0`，代码 head `cc22af8`（PR #7 全量审查修复，2027-01-01；其后为文档/profile 同步提交）；PR #7（`feat/v0.4.0` → `main`）仍 open / 未合并。
 - 远端状态：`main` 仍为 v0.3.34 基线 `3146d21`。最新已发布 prerelease 仍为 `v0.4.0-rc.9`（2026-12-31，prerelease id `505858605`，分发仓 `scriptCommit` `eb29ab36…`）。`rc.10`、`rc.11`、`rc.12`、`rc.13` 均为本地候选，**未打 tag、未建 Release、未同步分发仓**。
 
-## 当前候选（rc.15）
+## 当前候选（rc.16）
 
-- 版本：App `versionName=0.4.0-rc.15` / `versionCode=55`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.15`；脚本 `@version 0.4.0-rc.15`；Contract 仅 v4。
-- rc.14：新增菜单开关「滚动容器彻底展开」（`thoroughScrollContainerExpansion`，默认关闭；开启后原地展开内部滚动面板释放全部溢出文字并还原），新增 JS 回归 4 项（TAP 387/387）。
-- rc.15：五份 PDF 保真度报告修复——#219 BODY 自身滚动壳展开；#189 复杂背景纯色底层矢量 rect；`liga/clig/dlig/hlig` 连字禁用；空值控件 placeholder 保留；href 内部空格归一化 `%20`（Font Awesome 链接 51→60）。新增 JS 4 项 + Kotlin 1 项回归。
-- 脚本：`userscript/dist/Blitzkrieg-Extractor.user.js`（= `app/src/main/res/raw/blitzkrieg_extractor_user.js`，逐字节一致）**596,919 B**，SHA-256 `0013fa0fb5be4d10f7354133fbaea1d1eaffc749b4215594497b256204ea0a19`，git blob `c21ce56b0607a59fea2fd0c75b95fc8c2f1ca52f`。
-- APK（rc.15 本机构建，未上传发布）：**20,593,354 B**，SHA-256 `5b0e4b82e4e4454e55dc0437ff8e6a9a3d5d2dc6b4b4a9d868e40f98ba1d41a2`，debug 证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`（与 rc.14 相同，可从 rc.14 覆盖安装）；badging `versionCode='55' versionName='0.4.0-rc.15'`。
+- 版本：App `versionName=0.4.0-rc.16` / `versionCode=56`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.16`；脚本 `@version 0.4.0-rc.16`；Contract 仅 v4。
+- rc.15（已推送 `7c7e4d3`）：五份 PDF 保真度报告修复——#219 BODY 自身滚动壳展开；#189 复杂背景纯色底层矢量 rect；`liga/clig/dlig/hlig` 连字禁用；空值控件 placeholder 保留；href 内部空格归一化 `%20`（Font Awesome 链接 51→60）。新增 JS 4 项 + Kotlin 1 项回归（TAP 391/391，Core 140）。
+- rc.16：rc.15 残余缺陷报告有效方案落地——行带切分修复 #216/#219 跳行；切片规划 `hardCapHeight`（保持 pCap，超预算仍截断）+ Kotlin 恒定 `widthScale`/左缘；缺字 `hasGlyph` 回退、完整 Paint 复制与 advance 校验、实色底 fallback 判空/不重复叠底、`root-scroll` `position:relative` 包含块、`document.fonts.ready` 有界可取消等待；`mailto:`/`tel:` 安全支持及 Kotlin 注入校验、可见 aria-hidden 跑马灯链接、`pointer-events:none` 可见链接、同页锚点忽略 query、零尺寸 `<a id>` 目标。未采纳 §8 F、§6.2/6.3、§6.4 开关、§9.2/9.3、§7.4 native 统计、§9.4 structured 双保险、qc.py 接入（见 README §1.27）。新增 JS 5 项 + Kotlin 2 项回归（TAP 396/396，Core 142/Bridge 43/App 8）。
+- 脚本：`userscript/dist/Blitzkrieg-Extractor.user.js`（= `app/src/main/res/raw/blitzkrieg_extractor_user.js`，逐字节一致）**602,253 B**，SHA-256 `83b7bbe161f5307bb660d42e912693f3de5616ad56d3a5a9d5f81c6d449d75d6`，git blob `7719cafe6bdb3aa3ecebde3dfbc6d5c4043ca952`。
+- APK（rc.16 本机构建，未上传发布）：**20,595,602 B**，SHA-256 `36ac9a980fa495df51f9af0af83c6b73275e52eee9a520531a8a812dfe1fe211`，debug 证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`（与 rc.15 相同，可从 rc.15 覆盖安装）；badging `versionCode='56' versionName='0.4.0-rc.16'`。
 - Contract v4 新增可选字段（rc.13）：`Text.fontFamily`（`""`/`serif`/`sans-serif`/`monospace`）、`Text.textDecorationStyle`（`""`/`solid`/`dotted`/`dashed`/`double`）、`Rect.strokeStyle`（同前）。
 - PR #7 全量审查修复 `cc22af8`：9 项（P1-1/P1-2/P2-3..8/P3-9）全部实现，版本保持 `0.4.0-rc.13`；新增 loss code `CONTINUATION_UNSUPPORTED`，跳过超溢面板统一记 `SCROLL_PANEL_OVERFLOW_DROPPED`（6×+400px 续页上限保留为有意边界）；新增 JS 8 项/Kotlin 2 项/App 2 项回归，`app` 新增 test-only Robolectric 4.14.1 依赖并更新 `app/gradle.lockfile`。
 
@@ -23,7 +23,7 @@
 
 ## 验证与证据边界（如实）
 
-- 测试：PR #7 审查修复后本机（Node 22.24.0）复跑 `tsc --noEmit` PASS、TAP **383/383**（0 fail / 0 skipped / 0 cancelled；旧 `v040-round4-fixes.test.mjs` 6 项 `cancelledByParent` 已因移除计时器 `unref()` 消失）。rc.13 快照记录为 375/375。
+- 测试（rc.16 最新）：`tsc --noEmit` PASS、TAP **396/396**（0 fail/0 cancelled）；JVM 本机 Gradle BUILD SUCCESSFUL：Core 142（1 skip ADR-001）/Bridge 43/App 8。历史：rc.13 审查修复后 TAP **383/383**（0 fail / 0 skipped / 0 cancelled；旧 `v040-round4-fixes.test.mjs` 6 项 `cancelledByParent` 已因移除计时器 `unref()` 消失）。rc.13 快照记录为 375/375。
 - JVM：PR #7 审查修复后本机增量 Gradle（`:core:testDebugUnitTest :app:testDebugUnitTest :bridge:testDebugUnitTest`）BUILD SUCCESSFUL，Core 139（1 skip ADR-001）/ Bridge 43 / App 8（新增 `UrlNormalizationFixtureTest` 2、`TextDecorationDrawTest` +2、`OutputStoreTransactionTest` 2）；无 clean_build XML/JUnit 留痕。
 - QA 预览（rc.13，verifier QA 脚本，A4 595×842、24pt 边距）：CSS Zen Garden #110 共 2 页；第 1 页 993×1316 @ s=0.55086（正文 5.51pt，35 个链接注释），第 2 页 712（10 个链接注释）；45 个注释全部合法 URI、0 字符重叠、嵌入字形 `matrix[0]=1.0`；相对 Chromium 993×1316 视口像素 MAE 3.16（px>32 2.84%）；移动端 393px 预览 790×1316 + 790×712、45 annots、0 overlap。
 - **未跑（rc.13）**：完整 `clean_build`、官方 `verify_release`、`benchmark`（rc.13）、安装树门禁、OSV/STR 重扫、真机 `instrumentation`；`G1/G2/G5` 仍 `NOT_RUN`，`protected_117` 仍 `missing=52`。

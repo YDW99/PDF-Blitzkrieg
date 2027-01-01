@@ -510,7 +510,10 @@ const EXPAND_CSS = [
   // A BODY that is itself the page's fixed-viewport scroller (position:absolute/fixed + height:100vh + overflow:auto,
   // e.g. CSS Zen Garden 219) must leave the containing-block constraint (top:0;bottom:0 would otherwise keep the
   // height pinned to the viewport) before height:auto can expose the full scrollHeight.
-  `body[${EXPAND_ATTR}="root-scroll"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;position:static!important}`,
+  // Keep position:relative (not static) so absolutely positioned descendants still resolve against the
+  // body box (static changed their containing block to the initial containing block and shifted
+  // them the wrong side of the canvas), while clearing inset offsets releases the viewport pin.
+  `body[${EXPAND_ATTR}="root-scroll"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;position:relative!important;top:auto!important;right:auto!important;bottom:auto!important;left:auto!important}`,
 ].join("\n");
 
 export interface ScrollExpansion { count: number; restore: () => void }
@@ -1785,65 +1788,81 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
     return { lines, complete: true };
   }
 
-  let start = 0;
-  let complete = true;
-  let iterations = 0;
-  while (start < value.length) {
-    checkpoint(options);
-    while (start < value.length && /\s/.test(value[start])) start++;
-    if (start >= value.length) break;
-    if (++iterations > value.length + 8) { complete = false; break; }
-    const remaining = rectsFor(start, value.length);
-    if (!remaining.length) {
-      // Characters without layout boxes are CSS line-clamp/overflow elided (not a budget cut).
-      if (normalizedText(value.slice(start))) overflowHiddenText = true;
-      break;
+  // Cluster the native range client rects into visual line bands once, then walk non-space
+  // glyphs with a forward-only cursor. The former per-line binary search over single-character
+  // centres relied on that centre being monotonic; a space (or an unmeasurable glyph) returning
+  // an empty/zero rect made charCenter() fall back to the anchor, so the search merged a line
+  // break into the previous band and pushLine() then paired text.slice(from,to) (several lines)
+  // with rects filtered to one centre (a single baseline). The text and the same-slice rects
+  // now always come from one band, so a wrapped line cannot leap over its neighbours.
+  const sortedHeights = initial.map(r => r.height).sort((x, y) => x - y);
+  const medianHeight = sortedHeights[Math.floor(sortedHeights.length / 2)] || 1;
+  const normalRects = initial.filter(r => r.height <= medianHeight * 1.6);
+  const wholeRects = (normalRects.length ? normalRects : initial).slice().sort((x, y) => centerY(x) - centerY(y));
+  const bands: Array<{ top: number; bottom: number; cy: number }> = [];
+  for (const r of wholeRects) {
+    const cy = centerY(r);
+    const last = bands[bands.length - 1];
+    if (last && Math.abs(cy - last.cy) <= Math.max(2, Math.min(last.bottom - last.top, r.height) * 0.55) &&
+      r.top < last.bottom - 0.01 && r.bottom > last.top + 0.01) {
+      last.top = Math.min(last.top, r.top);
+      last.bottom = Math.max(last.bottom, r.bottom);
+      last.cy = (last.top + last.bottom) / 2;
+    } else {
+      bands.push({ top: r.top, bottom: r.bottom, cy });
     }
-    if (remaining.length === 1) {
-      const refBox = charBox(start);
-      const refCenter = refBox ? centerY(refBox) : centerY(remaining[0]);
-      pushLine(start, value.length, remaining, refCenter, Math.max(2, remaining[0].height * 0.5), refBox);
-      break;
-    }
+  }
+  bands.sort((x, y) => x.cy - y.cy);
 
-    // Adjacent line em-boxes can overlap (line-height:1, drop caps). Character centre Y is
-    // non-decreasing along document character order, unlike rect.top relative to one band bottom.
-    let fontSize = initial[0].height || 16;
-    try {
-      const parsed = Number.parseFloat(document.defaultView?.getComputedStyle(contextEl).fontSize || "");
-      if (Number.isFinite(parsed) && parsed > 0) fontSize = parsed;
-    } catch { /* keep estimated font size */ }
-    const firstBox = charBox(start);
-    const anchorCenter = firstBox ? centerY(firstBox) : centerY(remaining[0]);
-    let lineStep = Math.max(2, fontSize * 0.5);
-    for (let i = start + 1; i < Math.min(value.length, start + 120); i++) {
-      if (/\s/.test(value[i])) continue;
-      const delta = charCenter(i, anchorCenter) - anchorCenter;
-      if (delta > Math.max(2, fontSize * 0.2)) { lineStep = delta; break; }
+  if (bands.length <= 1) {
+    const band = bands[0] || { top: initial[0].top, bottom: initial[0].bottom, cy: centerY(initial[0]) };
+    const whole = rectsFor(0, value.length).filter(r => r.height <= medianHeight * 1.6);
+    pushLine(0, value.length, whole.length ? whole : initial, band.cy, Math.max(2, band.bottom - band.top), charBox(0));
+    appendEllipsisIfClamped();
+    return { lines, complete: true };
+  }
+
+  const bandBoundary = (k: number): number => (bands[k].cy + bands[k + 1].cy) / 2;
+  const firstNonSpaceInBand: number[] = new Array(bands.length).fill(-1);
+  let curBand = 0;
+  let lastBoxedNonSpace = -1;
+  for (let i = 0; i < value.length; i++) {
+    if (i % 256 === 0) checkpoint(options);
+    if (/\s/.test(value[i])) continue; // spaces never move the band cursor
+    const b = charBox(i);
+    if (!b) {
+      if (firstNonSpaceInBand[curBand] < 0) firstNonSpaceInBand[curBand] = i;
+      continue;
     }
-    const threshold = anchorCenter + lineStep * 0.5;
-    let low = start + 1;
-    let high = value.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (charCenter(middle - 1, anchorCenter) > threshold) high = middle;
-      else low = middle + 1;
+    // A tall ::first-letter drop-cap box is taller than a normal line; keep it on the current
+    // band instead of letting its shifted centre pull following glyphs onto another band.
+    const oversized = b.height > medianHeight * 1.6;
+    if (!oversized) {
+      const effCy = centerY(b);
+      while (curBand + 1 < bands.length && effCy > bandBoundary(curBand)) curBand++;
+      lastBoxedNonSpace = i;
     }
-    const reachedNextLine = low < value.length || charCenter(value.length - 1, anchorCenter) > threshold;
-    let lineEnd = reachedNextLine ? Math.max(start + 1, low - 1) : value.length;
-    while (lineEnd > start + 1 && charCenter(lineEnd - 1, anchorCenter) > threshold) lineEnd--;
-    if (lineEnd > start && lineEnd < value.length && /[\uD800-\uDBFF]/.test(value[lineEnd - 1]) && /[\uDC00-\uDFFF]/.test(value[lineEnd])) {
-      if (charCenter(lineEnd + 1, anchorCenter) <= threshold || lineEnd + 1 >= value.length) lineEnd++;
-      else lineEnd--;
+    if (firstNonSpaceInBand[curBand] < 0) firstNonSpaceInBand[curBand] = i;
+  }
+  if (lastBoxedNonSpace >= 0) {
+    for (let i = lastBoxedNonSpace + 1; i < value.length; i++) {
+      if (!/\s/.test(value[i])) { overflowHiddenText = true; break; }
     }
-    while (lineEnd > start && /\s/.test(value[lineEnd - 1])) lineEnd--;
-    if (lineEnd <= start) lineEnd = Math.min(value.length, start + 1);
-    const lineRects = rectsFor(start, lineEnd);
-    pushLine(start, lineEnd, lineRects, anchorCenter, lineStep, firstBox);
-    start = lineEnd;
+  }
+  for (let k = 0; k < bands.length; k++) {
+    checkpoint(options);
+    let from = -1;
+    let to = value.length;
+    for (let j = k; j < bands.length; j++) if (firstNonSpaceInBand[j] >= 0) { from = firstNonSpaceInBand[j]; break; }
+    if (from < 0) continue;
+    for (let j = k + 1; j < bands.length; j++) if (firstNonSpaceInBand[j] >= 0) { to = firstNonSpaceInBand[j]; break; }
+    if (to <= from) continue;
+    const band = bands[k];
+    const candidates = rectsFor(from, to).filter(r => r.height <= medianHeight * 1.6);
+    pushLine(from, to, candidates.length ? candidates : rectsFor(from, to), band.cy, Math.max(2, band.bottom - band.top), charBox(from));
   }
   appendEllipsisIfClamped();
-  return { lines, complete };
+  return { lines, complete: true };
 }
 
 function hasFixedOffset(element: Element, view: Window): boolean {

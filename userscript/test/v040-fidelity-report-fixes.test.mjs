@@ -54,7 +54,9 @@ test("#219: BODY itself as a 100vh overflow:auto page scroller is expanded as ro
     assert.equal(root.getAttribute("data-pdf-blitzkrieg-expand"), "root");
     const styleText = doc.getElementById("pdf-blitzkrieg-expand-style").textContent;
     assert.ok(styleText.includes('body[data-pdf-blitzkrieg-expand="root-scroll"]'));
-    assert.ok(styleText.includes("position:static!important"), "absolute body must leave top/bottom containing-block constraint");
+    assert.ok(styleText.includes("position:relative!important"), "absolute body keeps a containing block without the viewport pin");
+    assert.ok(!styleText.includes("position:static"), "position:static would move absolutely positioned children to the initial containing block");
+    assert.ok(styleText.includes("top:auto!important") && styleText.includes("bottom:auto!important"), "inset constraints are released");
   } finally { exp.restore(); }
   assert.equal(body.getAttribute("data-pdf-blitzkrieg-expand"), null);
   assert.equal(root.getAttribute("data-pdf-blitzkrieg-expand"), null);

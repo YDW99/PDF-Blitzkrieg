@@ -3,6 +3,7 @@
 package dev.pdfblitzkrieg.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -57,8 +58,6 @@ class DirectLinkValidationTest {
             "file:///sdcard/a" to "Unsupported",
             "content://downloads/a" to "Unsupported",
             "intent://scan" to "Unsupported",
-            "mailto:test@example.com" to "Unsupported",
-            "tel:+1234567890" to "Unsupported",
         )
         dangerous.forEach { (uri, expected) ->
             val contract = PageContentContract(
@@ -70,6 +69,28 @@ class DirectLinkValidationTest {
                 version = 4,
             )
             assertRejects(contract, expected)
+        }
+    }
+
+    @Test fun mailtoAndTelLinkActionsAreAcceptedWhileInjectedFormsAreRejected() {
+        val valid = listOf(
+            "https://www.google.com/maps/place/Bentonville,%20AR",
+            "mailto:hello@example.com",
+            "mailto:hello@example.com?subject=Hello%20World",
+            "tel:+18005550100",
+            "tel:+1-800-555-0100",
+        )
+        valid.forEach { uri -> validateLinkAction(LayoutAction.Uri(uri)) }
+        val invalid = listOf(
+            "mailto:hello@example.com?subject=a%0D%0ABcc:x@y.com",
+            "mailto:not-an-email",
+            "tel:1800%201234",
+            "tel:+123456789012345678901234567890123456789012345",
+            "mailto:test@example.com#frag",
+            "https://",
+        )
+        invalid.forEach { uri ->
+            assertThrows(ContractException::class.java) { validateLinkAction(LayoutAction.Uri(uri)) }
         }
     }
 
