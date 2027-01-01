@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <!-- Copyright (c) 2026 YDW99 -->
 
-# PDF Blitzkrieg v0.4.0-rc.1 可验证规格（SPEC）
+# PDF Blitzkrieg v0.4.0-rc.13 可验证规格（SPEC）
 
-适用版本：App `versionName=0.4.0-rc.10`（`versionCode=50`）、油猴脚本 `0.4.0-rc.10`、本地桥期望脚本版本 `0.4.0-rc.10`（四处版本字段同步一致）、**Contract 仅 v4（`supportedVersions=[4]`）**。
+适用版本：App `versionName=0.4.0-rc.13`（`versionCode=53`）、油猴脚本 `0.4.0-rc.13`、本地桥期望脚本版本 `0.4.0-rc.13`（四处版本字段同步一致）、**Contract 仅 v4（`supportedVersions=[4]`，v0.4.0-rc.13 新增可选 `fontFamily`/`textDecorationStyle`/`strokeStyle`）**。
 
 > **权威优先级与证据边界（必读）**
 > 1. 决策优先级：用户本轮直接指令与追加规则 > 《执行进度恢复指南（精简版）》§8 Q1–Q8 拍板 > 《规划 v4》正文。恢复指南与 v4 §8.3 冲突处一律按恢复指南执行（本文 §8 给出逐项覆盖对照）。
@@ -195,9 +195,9 @@ F1–F8 分诊标签（`LossEntry.category` 可空，取值 `F1..F8`）：`F1` �
 
 | 元素 | v4 字段 | 校验与渲染语义 |
 |---|---|---|
-| `Text` | `opacity`（默认 `1`）、`letterSpacing`（默认 `0`）、`textTransform`（默认 `""`）、`writingMode`（默认 `"horizontal-tb"`）、`underlayText`（默认 `false`） | `opacity` 有限且 `0≤opacity≤1`，与 `color` 的 `#AARRGGBB` 元素 alpha 相乘（`paint.alpha = Color.alpha(color) * opacity`），互不回读 `getColor` 高 8 位也不重复乘 rgba；`letterSpacing` 单位源 CSS px，`\|letterSpacing\| ≤ 100`，App `Paint.letterSpacing = letterSpacing / fontSize`（em）并在 `exactGlyphAdvances` 测量 advance 时加 `letterSpacing*textSize` 显式跟踪（测量用 Paint 显式重建字段，不依赖 `Paint(paint)` 拷贝构造器在阴影框架下丢字段）；`textTransform ∈ {"", "none", "uppercase", "lowercase", "capitalize"}`（采集端已应用到输出 `text`）；`writingMode ∈ {"horizontal-tb","vertical-rl","vertical-lr"}`（`vertical-*` 同时写 `UNSUPPORTED_TEXT` bbox 账本声明横向近似）；`underlayText=true` 在 `PagePreparer` 中**先于栅格 Image 绘制**（文字在 PDF 内容流中可搜索提取，像素被不透明 PNG 覆盖保持纯栅格） |
+| `Text` | `opacity`（默认 `1`）、`letterSpacing`（默认 `0`）、`textTransform`（默认 `""`）、`writingMode`（默认 `"horizontal-tb"`）、`underlayText`（默认 `false`）；rc.13 新增可选 `fontFamily`（默认 `""`，允许 `""`/`serif`/`sans-serif`/`monospace`，空=默认 sans）、`textDecorationStyle`（默认 `""`，允许 `""`/`solid`/`dotted`/`dashed`/`double`，空=solid） | `opacity` 有限且 `0≤opacity≤1`，与 `color` 的 `#AARRGGBB` 元素 alpha 相乘（`paint.alpha = Color.alpha(color) * opacity`），互不回读 `getColor` 高 8 位也不重复乘 rgba；`letterSpacing` 单位源 CSS px，`\|letterSpacing\| ≤ 100`，App `Paint.letterSpacing = letterSpacing / fontSize`（em）并在 `exactGlyphAdvances` 测量 advance 时加 `letterSpacing*textSize` 显式跟踪（测量用 Paint 显式重建字段，不依赖 `Paint(paint)` 拷贝构造器在阴影框架下丢字段）；`textTransform ∈ {"", "none", "uppercase", "lowercase", "capitalize"}`（采集端已应用到输出 `text`）；`writingMode ∈ {"horizontal-tb","vertical-rl","vertical-lr"}`（`vertical-*` 同时写 `UNSUPPORTED_TEXT` bbox 账本声明横向近似）；`underlayText=true` 在 `PagePreparer` 中**先于栅格 Image 绘制**（文字在 PDF 内容流中可搜索提取，像素被不透明 PNG 覆盖保持纯栅格） |
 | `Image` | `opacity`（默认 `1`）；`role` 新增 `"raster"` | `role ∈ {"image","icon","fallback","raster"}`，`fit ∈ {"fill","cover","contain"}`；`opacity ∈ [0,1]` 乘到位图绘制 paint alpha；`role="raster"` 表示受信任整页栅格切片帧 |
-| `Rect` | `opacity`（默认 `1`） | `opacity ∈ [0,1]`，fill/stroke paint alpha 均乘 `element.opacity` |
+| `Rect` | `opacity`（默认 `1`）；rc.13 新增可选 `strokeStyle`（默认 `""`，允许 `""`/`solid`/`dotted`/`dashed`/`double`，空=solid） | `opacity ∈ [0,1]`，fill/stroke paint alpha 均乘 `element.opacity` |
 
 `LayoutHeading`：`{ "level": 1..6, "text": "<非空单行 ≤300 字符，无控制字符/CR/LF>", "y": "<0 ≤ y ≤ sourceHeight>" }`。App 端 `PagePreparer` 把块标题/布局标题映射到 `PreparedOutline`（与可见元素同一 `structuredTransform`），经 `PdfSemanticPostProcessor` 用 `PDDocumentOutline` 栈式层级（level 栈找父节点）+ `PDPageFitWidthDestination` 写 PDF 书签并设置 `PageMode=UseOutlines`。书签标题截断到 300 码元时统一走代理对安全截断 `truncateUtf16Safe`（若第 300 个码元是高代理项且后接低代理项则回退一个码元，绝不切断 emoji 等代理对导致 PDFBox 编码出孤立代理项与 `Outline entry mismatch`）。默认调用路径（`GenerationOptions.linkContext` 为 `null`）进入标题/链接/表单后处理时会自动解析内部上下文并在私有临时工作目录执行后处理、完成后清理，不再因缺 `linkContext` 在渲染后才抛错。
 
@@ -528,3 +528,16 @@ W16 口径说明（v4 §10.4.10 已指出两种口径并存）：§3.5 反证表
 - **benchmark `422-v040`**：exit 0，`version=0.4.0-rc.10`，样本 9/9、负面 4/4、模式面 4/4、`W2_GO`、`cdpSessionRebuilds=0`；A6 `visualCoverageRatio=0.5657708628005658`；A7 `mad255=0.0`/`deltaGt8Ratio=0.0`、`pdfAudit worstMADNormalized=0.0`。
 - **真实源站与模拟 Edge 翻译验证**：SonarCloud Issues 1280×900 实采 `sourceWidth=1280`、`sourceHeight=1411`，产出 **23** 个 `img://text-icon-*` PNG（Material Symbols Rounded/Echoes 字形，均 alpha 非空且字形正确）、**3** 个 `...` 文本、`formFields` 矩形 `{x:979,y:219,width:173,height:36}`；将 43 个文本节点替换为中文并包入 `<font>` 模拟 Edge 翻译后复采仍为 23 个图标、3 个省略号、14 处中文文本命中与完整 173×36 表单框。Kotlin `PdfFormAppearanceTest` 新增 `compactReadonlySelectAppearanceUsesPixelUnitsAndKeepsTopAndLeftPadClear` 通过。
 - **安全/供应链如实披露**：OSV/STR 重扫 `cleanRuntime=true`、0 runtime finding；4 条 `ws@8.23.1`（benchmark puppeteer-core 开发依赖，`build-or-test`）公告仍致 `cleanExecutableScopes=false`，STR **15 pass + 5 na + 2 fail**（SD-10/A06），metadata 残余 65 条披露；未扩范围升级 benchmark 依赖；安装树门禁 `425` exit 0（`packagesChecked=69`）。
+
+### 10.9 `v0.4.0-rc.13` 候选快照实测（2027-01-01，`feat/v0.4.0` head `b25bf6b`）
+
+> **口径**：rc.11–rc.13 由移动端工作区以快照提交（`b5b1e04`/`ab440f2`/`5d3b6e2`/`4a3bef1`/`b25bf6b`）推送；**未新增 `verifier/runs` 编号留痕、未重跑完整 clean_build / verify_release / benchmark / 安装树门禁 / OSV-STR**。以下为快照记录与本仓库可复核项。
+
+- **版本**：App `versionName=0.4.0-rc.13` / `versionCode=53`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.13`；脚本 `@version 0.4.0-rc.13`。
+- **Contract v4 可选字段（rc.13）**：`Text.fontFamily`、`Text.textDecorationStyle`、`Rect.strokeStyle`；允许值与默认值见 §5.3。
+- **脚本**：`@version 0.4.0-rc.13`，**574,340 B**，SHA-256 **`c575ce77a8bbc2ebbcb0551c55c3183cfb79a580d9abb3388191d1fe458be425`**，Git blob `d9c9bcc9004b73b2b80fb6e45a194782bd605bd7`（`dist`==`raw` 逐字节一致）。
+- **测试**：`tsc --noEmit` PASS；rc.13 快照记录 TAP **375/375**；本环境 Node 22.24.0 干净克隆复跑 **369 pass / 0 fail / 6 cancelled**（`v040-round4-fixes.test.mjs`，事件循环提前结束导致 `cancelledByParent`，待复核）。
+- **JVM**：快照记录增量 Gradle BUILD SUCCESSFUL；Core 135（skip 1 ADR-001）/ Bridge 43 / App 6。
+- **APK**：**20,723,271 B**，SHA-256 `96aa8170…1a837`，证书 `b2e7505f…19d93ea`（与 rc.12/rc.9 不同，需先卸载旧 debug 包）；badging `versionCode='53' versionName='0.4.0-rc.13'`。
+- **benchmark**：最新结果文件为 rc.12（`version=0.4.0-rc.12`，9/9、4/4、4/4、`W2_GO`、A7 `mad255=0.0`，非原始证据包重跑）；rc.13 未重跑。
+- **准出结论不变**：G1/G2/G5/instrumentation 仍 `NOT_RUN`，`protected_117` 仍 `missing=52`，**证据不足，暂不能准出/关单**；最新已发布 prerelease 仍为 `v0.4.0-rc.9`。

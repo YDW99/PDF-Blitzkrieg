@@ -1,6 +1,6 @@
 License: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)
 
-> **版本说明（v0.4.0-rc.10，2026-12-31）**：包内 App `0.4.0-rc.10`（versionCode 50）与油猴脚本 `0.4.0-rc.10`（Contract 仅 v4，桥 `contractVersions=[4]`）。`v0.4.0-rc.10` 本容器 debug APK 证书 SHA-256 为 `86ad86e4fbd571a22c9834a39f8d62c114464a6a337798ddf6974aaa9227412b`（与 `rc.9` 相同，可从 `rc.9` 直接覆盖安装；与 `rc.1`–`rc.8` 所有旧包证书均不同，换证书安装需先卸载旧 debug 包）。`rc.1`–`rc.9` 已发布 tag/prerelease 与分发仓旧 `scriptCommit` 全部保持未动；固定准出结论：**证据不足，暂不能准出/关单**。
+> **版本说明（v0.4.0-rc.13，2027-01-01）**：包内 App `0.4.0-rc.13`（versionCode 53）与油猴脚本 `0.4.0-rc.13`（Contract 仅 v4，桥 `contractVersions=[4]`；rc.13 新增可选 `fontFamily`/`textDecorationStyle`/`strokeStyle` 字段，缺省兼容旧行为）。`v0.4.0-rc.13` 快照 APK 证书 SHA-256 为 `b2e7505f…19d93ea`（与 rc.12、rc.9 均不同，安装前需先卸载旧 debug 包）。最新已发布 prerelease 仍为 `v0.4.0-rc.9`；`rc.10`–`rc.13` 均为本地候选未发布。下方 v0.4.0-rc.1 支持矩阵增量与 v0.3.4 历史矩阵原文保留（“当前”均指对应历史批次；rc.13 仅扩展上述可选字段与渲染，不改变支持边界）。
 
 # 支持矩阵与本地网络访问（LNA）
 
