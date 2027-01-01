@@ -264,6 +264,10 @@ function base64(bytes: Uint8Array): string {
 function mimeOf(bytes: Uint8Array): string {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 6) {
+    const gif = String.fromCharCode(...bytes.subarray(0, 6));
+    if (gif === "GIF87a" || gif === "GIF89a") return "image/gif";
+  }
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp") {
     const brand = String.fromCharCode(...bytes.subarray(8, 12));
@@ -346,7 +350,7 @@ function validateImage(bytes: Uint8Array, allowBrowserFormats = false): { mime: 
   if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
   const mime = mimeOf(bytes);
   const supported = ["image/png", "image/jpeg", "image/webp"];
-  if (allowBrowserFormats) supported.push("image/avif");
+  if (allowBrowserFormats) supported.push("image/avif", "image/gif");
   if (!mime || !supported.includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
   return { mime, data: base64(bytes) };
 }

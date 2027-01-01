@@ -669,6 +669,10 @@
   function mimeOf(bytes) {
     if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+    if (bytes.length >= 6) {
+      const gif = String.fromCharCode(...bytes.subarray(0, 6));
+      if (gif === "GIF87a" || gif === "GIF89a") return "image/gif";
+    }
     if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
     if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp") {
       const brand = String.fromCharCode(...bytes.subarray(8, 12));
@@ -740,7 +744,7 @@
     if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
     const mime = mimeOf(bytes);
     const supported = ["image/png", "image/jpeg", "image/webp"];
-    if (allowBrowserFormats) supported.push("image/avif");
+    if (allowBrowserFormats) supported.push("image/avif", "image/gif");
     if (!mime || !supported.includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
     return { mime, data: base64(bytes) };
   }
@@ -3273,7 +3277,7 @@
     return { clone: wrapper, resources, warnings };
   }
   async function normalizeImageResource(document2, resource, options = {}) {
-    if (resource.mime !== "image/avif") return resource;
+    if (resource.mime !== "image/avif" && resource.mime !== "image/gif") return resource;
     const image = await loadImage(document2, `data:${resource.mime};base64,${resource.data}`, options);
     const sourceWidth = image.naturalWidth;
     const sourceHeight = image.naturalHeight;
@@ -3290,6 +3294,13 @@
     canvas.height = Math.max(1, Math.floor(sourceHeight * scale));
     try {
       checkpoint(options);
+      if (resource.mime === "image/gif") {
+        const context2 = canvas.getContext("2d", { alpha: true });
+        if (!context2) throw new Error("VISUAL_RENDER_FAILED");
+        context2.clearRect(0, 0, canvas.width, canvas.height);
+        context2.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return encodedPng(document2, canvas);
+      }
       const context = canvas.getContext("2d", { alpha: false });
       if (!context) throw new Error("VISUAL_RENDER_FAILED");
       context.fillStyle = "#fff";
@@ -6425,7 +6436,20 @@ ${JSON.stringify(items)}`;
     checkpoint2(options);
     revealAnimatedContent(document2);
     const bodyRect = document2.body.getBoundingClientRect();
-    const height = Math.ceil(expanded ? Math.max(document2.documentElement.scrollHeight, bodyRect.bottom + view.scrollY) : Math.max(document2.body.scrollHeight, bodyRect.bottom + view.scrollY));
+    let measuredHeight = expanded ? Math.max(document2.documentElement.scrollHeight, bodyRect.bottom + view.scrollY) : Math.max(document2.body.scrollHeight, bodyRect.bottom + view.scrollY);
+    if (!(measuredHeight >= 1)) {
+      measuredHeight = Math.max(document2.documentElement.scrollHeight || 0, document2.documentElement.getBoundingClientRect().height || 0);
+    }
+    if (!(measuredHeight >= 1)) {
+      let contentBottom = 0;
+      for (const element of Array.from(document2.body.querySelectorAll("*")).slice(0, MAX_DOM_NODES)) {
+        if (element.matches(OWN_UI2) || element.closest(OWN_UI2)) continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) contentBottom = Math.max(contentBottom, rect.bottom + view.scrollY);
+      }
+      measuredHeight = contentBottom;
+    }
+    const height = Math.ceil(measuredHeight);
     if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
     if (width > 8192 || height > 2e6) throw new Error("TOO_LARGE");
     const idealHeight = width * (options.contentRatio || 746 / 499);
@@ -6512,7 +6536,7 @@ ${JSON.stringify(items)}`;
           const hasZ = positioned && Number.isFinite(parsed);
           const z = hasZ ? parsed : 0;
           const tier = hasZ && parsed < 0 ? 0 : !hasZ || parsed === 0 ? 2 : 3;
-          chain.push({ tier, z, preorder: preorderOf(element) });
+          chain.push({ tier, z, preorder: preorderOf(element), sc: stacked || hasZ });
         }
       }
       anchorCache.set(node, chain);
@@ -6727,8 +6751,8 @@ ${JSON.stringify(items)}`;
     };
     const addFallback = (element, role, decorationOnly, complex, extra = {}) => {
       const rect = element.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const visible = elementVisibleBox(element);
+      if (!extra.fullCanvas && (rect.width <= 0 || rect.height <= 0)) return;
+      const visible = extra.fullCanvas ? { x: 0, y: 0, right: width, bottom: height } : elementVisibleBox(element);
       if (!visible) return;
       if (fallbackTasks.length >= MAX_LOCAL_FALLBACKS) {
         fallbackOverflow++;
@@ -8026,18 +8050,27 @@ ${JSON.stringify(items)}`;
       }
       return 0;
     };
+    const paintDescriptor = (anchors, from) => {
+      let deepestPositioned = null;
+      for (let index = from; index < anchors.length; index++) {
+        const anchor = anchors[index];
+        if (anchor.sc) return anchor;
+        deepestPositioned = anchor;
+      }
+      return deepestPositioned;
+    };
     const comparePaintOrder = (a, b) => {
       const shared = Math.min(a.anchors.length, b.anchors.length);
-      for (let i = 0; i < shared; i++) {
-        const left = a.anchors[i];
-        const right = b.anchors[i];
-        if (left.preorder !== right.preorder || left.tier !== right.tier || left.z !== right.z) {
-          return compareAnchors(left, right);
-        }
+      let common = 0;
+      while (common < shared) {
+        const left = a.anchors[common];
+        const right = b.anchors[common];
+        if (left.preorder !== right.preorder || left.tier !== right.tier || left.z !== right.z || left.sc !== right.sc) break;
+        common++;
       }
       const result = compareAnchors(
-        a.anchors.length > shared ? a.anchors[shared] : null,
-        b.anchors.length > shared ? b.anchors[shared] : null
+        paintDescriptor(a.anchors, common),
+        paintDescriptor(b.anchors, common)
       );
       return result !== 0 ? result : a.order - b.order;
     };

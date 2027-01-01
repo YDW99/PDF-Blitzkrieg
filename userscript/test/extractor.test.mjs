@@ -187,3 +187,17 @@ test("AVIF is available only to the browser visual pipeline and remains size-lim
     assert.equal(result.mime, "image/avif");
   } finally { delete globalThis.GM_xmlhttpRequest; }
 });
+
+test("GIF is accepted only for browser-normalized pipelines (CSS Zen Garden background GIFs)", async () => {
+  const bytes = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0]);
+  globalThis.GM_xmlhttpRequest = options => options.onload({
+    status: 200, response: bytes.buffer.slice(0), responseText: "", responseHeaders: "Content-Type: image/gif",
+  });
+  try {
+    const image = { ref: "img://gif", url: "https://www.csszengarden.com/110/girl.gif", widthHint: 148 };
+    await assert.rejects(imageResource(image), /UNSUPPORTED_IMAGE/);
+    const result = await imageResource(image, { allowBrowserFormats: true });
+    assert.equal(result.mime, "image/gif");
+    assert.equal(result.data, Buffer.from(bytes).toString("base64"));
+  } finally { delete globalThis.GM_xmlhttpRequest; }
+});

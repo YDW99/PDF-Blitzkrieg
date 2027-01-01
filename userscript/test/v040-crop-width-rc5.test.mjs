@@ -357,3 +357,36 @@ test("rc.11 normalizeFontGlyphs folds Noto-deduplicated aliases and lozenge onto
   assert.equal(normalizeFontGlyphs("USB\u2011C 6\u2010core \u2012 \u25CA"), "USB-C 6-core - *");
   assert.equal(normalizeFontGlyphs("a\u00A0b\u202Fc\u00ADd"), "a b cd");
 });
+
+test("rc.11 absolute-position-only page with collapsed body height captures via root/descendant bounds", async () => {
+  const dom = new JSDOM(`<html><body style="margin:0;font-size:16px">
+    <div id="abs" style="position:absolute;left:10px;top:10px;width:300px;height:200px">
+      <p id="p" style="margin:0;font-size:16px;color:#111111">绝对定位正文</p>
+    </div></body></html>`, { url: "https://example.test/", pretendToBeVisual: true });
+  const { document, window: view } = dom.window;
+  const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+  setMetrics(view, { innerWidth: 400, innerHeight: 800 });
+  setMetrics(document.documentElement, { clientWidth: 400, scrollWidth: 400 });
+  setMetrics(document.body, { scrollWidth: 400 });
+  Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 0 });
+  Object.defineProperty(document.body, "scrollHeight", { configurable: true, value: 0 });
+  document.documentElement.getBoundingClientRect = () => rect(0, 0, 400, 0);
+  document.body.getBoundingClientRect = () => rect(0, 0, 400, 0);
+  document.getElementById("abs").getBoundingClientRect = () => rect(10, 10, 300, 200);
+  document.getElementById("p").getBoundingClientRect = () => rect(10, 10, 200, 24);
+  document.createRange = () => {
+    let node = null;
+    return {
+      selectNodeContents(n) { node = n; },
+      setStart() {}, setEnd() {},
+      getClientRects() { return node && node.parentElement ? [node.parentElement.getBoundingClientRect()] : []; },
+      getBoundingClientRect() { return node && node.parentElement ? node.parentElement.getBoundingClientRect() : rect(0, 0, 0, 0); },
+    };
+  };
+  const result = await structured.captureStructuredDocument(document, {});
+  const block = result.contract.pages[0].blocks.find(b => b.type === "layout");
+  assert.ok(block, "collapsed body page still yields a layout page");
+  assert.ok(block.sourceHeight >= 210, `descendant bounding boxes must supply the height, got ${block.sourceHeight}`);
+  assert.ok(block.elements.some(e => e.type === "text" && e.text.includes("绝对定位正文")));
+  dom.window.close();
+});

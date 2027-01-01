@@ -1924,7 +1924,7 @@ function cloneVisual(
 
 /** Normalize browser-only image formats before they enter either PDF contract. */
 export async function normalizeImageResource(document: Document, resource: { mime: string; data: string }, options: CaptureOptions = {}): Promise<{ mime: string; data: string }> {
-  if (resource.mime !== "image/avif") return resource;
+  if (resource.mime !== "image/avif" && resource.mime !== "image/gif") return resource;
   const image = await loadImage(document, `data:${resource.mime};base64,${resource.data}`, options);
   const sourceWidth = image.naturalWidth;
   const sourceHeight = image.naturalHeight;
@@ -1937,6 +1937,15 @@ export async function normalizeImageResource(document: Document, resource: { mim
   canvas.height = Math.max(1, Math.floor(sourceHeight * scale));
   try {
     checkpoint(options);
+    if (resource.mime === "image/gif") {
+      // Classic CSS Zen Garden designs are built from transparent GIF backgrounds; keep the
+      // alpha channel and emit a PNG the core contract accepts instead of flattening to JPEG.
+      const context = canvas.getContext("2d", { alpha: true });
+      if (!context) throw new Error("VISUAL_RENDER_FAILED");
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return encodedPng(document, canvas);
+    }
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) throw new Error("VISUAL_RENDER_FAILED");
     context.fillStyle = "#fff";

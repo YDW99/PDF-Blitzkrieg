@@ -512,7 +512,12 @@ export interface StructuredLinkPages {
   placedCount: number;
 }
 
-interface PaintAnchor { tier: number; z: number; preorder: number }
+/**
+ * One paint-order anchor on the path root -> element. `sc` marks a real CSS stacking context
+ * (positioned with numeric z-index, opacity/transform/filter/etc); positioned z-index:auto
+ * boxes are paint participants but do NOT isolate their descendants' z-index layers.
+ */
+interface PaintAnchor { tier: number; z: number; preorder: number; sc: boolean }
 interface OrderedElement { order: number; anchors: PaintAnchor[]; element: StructuredElement }
 interface FallbackTask {
   element: Element;
@@ -3120,9 +3125,26 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // sections are in their revealed state before measuring any opacity/visibility.
   revealAnimatedContent(document);
   const bodyRect = document.body.getBoundingClientRect();
-  const height = Math.ceil(expanded
+  // Absolute-position-only designs (CSS Zen Garden 110: every visible block is position:absolute)
+  // collapse body.scrollHeight/bodyRect to 0 while html.scrollHeight still reports the painted
+  // overflow extent. Fall back to the root scroller, then to the union of descendant border boxes,
+  // so such a page is not rejected as EMPTY_PAGE.
+  let measuredHeight = expanded
     ? Math.max(document.documentElement.scrollHeight, bodyRect.bottom + view.scrollY)
-    : Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY));
+    : Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY);
+  if (!(measuredHeight >= 1)) {
+    measuredHeight = Math.max(document.documentElement.scrollHeight || 0, document.documentElement.getBoundingClientRect().height || 0);
+  }
+  if (!(measuredHeight >= 1)) {
+    let contentBottom = 0;
+    for (const element of Array.from(document.body.querySelectorAll("*")).slice(0, MAX_DOM_NODES)) {
+      if (element.matches(OWN_UI) || element.closest(OWN_UI)) continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) contentBottom = Math.max(contentBottom, rect.bottom + view.scrollY);
+    }
+    measuredHeight = contentBottom;
+  }
+  const height = Math.ceil(measuredHeight);
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");
   const idealHeight = width * (options.contentRatio || 746 / 499);
@@ -3222,7 +3244,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         const hasZ = positioned && Number.isFinite(parsed);
         const z = hasZ ? parsed : 0;
         const tier = hasZ && parsed < 0 ? 0 : (!hasZ || parsed === 0) ? 2 : 3;
-        chain.push({ tier, z, preorder: preorderOf(element) });
+        chain.push({ tier, z, preorder: preorderOf(element), sc: stacked || hasZ });
       }
     }
     anchorCache.set(node, chain);
@@ -3430,8 +3452,12 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     extra: { options?: CaptureOptions; fullCanvas?: boolean } = {},
   ): void => {
     const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const visible = elementVisibleBox(element);
+    // A full-canvas root background image must survive a collapsed body box (absolute-only
+    // pages report body height 0 while the canvas still paints body { background-image }).
+    if (!extra.fullCanvas && (rect.width <= 0 || rect.height <= 0)) return;
+    const visible = extra.fullCanvas
+      ? { x: 0, y: 0, right: width, bottom: height }
+      : elementVisibleBox(element);
     if (!visible) return;
     if (fallbackTasks.length >= MAX_LOCAL_FALLBACKS) { fallbackOverflow++; return; }
     const style = view.getComputedStyle(element);
@@ -4696,18 +4722,31 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     }
     return 0;
   };
+  const paintDescriptor = (anchors: PaintAnchor[], from: number): PaintAnchor | null => {
+    let deepestPositioned: PaintAnchor | null = null;
+    for (let index = from; index < anchors.length; index++) {
+      const anchor = anchors[index];
+      // The first real stacking context after the shared ancestor paints in that ancestor's
+      // context; positioned z-index:auto wrappers are transparent to their z-indexed children
+      // (CSS Zen Garden: page-wrapper z-index:auto > #zen-supporting z-index:2 must paint above
+      // a later body child .extra3 z-index:0).
+      if (anchor.sc) return anchor;
+      deepestPositioned = anchor;
+    }
+    return deepestPositioned;
+  };
   const comparePaintOrder = (a: OrderedElement, b: OrderedElement): number => {
     const shared = Math.min(a.anchors.length, b.anchors.length);
-    for (let i = 0; i < shared; i++) {
-      const left = a.anchors[i];
-      const right = b.anchors[i];
-      if (left.preorder !== right.preorder || left.tier !== right.tier || left.z !== right.z) {
-        return compareAnchors(left, right);
-      }
+    let common = 0;
+    while (common < shared) {
+      const left = a.anchors[common];
+      const right = b.anchors[common];
+      if (left.preorder !== right.preorder || left.tier !== right.tier || left.z !== right.z || left.sc !== right.sc) break;
+      common++;
     }
     const result = compareAnchors(
-      a.anchors.length > shared ? a.anchors[shared] : null,
-      b.anchors.length > shared ? b.anchors[shared] : null,
+      paintDescriptor(a.anchors, common),
+      paintDescriptor(b.anchors, common),
     );
     return result !== 0 ? result : a.order - b.order;
   };
