@@ -3,8 +3,6 @@ on:
   push:
     paths:
       - '.github/workflows/rc13-docs-sync.yml'
-      - 'docs/rc13-docs.patch.b64.1'
-      - 'docs/rc13-docs.patch.b64.2'
 permissions:
   contents: write
 jobs:
@@ -15,11 +13,12 @@ jobs:
       - name: Apply docs patch
         run: |
           set -euo pipefail
-          cat docs/rc13-docs.patch.b64.1 docs/rc13-docs.patch.b64.2 > /tmp/p.b64
+          cat docs/rc13-docs.patch.b64.1 docs/rc13-docs.patch.b64.2 docs/rc13-docs.patch.b64.3 docs/rc13-docs.patch.b64.4 > /tmp/p.b64
+          echo 'f772a9993c212f088839f44f23c66543165f6f70613f40758c3e2087c0f996a5  /tmp/p.b64' | sha256sum -c -
           base64 -d /tmp/p.b64 | gunzip > /tmp/rc13-docs.patch
           git apply --check /tmp/rc13-docs.patch
           git apply /tmp/rc13-docs.patch
-          rm -f docs/rc13-docs.patch.b64.1 docs/rc13-docs.patch.b64.2
+          rm -f docs/rc13-docs.patch.b64.1 docs/rc13-docs.patch.b64.2 docs/rc13-docs.patch.b64.3 docs/rc13-docs.patch.b64.4
           rm -f .github/workflows/rc13-docs-sync.yml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
