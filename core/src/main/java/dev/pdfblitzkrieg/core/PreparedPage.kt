@@ -6,6 +6,7 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -208,13 +209,48 @@ internal class StructuredRectOp(
         }
         if (element.stroke != null && element.strokeWidth > 0f) {
             val parsedStroke = Style.parseColor(element.stroke)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = parsedStroke
-                alpha = (Color.alpha(parsedStroke) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
-                style = Paint.Style.STROKE
-                strokeWidth = element.strokeWidth * transform.scale
+            val strokeWidth = element.strokeWidth * transform.scale
+            val alpha = (Color.alpha(parsedStroke) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
+            val style = element.strokeStyle.ifEmpty { "solid" }
+            if (style == "double" && strokeWidth > 0.6f) {
+                val lineWidth = strokeWidth / 3f
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = parsedStroke
+                    this.alpha = alpha
+                    this.style = Paint.Style.STROKE
+                    this.strokeWidth = lineWidth
+                }
+                val outerInset = lineWidth / 2f
+                canvas.drawRoundRect(
+                    RectF(destination.left + outerInset, destination.top + outerInset, destination.right - outerInset, destination.bottom - outerInset),
+                    maxOf(0f, radius - outerInset), maxOf(0f, radius - outerInset), paint,
+                )
+                val innerInset = lineWidth * 2.5f
+                if (destination.width() > innerInset * 2f && destination.height() > innerInset * 2f) {
+                    canvas.drawRoundRect(
+                        RectF(destination.left + innerInset, destination.top + innerInset, destination.right - innerInset, destination.bottom - innerInset),
+                        maxOf(0f, radius - innerInset), maxOf(0f, radius - innerInset), paint,
+                    )
+                }
+            } else {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = parsedStroke
+                    this.alpha = alpha
+                    this.style = Paint.Style.STROKE
+                    this.strokeWidth = strokeWidth
+                    when (style) {
+                        "dotted" -> {
+                            strokeCap = Paint.Cap.ROUND
+                            pathEffect = DashPathEffect(floatArrayOf(strokeWidth * 0.08f, strokeWidth * 1.85f), 0f)
+                        }
+                        "dashed" -> {
+                            strokeCap = Paint.Cap.BUTT
+                            pathEffect = DashPathEffect(floatArrayOf(strokeWidth * 3f, strokeWidth * 2f), 0f)
+                        }
+                    }
+                }
+                canvas.drawRoundRect(destination, radius, radius, paint)
             }
-            canvas.drawRoundRect(destination, radius, radius, paint)
         }
         canvas.restoreToCount(save)
     }
@@ -342,12 +378,17 @@ internal class StructuredTextOp(
             // Skia embeds as fragmented Type3 subsets (which also mis-shaped U+FFFD glyphs).
             // Missing bundled font for CJK must fail explicitly, never silently fall back.
             val bundled = VisualTextFont.regular(assets)
-            if (bundled == null && VisualTextFont.needsDeduplicatedCjk(element.text)) {
+            val family = element.fontFamily
+            if (bundled == null && (family.isEmpty() || family == "sans-serif") && VisualTextFont.needsDeduplicatedCjk(element.text)) {
                 throw ContractException("Bundled visual text font is unavailable")
             }
             val style = (if (element.bold) Typeface.BOLD else Typeface.NORMAL) or
                 (if (element.italic) Typeface.ITALIC else Typeface.NORMAL)
-            paint.typeface = if (bundled != null) Typeface.create(bundled, style) else Typeface.create(Typeface.DEFAULT, style)
+            paint.typeface = when (family) {
+                "serif" -> Typeface.create(Typeface.SERIF, style)
+                "monospace" -> Typeface.create(Typeface.MONOSPACE, style)
+                else -> if (bundled != null) Typeface.create(bundled, style) else Typeface.create(Typeface.DEFAULT, style)
+            }
             val parsedTextColor = Style.parseColor(element.color)
             paint.color = parsedTextColor
             paint.alpha = (Color.alpha(parsedTextColor) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
@@ -406,13 +447,53 @@ private fun drawTextDecoration(
         alpha = (Color.alpha(color) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
         style = Paint.Style.FILL
     }
+    val style = element.textDecorationStyle.ifEmpty { "solid" }
     if (decoration.split(" ").contains("line-through")) {
         val y = baseline - em * 0.30f
-        canvas.drawRect(left, y - thickness / 2f, left + width, y + thickness / 2f, linePaint)
+        drawTextDecorationSegment(canvas, left, width, y, thickness, style, linePaint)
     }
     if (decoration.split(" ").contains("underline")) {
         val y = baseline + em * 0.10f
-        canvas.drawRect(left, y, left + width, y + thickness, linePaint)
+        drawTextDecorationSegment(canvas, left, width, y, thickness, style, linePaint)
+    }
+}
+
+private fun drawTextDecorationSegment(
+    canvas: Canvas,
+    left: Float,
+    width: Float,
+    y: Float,
+    thickness: Float,
+    style: String,
+    paint: Paint,
+) {
+    val right = left + width
+    when (style) {
+        "dotted" -> {
+            val dot = maxOf(thickness, 0.5f)
+            val gap = maxOf(dot * 1.5f, 0.8f)
+            val cy = y + thickness / 2f
+            var x = left + dot / 2f
+            while (x <= right) {
+                canvas.drawCircle(x, cy, dot / 2f, paint)
+                x += dot + gap
+            }
+        }
+        "dashed" -> {
+            val dash = maxOf(thickness * 2.6f, 1f)
+            val gap = maxOf(thickness * 1.7f, 0.8f)
+            var x = left
+            while (x < right) {
+                canvas.drawRect(x, y, minOf(x + dash, right), y + thickness, paint)
+                x += dash + gap
+            }
+        }
+        "double" -> {
+            val line = maxOf(thickness / 3f, 0.35f)
+            canvas.drawRect(left, y, right, y + line, paint)
+            canvas.drawRect(left, y + thickness - line, right, y + thickness, paint)
+        }
+        else -> canvas.drawRect(left, y, right, y + thickness, paint)
     }
 }
 
@@ -487,17 +568,29 @@ internal fun drawWithExactGlyphPositions(
 ): Float? {
     if (!usesSimpleGlyphAdvances(text)) return null
     val advances = exactGlyphAdvances(text, paint) ?: return null
+    // Trailing spaces (including inline-gap spaces appended by the collector) are not part of
+    // the browser's visible run box: fit only the visible glyphs and advance the spaces un-fitted.
+    var visible = text.length
+    while (visible > 0 && text[visible - 1] == ' ') visible--
     var total = 0f
     for (advance in advances) total += advance
     if (total <= 0f) return null
-    val ratio = if (targetWidth > 0f) targetWidth / total else 0f
+    var visibleTotal = 0f
+    for (index in 0 until visible) visibleTotal += advances[index]
+    if (visible == 0) return total
+    val ratio = if (targetWidth > 0f) targetWidth / visibleTotal else 0f
     val fit = ratio in MIN_FIT_RATIO..MAX_FIT_RATIO
     var x = left
     for (index in text.indices) {
+        // Trailing spaces are painted as real space glyphs (invisible) so the PDF text layer
+        // keeps inline word boundaries; only the visible glyphs are width-fitted.
         canvas.drawText(text[index].toString(), x, baseline, paint)
-        x += if (fit) advances[index] * ratio else advances[index]
+        x += if (fit && index < visible) advances[index] * ratio else advances[index]
     }
-    return if (fit) targetWidth else total
+    val fittedWidth = if (fit) targetWidth else visibleTotal
+    var trailing = 0f
+    for (index in visible until text.length) trailing += advances[index]
+    return fittedWidth + trailing
 }
 
 internal object VisualTextFont {

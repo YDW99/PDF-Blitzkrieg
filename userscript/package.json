@@ -1,7 +1,7 @@
 {
   "name": "blitzkrieg-extractor",
   "private": true,
-  "version": "0.4.0-rc.12",
+  "version": "0.4.0-rc.13",
   "type": "module",
   "engines": {
     "node": ">=22.12.0"

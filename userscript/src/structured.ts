@@ -7,7 +7,7 @@ import {
   boundariesOf,
   capturePageWidth,
   contentClipBox,
-  expandScrollablePanelsForCapture,
+  appendScrollPanelContinuationsForCapture,
   visibleAriaHiddenTickerText,
   detectAriaHiddenContentTrap,
   expandClosedDetailsForCapture,
@@ -75,6 +75,8 @@ export interface SlicePlanOptions {
   cardElasticOverflowRatio?: number;
   /** Soft target minimum page fill ratio for interior cuts (default 0.62; elastic balances trade-offs). */
   minFillRatio?: number;
+  /** Exact slice boundaries (document y) that must terminate a page, e.g. clip + continuation split. */
+  forcedBreaks?: number[];
 }
 
 /** Tall cards may still be split only when even aggressive elastic stretch cannot keep them whole. */
@@ -99,6 +101,7 @@ interface ElasticPlanConfig {
   minFill: number;
   softTops: number[];
   softEdges: number[];
+  forcedBreaks: number[];
   softBottomRounds: Map<number, number>;
   check: () => void;
   cutsTextLine: (c: number) => boolean;
@@ -194,9 +197,13 @@ function evaluateSliceCandidate(top: number, rawEnd: number, isFinal: boolean, a
   const h = end - top;
   if (h <= 0.5) return null;
   if (isFinal ? end !== cfg.sourceHeight : end >= cfg.sourceHeight - 0.5) return null;
-  if (h > capForSliceCut(top, end, cfg) - top + 0.5) return null;
+  const nextBreak = cfg.forcedBreaks.find(breakY => breakY > top + 0.5);
+  if (nextBreak !== undefined && end > nextBreak + 0.5) return null;
+  const atForcedBreak = nextBreak !== undefined && Math.abs(end - nextBreak) <= 0.5;
+  const capAllowance = atForcedBreak ? Math.max(capForSliceCut(top, end, cfg) - top, cfg.idealHeight * 2.5) : capForSliceCut(top, end, cfg) - top;
+  if (h > capAllowance + 0.5) return null;
   if (!isFinal && h < cfg.tinySlice) return null;
-
+  const breakPenalty = nextBreak !== undefined && !atForcedBreak ? 200 : 0;
   const textCut = cfg.cutsTextLine(end);
   let textPenalty = 0;
   if (textCut) {
@@ -206,14 +213,14 @@ function evaluateSliceCandidate(top: number, rawEnd: number, isFinal: boolean, a
   const sc = cfg.softCutInfo(end);
   const softPenalty = !isFinal && sc.cuts ? (sc.hasShort ? 600 * sc.count : 8 * sc.count) : 0;
   const r = h / cfg.idealHeight;
-  if (!isFinal && r < 0.45) return null; // interior sliver pages (<45% fill) are rejected outright
+  if (!isFinal && r < 0.45 && !atForcedBreak) return null; // interior sliver pages (<45% fill) are rejected outright
   const under = r < 1 ? (1 - r) * 4.6 : 0;
   const over = r > 1 ? (r - 1) * (isFinal ? 2.8 : 2.6) : 0;
   const minFillPen = r < cfg.minFill ? (cfg.minFill - r) * 26 : 0;
   const tinyPen = isFinal && h < cfg.tinySlice && top > 0 ? 0.8 : 0;
   const pagePen = isFinal ? 0.3 : 1.0;
   const forced = !isFinal && (sc.cuts || textCut || !cfg.sortedSet.has(end));
-  return { end, cost: textPenalty + softPenalty + under + over + minFillPen + tinyPen + pagePen, forced };
+  return { end, cost: textPenalty + softPenalty + under + over + minFillPen + tinyPen + pagePen + breakPenalty, forced };
 }
 
 function collectPoolCandidates(top: number, cfg: ElasticPlanConfig): number[] {
@@ -223,6 +230,8 @@ function collectPoolCandidates(top: number, cfg: ElasticPlanConfig): number[] {
   add(top + cfg.idealHeight);
   add(top + cfg.idealHeight * cfg.normalCap);
   add(top + cfg.idealHeight * cfg.minFill);
+  const nextForcedBreak = cfg.forcedBreaks.find(breakY => breakY > top + 0.5);
+  if (nextForcedBreak !== undefined) add(nextForcedBreak);
   const hiY = Math.min(maxInterior, top + cfg.idealHeight * cfg.maxCap);
   const loIdx = lowerBoundNum(cfg.sorted, top + cfg.tinySlice);
   const hiIdx = lowerBoundNum(cfg.sorted, hiY);
@@ -384,7 +393,10 @@ export function planStructuredSlices(
   const sortedSoftEdges = Array.from(new Set(softEdges
     .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
     .map(value => Math.round(value)))).sort((a, b) => a - b);
-  const sorted = Array.from(new Set([...boundaries, ...lineBottoms, ...softEdges]
+  const forcedBreaks = Array.from(new Set((options.forcedBreaks ?? [])
+    .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
+    .map(value => Math.round(value)))).sort((a, b) => a - b);
+  const sorted = Array.from(new Set([...boundaries, ...lineBottoms, ...softEdges, ...forcedBreaks]
     .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
     .map(value => Math.round(value)))).sort((a, b) => a - b);
 
@@ -396,7 +408,7 @@ export function planStructuredSlices(
     sourceHeight, idealHeight, limit, sorted, sortedSet: new Set(sorted),
     tinySlice: Math.min(44, idealHeight * 0.08),
     normalCap: 1 + normalOver, maxCap: 1 + cardOver, minFill,
-    softTops, softEdges: sortedSoftEdges, softBottomRounds,
+    softTops, softEdges: sortedSoftEdges, forcedBreaks, softBottomRounds,
     check: () => { if (options.shouldCancel?.()) throw new Error("CANCELLED"); },
     cutsTextLine, softCutInfo: createSoftCutEvaluator(softRaw, softTops, idealHeight), countCutSpans,
   };
@@ -448,6 +460,10 @@ export interface StructuredText {
   textDecoration?: string;
   /** Optional CSS text-decoration-color (#RRGGBB/#AARRGGBB); omitted when it equals `color`. */
   textDecorationColor?: string;
+  /** Optional CSS text-decoration-style ("solid"/"dotted"/"dashed"/"double"); omitted for solid. */
+  textDecorationStyle?: string;
+  /** Classified CSS font family so native/preview renderers can pick serif / mono / sans faces. */
+  fontFamily?: "serif" | "sans-serif" | "monospace";
   opacity?: number;
   letterSpacing?: number;
   textTransform?: string;
@@ -486,6 +502,8 @@ export interface StructuredRect {
   fill?: string;
   stroke?: string;
   strokeWidth?: number;
+  /** "solid"/"dotted"/"dashed" border or side-line pattern; omitted for solid fills/strokes. */
+  strokeStyle?: string;
   radius: number;
   opacity?: number;
 }
@@ -1375,9 +1393,10 @@ function decorationTokens(style: CSSStyleDeclaration): string[] {
   return Array.from(tokens);
 }
 
-export function resolvedTextDecoration(element: Element, view: Window): { line: string; color: string | null } {
+export function resolvedTextDecoration(element: Element, view: Window): { line: string; color: string | null; style: string } {
   const tokens = new Set<string>();
   let color: string | null = null;
+  let lineStyle = "";
   let node: Element | null = element;
   for (let depth = 0; node && depth < 8; depth++, node = node.parentElement) {
     let style: CSSStyleDeclaration;
@@ -1389,6 +1408,10 @@ export function resolvedTextDecoration(element: Element, view: Window): { line: 
         const candidate = `${style.textDecorationColor || ""}`.trim();
         if (candidate && candidate !== "currentcolor") color = candidate;
       }
+      if (!lineStyle) {
+        const candidate = `${style.textDecorationStyle || ""}`.trim().toLowerCase();
+        if (["solid", "dotted", "dashed", "double"].includes(candidate)) lineStyle = candidate;
+      }
     }
     // Decorations from ancestors do not propagate into atomic inline-level or out-of-flow boxes;
     // the box's own decoration still paints, so stop only after collecting it.
@@ -1397,7 +1420,7 @@ export function resolvedTextDecoration(element: Element, view: Window): { line: 
     const outOfFlow = (style.float && style.float !== "none") || style.position === "absolute" || style.position === "fixed";
     if (atomic || outOfFlow) break;
   }
-  return { line: Array.from(tokens).join(" "), color };
+  return { line: Array.from(tokens).join(" "), color, style: lineStyle || "solid" };
 }
 
 function splitTopLevelCss(value: string, separator: string): string[] {
@@ -1518,28 +1541,78 @@ function decoration(element: Element, style: CSSStyleDeclaration, rect: DOMRect,
     .map(value => Math.max(0, Number.parseFloat(value) || 0));
   const colors = [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor]
     .map(androidColor);
-  const styles = [style.borderTopStyle, style.borderRightStyle, style.borderBottomStyle, style.borderLeftStyle];
+  const rawStyles = [style.borderTopStyle, style.borderRightStyle, style.borderBottomStyle, style.borderLeftStyle];
+  const styles = rawStyles.map(value => ["solid", "dotted", "dashed", "double"].includes(`${value}`) ? `${value}`
+    : (value === "none" || value === "hidden" ? `${value}` : "solid"));
   const visibleBorders = widths.map((width, index) => ({ width, color: colors[index], style: styles[index] }))
     .filter(border => border.width > 0 && border.color && border.style !== "none" && border.style !== "hidden");
   if (!visibleBorders.length) return fill ? [{ type: "rect", ...base, fill, radius }] : [];
   const uniform = visibleBorders.length === 4 && widths.every(width => width === widths[0]) &&
-    colors.every(color => color === colors[0]) && styles.every(value => value === "solid");
+    colors.every(color => color === colors[0]) && styles.every(value => value === styles[0]);
   if (uniform) {
-    return [{ type: "rect", ...base, ...(fill ? { fill } : {}), stroke: colors[0]!, strokeWidth: widths[0], radius }];
+    return [{
+      type: "rect", ...base, ...(fill ? { fill } : {}), stroke: colors[0]!, strokeWidth: widths[0],
+      ...(styles[0] !== "solid" ? { strokeStyle: styles[0] } : {}), radius,
+    }];
   }
   const output: StructuredRect[] = fill ? [{ type: "rect", ...base, fill, radius }] : [];
   const sides = [
-    { x, y, width: rect.width, height: widths[0], color: colors[0] },
-    { x: x + rect.width - widths[1], y, width: widths[1], height: rect.height, color: colors[1] },
-    { x, y: y + rect.height - widths[2], width: rect.width, height: widths[2], color: colors[2] },
-    { x, y, width: widths[3], height: rect.height, color: colors[3] },
+    { x, y, width: rect.width, height: widths[0], horizontal: true },
+    { x: x + rect.width - widths[1], y, width: widths[1], height: rect.height, horizontal: false },
+    { x, y: y + rect.height - widths[2], width: rect.width, height: widths[2], horizontal: true },
+    { x, y, width: widths[3], height: rect.height, horizontal: false },
   ];
   sides.forEach((side, index) => {
-    if (widths[index] <= 0 || !side.color || styles[index] === "none" || styles[index] === "hidden") return;
-    output.push({
-      type: "rect", x: rounded(side.x), y: rounded(side.y), width: rounded(side.width),
-      height: rounded(side.height), fill: side.color, radius: 0,
-    });
+    if (widths[index] <= 0 || !colors[index] || styles[index] === "none" || styles[index] === "hidden") return;
+    const color = colors[index]!;
+    const lineWidth = widths[index];
+    const style = styles[index];
+    if (style === "solid") {
+      output.push({
+        type: "rect", x: rounded(side.x), y: rounded(side.y), width: rounded(side.width),
+        height: rounded(side.height), fill: color, radius: 0,
+      });
+      return;
+    }
+    // Non-uniform dotted/dashed/double borders are emitted as explicit native segments so the
+    // pattern survives regardless of renderer support for patterned strokes on single sides.
+    if (style === "double") {
+      const line = Math.max(lineWidth / 3, 0.4);
+      if (side.horizontal) {
+        output.push({ type: "rect", x: rounded(side.x), y: rounded(side.y), width: rounded(side.width), height: rounded(line), fill: color, radius: 0 });
+        output.push({ type: "rect", x: rounded(side.x), y: rounded(side.y + side.height - line), width: rounded(side.width), height: rounded(line), fill: color, radius: 0 });
+      } else {
+        output.push({ type: "rect", x: rounded(side.x), y: rounded(side.y), width: rounded(line), height: rounded(side.height), fill: color, radius: 0 });
+        output.push({ type: "rect", x: rounded(side.x + side.width - line), y: rounded(side.y), width: rounded(line), height: rounded(side.height), fill: color, radius: 0 });
+      }
+      return;
+    }
+    const extent = side.horizontal ? side.width : side.height;
+    const dot = Math.max(lineWidth, 0.5);
+    const dash = style === "dashed" ? Math.max(lineWidth * 3, 1) : dot;
+    const gap = Math.max(lineWidth * 1.7, 0.8);
+    const step = dash + gap;
+    const maxSegments = 400;
+    const count = Math.max(1, Math.min(maxSegments, Math.ceil(extent / step)));
+    for (let segment = 0; segment < count; segment++) {
+      const offset = segment * step;
+      if (offset >= extent) break;
+      const length = Math.min(dash, extent - offset);
+      if (length <= 0) break;
+      if (side.horizontal) {
+        output.push({
+          type: "rect", x: rounded(side.x + offset), y: rounded(side.y),
+          width: rounded(length), height: rounded(side.height), fill: color,
+          radius: style === "dotted" ? rounded(Math.min(side.height, length) / 2) : 0,
+        });
+      } else {
+        output.push({
+          type: "rect", x: rounded(side.x), y: rounded(side.y + offset),
+          width: rounded(side.width), height: rounded(length), fill: color,
+          radius: style === "dotted" ? rounded(Math.min(side.width, length) / 2) : 0,
+        });
+      }
+    }
   });
   return output;
 }
@@ -2748,6 +2821,20 @@ function fontFamilyKey(family: string): string {
   return primaryFontFamily(family).toLowerCase();
 }
 
+export function classifyFontFamily(families: string): "serif" | "sans-serif" | "monospace" {
+  const names = (families || "").split(",").map(name => name.trim().replace(/^["']|["']$/g, "").toLowerCase()).filter(Boolean);
+  if (!names.length) return "sans-serif";
+  const generic = names.find(name => name === "serif" || name === "sans-serif" || name === "monospace" ||
+    name === "ui-serif" || name === "ui-sans-serif" || name === "ui-monospace") || "";
+  for (const name of names) {
+    if (/(monospace|mono|courier|consolas|menlo|monaco|source code|fira code|inconsolata|andale|ocr)/.test(name)) return "monospace";
+    if (!/sans-serif/.test(name) && /(^|\s)(serif|georgia|times|garamond|palatino|baskerville|cambria|didot|bodoni|minion|bookman|constantia|charter|utopia|liberation serif|dejavu serif|noto serif)/.test(name)) return "serif";
+  }
+  if (generic === "monospace" || generic === "ui-monospace") return "monospace";
+  if (generic === "serif" || generic === "ui-serif") return "serif";
+  return "sans-serif";
+}
+
 function cssFontUrls(src: string): string[] {
   const urls: string[] = [];
   const pattern = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\s*\)/g;
@@ -3105,12 +3192,12 @@ export async function captureStructuredDocument(document: Document, options: Cap
     // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
     return await withExpandedPage(document, async (expanded) => {
       const railExpansion = expanded ? { count: 0, restore() {} } : linearizeHorizontalRailsForCapture(document);
-      const panelExpansion = expandScrollablePanelsForCapture(document);
+      const panelContinuation = appendScrollPanelContinuationsForCapture(document);
       try {
         const width = capturePageWidth(document);
-        return await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload);
+        return await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload, panelContinuation.forcedBreaks);
       } finally {
-        panelExpansion.restore();
+        panelContinuation.restore();
         railExpansion.restore();
       }
     });
@@ -3120,7 +3207,7 @@ export async function captureStructuredDocument(document: Document, options: Cap
   }
 }
 
-async function captureStructuredDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document), fontPreload: IconFontPreloadResult | null = null): Promise<ExtractionResult> {
+async function captureStructuredDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document), fontPreload: IconFontPreloadResult | null = null, forcedBreaks: number[] = []): Promise<ExtractionResult> {
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
   checkpoint(options);
@@ -4312,7 +4399,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           trackLossHosts.add(p);
           pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: { x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY), width: Math.max(1, rounded(lr.width)), height: Math.max(1, rounded(lr.height)) }, mechanism: "M8", severity: "warn", category: "F6", reason: `letter-spacing ${lsParsed}px clamped to ${lsValue}px contract bound` });
         }
-        const transformedFull = applyCssTextTransform(ln.text, ["uppercase", "lowercase", "capitalize"].includes(tt) ? tt : "");
+        const transformedFull = normalizeFontGlyphs(applyCssTextTransform(ln.text, ["uppercase", "lowercase", "capitalize"].includes(tt) ? tt : ""));
         const txt = truncateUtf16(transformedFull, MAX_STRUCTURED_TEXT_LINE_CHARS);
         if (txt.length !== transformedFull.length || ln.text.length > MAX_STRUCTURED_TEXT_LINE_CHARS) shadowCharTruncatedCount++;
         if (!txt.trim()) continue;
@@ -4321,6 +4408,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           width: rounded(lr.width), height: rounded(lr.height), fontSize: fs,
           bold: /bold/.test(st.fontWeight) || Number.parseInt(st.fontWeight, 10) >= 600,
           italic: /italic|oblique/.test(st.fontStyle), color: androidColor(st.color) || "#111111",
+          fontFamily: classifyFontFamily(st.fontFamily || ""),
           clipX: ln.clipX === true,
           ...(lsValue !== 0 ? { letterSpacing: lsValue } : {}),
           ...(tt && ["uppercase", "lowercase", "capitalize"].includes(tt) ? { textTransform: tt } : {}),
@@ -4468,6 +4556,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           // glyphs into the gap ("© Microsoft2026" on v0.3.19).
           width: rounded(line.rect.width), height: rounded(line.rect.height),
           fontSize, bold, italic: /italic|oblique/i.test(style.fontStyle), color,
+          fontFamily: classifyFontFamily(style.fontFamily || ""),
           clipX: line.clipX === true,
           ...(lsValue !== 0 ? { letterSpacing: lsValue } : {}),
           ...(ttSupported ? { textTransform: ttRaw } : {}),
@@ -4476,6 +4565,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         if (decoration.line) {
           elementOut.textDecoration = decoration.line;
           if (decorationColor && decorationColor !== color) elementOut.textDecorationColor = decorationColor;
+          if (decoration.style && decoration.style !== "solid") elementOut.textDecorationStyle = decoration.style;
         }
         const bucket = containerLines.get(container);
         const lineBand = { top: elementOut.y, bottom: elementOut.y + elementOut.height };
@@ -4725,66 +4815,84 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     }
     return 0;
   };
-  const paintDescriptor = (anchors: PaintAnchor[], from: number): PaintAnchor | null => {
-    let deepestPositioned: PaintAnchor | null = null;
-    for (let index = from; index < anchors.length; index++) {
-      const anchor = anchors[index];
-      // The first real stacking context after the shared ancestor paints in that ancestor's
-      // context; positioned z-index:auto wrappers are transparent to their z-indexed children
-      // (CSS Zen Garden: page-wrapper z-index:auto > #zen-supporting z-index:2 must paint above
-      // a later body child .extra3 z-index:0).
-      if (anchor.sc) return anchor;
-      deepestPositioned = anchor;
-    }
-    return deepestPositioned;
+  // CSS 2.1 Appendix E paint order as a real stacking-context tree. Each anchor chain is reduced
+  // to the sequence of stacking contexts from root to the innermost one; positioned z-index:auto
+  // wrappers do not isolate children, so only the innermost positioned leaf descriptor survives
+  // when no real context nested inside it. Records are then globally sorted by that tree (z-order
+  // first, DOM order within a layer) instead of DOM order + overlap-only hoisting: an arbitrary
+  // overlap heuristic let .extra1 (z-index:2 girl) stay before .extra3 (z-index:0 paper) when
+  // their overlap fraction was below 0.3, hiding her legs; global sorting also keeps prose in
+  // DOM reading order within one stacking context.
+  const paintHierarchy = (anchors: PaintAnchor[]): PaintAnchor[] => {
+    const steps: PaintAnchor[] = [];
+    for (const anchor of anchors) if (anchor.sc) steps.push(anchor);
+    const last = anchors[anchors.length - 1];
+    if (last && !last.sc) steps.push({ tier: last.tier, z: last.z, preorder: last.preorder, sc: false });
+    return steps;
   };
   const comparePaintOrder = (a: OrderedElement, b: OrderedElement): number => {
-    const shared = Math.min(a.anchors.length, b.anchors.length);
-    let common = 0;
-    while (common < shared) {
-      const left = a.anchors[common];
-      const right = b.anchors[common];
-      if (left.preorder !== right.preorder || left.tier !== right.tier || left.z !== right.z || left.sc !== right.sc) break;
-      common++;
+    const leftHierarchy = paintHierarchy(a.anchors);
+    const rightHierarchy = paintHierarchy(b.anchors);
+    const shared = Math.min(leftHierarchy.length, rightHierarchy.length);
+    for (let index = 0; index < shared; index++) {
+      const left = leftHierarchy[index];
+      const right = rightHierarchy[index];
+      if (left.preorder === right.preorder && left.tier === right.tier && left.z === right.z) continue;
+      const compared = compareAnchors(left, right);
+      if (compared !== 0) return compared;
     }
-    const result = compareAnchors(
-      paintDescriptor(a.anchors, common),
-      paintDescriptor(b.anchors, common),
-    );
-    return result !== 0 ? result : a.order - b.order;
-  };
-  // Keep DOM order (it matches reading order) and only hoist a record past a later-DOM
-  // record when CSS paint order says it sits above it AND the two actually overlap on screen.
-  // This repairs positioned content covered by a later white input/background (e.g. an
-  // absolutely positioned placeholder label before its <input>) without reshuffling whole
-  // positioned sections that never overlap anything.
-  const overlapFraction = (a: StructuredElement, b: StructuredElement): number => {
-    const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-    const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-    if (w <= 0 || h <= 0) return 0;
-    const smaller = Math.min(a.width * a.height, b.width * b.height);
-    return smaller > 0 ? (w * h) / smaller : 0;
+    if (leftHierarchy.length !== rightHierarchy.length) {
+      const compared = compareAnchors(
+        leftHierarchy.length > shared ? leftHierarchy[shared] : null,
+        rightHierarchy.length > shared ? rightHierarchy[shared] : null,
+      );
+      if (compared !== 0) return compared;
+    }
+    return a.order - b.order;
   };
   // Defensive closure: an image element is only kept when its ref is backed by an already-committed
   // fallback/pseudo resource or by a pending image in `images` (loaded later by loadImages()).
   const pendingImageRefs = new Set(images.map(im => im.ref));
   const domOrdered = records.filter(item => !(item.element.type === "image" && (failedRefs.has(item.element.ref) || (!(item.element.ref in resources) && !pendingImageRefs.has(item.element.ref)))))
     .sort((a, b) => a.order - b.order);
-  const paintOrdered: OrderedElement[] = [];
-  for (let i = domOrdered.length - 1; i >= 0; i--) {
-    const item = domOrdered[i];
-    let insertAt = 0;
-    for (let j = paintOrdered.length - 1; j >= 0; j--) {
-      const later = paintOrdered[j];
-      const overlap = overlapFraction(item.element, later.element);
-      const threshold = item.element.type === "text" || later.element.type === "text" ? 0.15 : 0.3;
-      if (overlap < threshold) continue;
-      if (comparePaintOrder(item, later) <= 0) continue;
-      insertAt = j + 1;
-      break;
+  // Inline boundaries between sibling elements (e.g. "of <abbr>CSS</abbr>") have a geometric
+  // word-space but each text node's Range rect is trimmed, so the PDF text stream glued words
+  // ("ofCSS", "ByDAVE SHEA"). Append a real trailing space to the run on the left of any same-line
+  // gap that matches a word space; renderers paint it inside the existing gap and keep the
+  // whitespace in the PDF text layer for copy/search.
+  const gapRuns = domOrdered
+    .filter(item => item.element.type === "text" && !item.element.underlayText)
+    .map(item => {
+      const element = item.element as StructuredText;
+      return { element, center: element.y + element.height / 2, top: element.y, bottom: element.y + element.height };
+    })
+    .sort((a, b) => a.center - b.center || a.element.x - b.element.x);
+  for (let i = 0; i < gapRuns.length; i++) {
+    const left = gapRuns[i];
+    if (/\s$/.test(left.element.text)) continue;
+    const fontSize = left.element.fontSize || 16;
+    // Pick the nearest right-hand run on the same line. Scanning past an adjacent run (for
+    // example the comma directly after <abbr>W3C</abbr>) invented a trailing space whose glyph
+    // then overlapped the comma and the following word in the PDF text layer.
+    let right: (typeof gapRuns)[number] | null = null;
+    for (let j = 0; j < gapRuns.length; j++) {
+      if (j === i) continue;
+      const candidate = gapRuns[j];
+      if (candidate.element.x <= left.element.x + 0.5) continue;
+      const overlap = Math.min(left.bottom, candidate.bottom) - Math.max(left.top, candidate.top);
+      const minHeight = Math.min(left.element.height, candidate.element.height);
+      if (overlap < minHeight * 0.45) continue;
+      if (!right || candidate.element.x < right.element.x) right = candidate;
     }
-    paintOrdered.splice(insertAt, 0, item);
+    if (!right) continue;
+    if (/^\s/.test(right.element.text)) continue;
+    const gap = right.element.x - (left.element.x + left.element.width);
+    const maxGap = Math.max(fontSize, right.element.fontSize || 16) * 0.95;
+    if (gap > Math.max(0.8, fontSize * 0.04) && gap <= maxGap) {
+      left.element.text = `${left.element.text} `;
+    }
   }
+  const paintOrdered: OrderedElement[] = domOrdered.slice().sort(comparePaintOrder);
   const finalElements = paintOrdered.map(item => item.element);
   if (!finalElements.length) throw new Error("EMPTY_PAGE");
   const textLineSpans = finalElements
@@ -4842,6 +4950,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.01) * 1000) / 1000);
   const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter(b => b > 0 && b < plannedSourceHeight), pCap, keepSpans, {
     ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
+    ...(forcedBreaks.length ? { forcedBreaks } : {}),
     softSpans: [
       ...cardKeepSpans.filter(span => span.top < plannedSourceHeight),
       ...paragraphKeepSpans.filter(span => span.top < plannedSourceHeight && span.bottom - span.top <= sliceIdealHeight * 1.5).map(span => ({ ...span, atomic: true })),

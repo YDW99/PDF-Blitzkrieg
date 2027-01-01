@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.4.0-rc.12
+// @version      0.4.0-rc.13
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -1735,6 +1735,7 @@
   }
   function isPageScrollContainer(view, element) {
     if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas")) return false;
+    if (documentScrollsNativelyVertically(view)) return false;
     const style = view.getComputedStyle(element);
     if (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
     const overflowX = style.overflowX || style.overflow || "";
@@ -2090,12 +2091,13 @@
       }
     };
   }
-  function expandScrollablePanelsForCapture(document2) {
+  function appendScrollPanelContinuationsForCapture(document2) {
     const view = document2.defaultView;
     const body = document2.body;
     const root = document2.documentElement;
-    if (!view || !body || !root) return { count: 0, restore() {
+    const none = { count: 0, forcedBreaks: [], restore() {
     } };
+    if (!view || !body || !root) return none;
     const computed = (element) => {
       try {
         return view.getComputedStyle(element);
@@ -2105,32 +2107,9 @@
     };
     const rootStyle = computed(root);
     const bodyStyle = computed(body);
-    if (!rootStyle || !bodyStyle) return { count: 0, restore() {
-    } };
+    if (!rootStyle || !bodyStyle) return none;
     const clipped = (style) => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
-    if (clipped(rootStyle) || clipped(bodyStyle)) return { count: 0, restore() {
-    } };
-    const saved = [];
-    const remembered = /* @__PURE__ */ new Set();
-    const remember = (element) => {
-      if (!(element instanceof view.HTMLElement)) return null;
-      const html = element;
-      if (!remembered.has(html)) {
-        remembered.add(html);
-        saved.push({
-          element: html,
-          style: html.getAttribute("style"),
-          scrollTop: typeof html.scrollTop === "number" ? html.scrollTop : 0,
-          scrollLeft: typeof html.scrollLeft === "number" ? html.scrollLeft : 0
-        });
-      }
-      return html;
-    };
-    const setImportant = (element, properties) => {
-      const html = remember(element);
-      if (!html || !html.style) return;
-      for (const [name, value] of Object.entries(properties)) html.style.setProperty(name, value, "important");
-    };
+    if (clipped(rootStyle) || clipped(bodyStyle)) return none;
     const isFixed = (element) => {
       let current = element;
       while (current && current !== body) {
@@ -2140,7 +2119,7 @@
       }
       return false;
     };
-    const candidates = Array.from(body.querySelectorAll("*")).filter((element) => {
+    const panels = Array.from(body.querySelectorAll("*")).filter((element) => {
       const tag = element.tagName.toUpperCase();
       if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO"].includes(tag)) return false;
       if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
@@ -2154,6 +2133,7 @@
       const scrollHeight = element.scrollHeight || 0;
       if (width < 160 || height < 100) return false;
       if (!(scrollHeight > height + 60 && scrollHeight >= height * 1.12 && scrollHeight <= height * 6 + 400)) return false;
+      if (element.children.length < 1) return false;
       let text = "";
       try {
         text = (element.innerText || element.textContent || "").trim();
@@ -2162,114 +2142,151 @@
       }
       return text.length >= 80;
     });
+    if (!panels.length) return none;
+    const scrollX = view.scrollX || 0;
+    const scrollY = view.scrollY || 0;
+    let baseBottom = 0;
+    for (const element of Array.from(body.querySelectorAll("*")).slice(0, 8e4)) {
+      if (element.matches(OWN_UI) || element.closest(OWN_UI)) continue;
+      if (panels.some((panel) => panel !== element && panel.contains(element))) continue;
+      const style = computed(element);
+      if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed") continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) baseBottom = Math.max(baseBottom, rect.bottom + scrollY);
+    }
+    if (!(baseBottom >= 1)) baseBottom = Math.max(root.scrollHeight || 0, body.scrollHeight || 0, view.innerHeight || 0);
+    const baseHeight = Math.ceil(baseBottom);
+    if (baseHeight < 16) return none;
+    const created = [];
     const processed = [];
+    const forcedBreaks = [];
     let count = 0;
-    for (const panel of candidates) {
+    let continuationTop = baseHeight + 42;
+    for (const panel of panels) {
       if (processed.some((done) => done.contains(panel) || panel.contains(done))) continue;
       const panelStyle = computed(panel);
       if (!panelStyle) continue;
       const panelRect = panel.getBoundingClientRect();
-      const viewScrollY = view.scrollY || 0;
-      const oldTop = panelRect.top + viewScrollY;
-      const oldBottom = panelRect.bottom + viewScrollY;
-      const oldHeight = panel.clientHeight || 0;
-      const targetHeight = Math.max(oldHeight, panel.scrollHeight || 0);
-      const delta = targetHeight - oldHeight;
-      if (delta < 20) continue;
-      const others = Array.from(body.querySelectorAll("*")).filter((other) => {
-        if (other === panel || other === body || other === root || panel.contains(other) || other.contains(panel)) return false;
-        const tag = other.tagName.toUpperCase();
-        if (["SCRIPT", "STYLE", "NOSCRIPT", "HTML", "HEAD"].includes(tag)) return false;
-        if (other.matches(OWN_UI) || other.closest(OWN_UI)) return false;
-        const style = computed(other);
-        if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0 || style.position !== "absolute" || isFixed(other)) return false;
-        const rect = other.getBoundingClientRect();
-        if (rect.width < 1 || rect.height < 1) return false;
-        const hOverlap = Math.min(rect.right, panelRect.right) - Math.max(rect.left, panelRect.left);
-        return hOverlap > 0.5;
+      const panelLeft = panelRect.left + scrollX;
+      const panelTop = panelRect.top + scrollY;
+      const oldBottom = panelRect.bottom + scrollY;
+      const children = Array.from(panel.children);
+      let keepIndex = children.findIndex((child) => {
+        const rect = child.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && rect.bottom + scrollY > oldBottom - 2;
       });
-      const backdrop = [];
-      const shifted = [];
-      for (const other of others) {
-        const rect = other.getBoundingClientRect();
-        const top = rect.top + viewScrollY;
+      if (keepIndex < 0 || keepIndex >= children.length) continue;
+      const hiddenTop = children[keepIndex].getBoundingClientRect().top + scrollY;
+      if (hiddenTop < panelTop) continue;
+      const backdrops = [];
+      for (const other of Array.from(body.querySelectorAll("*")).slice(0, 8e4)) {
+        if (other === panel || other === body || other === root || panel.contains(other) || other.contains(panel)) continue;
+        if (created.includes(other)) continue;
+        const tag = other.tagName.toUpperCase();
+        if (["SCRIPT", "STYLE", "NOSCRIPT", "HTML", "HEAD"].includes(tag)) continue;
+        if (other.matches(OWN_UI) || other.closest(OWN_UI)) continue;
         const style = computed(other);
-        if (!style) continue;
-        const containsPanel = rect.left <= panelRect.left + 24 && rect.right >= panelRect.right - 24 && top <= oldTop + 48 && rect.bottom + viewScrollY >= oldBottom - 24;
+        if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0 || style.position !== "absolute" || isFixed(other)) continue;
+        const rect = other.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) continue;
+        const top = rect.top + scrollY;
+        const left = rect.left + scrollX;
+        if (left > panelLeft + 24 || left + rect.width < panelLeft + panelRect.width - 24 || top > panelTop + 48 || top + rect.height < oldBottom - 24) continue;
         let hasText = false;
         try {
           hasText = (other.innerText || "").trim().length > 0;
         } catch (e) {
           hasText = (other.textContent || "").trim().length > 0;
         }
+        if (hasText) continue;
         const background = style.backgroundImage && style.backgroundImage !== "none" || Boolean(androidColorOrNull(style.backgroundColor));
-        if (containsPanel && !hasText && background) {
-          backdrop.push(other);
-          continue;
-        }
-        if (top >= oldBottom - 90 && !hasText) {
-          shifted.push(other);
-          continue;
-        }
-        if (top >= oldBottom - 90) shifted.push(other);
+        if (!background) continue;
+        backdrops.push({ element: other, rect, offsetTop: panelTop - top, offsetLeft: left - panelLeft });
       }
-      try {
-        setImportant(panel, {
-          height: `${targetHeight}px`,
-          "max-height": "none",
-          overflow: "visible",
-          "overflow-x": "visible",
-          "overflow-y": "visible"
-        });
-        const htmlPanel = remember(panel);
-        if (htmlPanel) htmlPanel.scrollTop = 0;
-        for (const shell of backdrop) {
-          const style = computed(shell);
-          const rect = shell.getBoundingClientRect();
-          if (!style) continue;
-          const properties = { height: `${rect.height + delta}px` };
-          if ((style.backgroundImage || "").includes("url(")) properties["background-size"] = "100% 100%";
-          setImportant(shell, properties);
-        }
-        for (const item of shifted) {
-          if (shifted.some((other) => other !== item && other.contains(item))) continue;
-          if (backdrop.some((shell) => shell.contains(item))) continue;
-          const style = computed(item);
-          if (!style) continue;
-          const topValue = Number.parseFloat(style.top);
-          if (Number.isFinite(topValue)) {
-            setImportant(item, { top: `${topValue + delta}px` });
-            continue;
-          }
-          const bottomValue = Number.parseFloat(style.bottom);
-          if (Number.isFinite(bottomValue)) {
-            setImportant(item, { bottom: `${bottomValue - delta}px` });
-            continue;
-          }
-          setImportant(item, { transform: `translateY(${delta}px)` });
-        }
-        processed.push(panel);
-        count++;
-      } catch (e) {
+      const maxBackdropOffset = backdrops.reduce((max, item) => Math.max(max, item.offsetTop), 0);
+      const gapAbove = Math.max(42, maxBackdropOffset + 12);
+      continuationTop = Math.max(continuationTop, baseHeight + gapAbove);
+      const clone = panel.cloneNode(true);
+      Array.from(clone.children).slice(0, keepIndex).forEach((child) => child.remove());
+      clone.setAttribute("data-pdf-blitzkrieg-continuation", "1");
+      const computedPanelStyle = panelStyle;
+      const copyProperties = [
+        "width",
+        "min-width",
+        "max-width",
+        "padding-top",
+        "padding-right",
+        "padding-bottom",
+        "padding-left",
+        "box-sizing",
+        "font-family",
+        "font-size",
+        "line-height",
+        "color",
+        "z-index",
+        "text-align",
+        "letter-spacing"
+      ];
+      clone.style.setProperty("position", "absolute", "important");
+      clone.style.setProperty("left", `${rounded(panelLeft)}px`, "important");
+      clone.style.setProperty("top", `${rounded(continuationTop)}px`, "important");
+      clone.style.setProperty("height", "auto", "important");
+      clone.style.setProperty("max-height", "none", "important");
+      clone.style.setProperty("overflow", "visible", "important");
+      clone.style.setProperty("overflow-x", "visible", "important");
+      clone.style.setProperty("overflow-y", "visible", "important");
+      clone.style.setProperty("margin", "0", "important");
+      for (const property of copyProperties) {
+        const value = computedPanelStyle.getPropertyValue(property);
+        if (value && value !== "auto" && value !== "none") clone.style.setProperty(property, value, "important");
       }
+      for (const backdrop of backdrops) {
+        const shell = backdrop.element.cloneNode(false);
+        shell.removeAttribute("id");
+        shell.setAttribute("data-pdf-blitzkrieg-continuation", "1");
+        const style = computed(backdrop.element);
+        const top = continuationTop - backdrop.offsetTop;
+        const left = panelLeft + backdrop.offsetLeft;
+        shell.style.setProperty("position", "absolute", "important");
+        shell.style.setProperty("left", `${rounded(left)}px`, "important");
+        shell.style.setProperty("top", `${rounded(top)}px`, "important");
+        if (style) {
+          for (const property of ["width", "height", "background-image", "background-repeat", "background-position", "background-size", "background-color", "z-index", "opacity", "border-radius"]) {
+            const value = style.getPropertyValue(property);
+            if (value) shell.style.setProperty(property, value);
+          }
+        }
+        body.appendChild(shell);
+        created.push(shell);
+      }
+      body.appendChild(clone);
+      created.push(clone);
+      const cloneRect = clone.getBoundingClientRect();
+      let bottom = cloneRect.bottom + scrollY;
+      for (const shell of created) {
+        const rect = shell.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) bottom = Math.max(bottom, rect.bottom + scrollY);
+      }
+      continuationTop = bottom + 28;
+      processed.push(panel);
+      count++;
     }
+    if (!count) {
+      for (const element of created) element.remove();
+      return none;
+    }
+    forcedBreaks.push(baseHeight);
     void body.getBoundingClientRect();
     let restored = false;
     return {
       count,
+      forcedBreaks,
       restore: () => {
         if (restored) return;
         restored = true;
-        for (let index = saved.length - 1; index >= 0; index--) {
-          const item = saved[index];
+        for (let index = created.length - 1; index >= 0; index--) {
           try {
-            if (item.style === null) item.element.removeAttribute("style");
-            else item.element.setAttribute("style", item.style);
-          } catch (e) {
-          }
-          try {
-            item.element.scrollTop = item.scrollTop;
-            item.element.scrollLeft = item.scrollLeft;
+            created[index].remove();
           } catch (e) {
           }
         }
@@ -3982,8 +3999,13 @@
     const h = end - top;
     if (h <= 0.5) return null;
     if (isFinal ? end !== cfg.sourceHeight : end >= cfg.sourceHeight - 0.5) return null;
-    if (h > capForSliceCut(top, end, cfg) - top + 0.5) return null;
+    const nextBreak = cfg.forcedBreaks.find((breakY) => breakY > top + 0.5);
+    if (nextBreak !== void 0 && end > nextBreak + 0.5) return null;
+    const atForcedBreak = nextBreak !== void 0 && Math.abs(end - nextBreak) <= 0.5;
+    const capAllowance = atForcedBreak ? Math.max(capForSliceCut(top, end, cfg) - top, cfg.idealHeight * 2.5) : capForSliceCut(top, end, cfg) - top;
+    if (h > capAllowance + 0.5) return null;
     if (!isFinal && h < cfg.tinySlice) return null;
+    const breakPenalty = nextBreak !== void 0 && !atForcedBreak ? 200 : 0;
     const textCut = cfg.cutsTextLine(end);
     let textPenalty = 0;
     if (textCut) {
@@ -3993,14 +4015,14 @@
     const sc = cfg.softCutInfo(end);
     const softPenalty = !isFinal && sc.cuts ? sc.hasShort ? 600 * sc.count : 8 * sc.count : 0;
     const r = h / cfg.idealHeight;
-    if (!isFinal && r < 0.45) return null;
+    if (!isFinal && r < 0.45 && !atForcedBreak) return null;
     const under = r < 1 ? (1 - r) * 4.6 : 0;
     const over = r > 1 ? (r - 1) * (isFinal ? 2.8 : 2.6) : 0;
     const minFillPen = r < cfg.minFill ? (cfg.minFill - r) * 26 : 0;
     const tinyPen = isFinal && h < cfg.tinySlice && top > 0 ? 0.8 : 0;
     const pagePen = isFinal ? 0.3 : 1;
     const forced = !isFinal && (sc.cuts || textCut || !cfg.sortedSet.has(end));
-    return { end, cost: textPenalty + softPenalty + under + over + minFillPen + tinyPen + pagePen, forced };
+    return { end, cost: textPenalty + softPenalty + under + over + minFillPen + tinyPen + pagePen + breakPenalty, forced };
   }
   function collectPoolCandidates(top, cfg) {
     const pool = /* @__PURE__ */ new Set();
@@ -4011,6 +4033,8 @@
     add(top + cfg.idealHeight);
     add(top + cfg.idealHeight * cfg.normalCap);
     add(top + cfg.idealHeight * cfg.minFill);
+    const nextForcedBreak = cfg.forcedBreaks.find((breakY) => breakY > top + 0.5);
+    if (nextForcedBreak !== void 0) add(nextForcedBreak);
     const hiY = Math.min(maxInterior, top + cfg.idealHeight * cfg.maxCap);
     const loIdx = lowerBoundNum(cfg.sorted, top + cfg.tinySlice);
     const hiIdx = lowerBoundNum(cfg.sorted, hiY);
@@ -4122,7 +4146,7 @@
     return { slices, flags };
   }
   function planStructuredSlices(sourceHeight, idealHeight, boundaries, maxPages = MAX_STRUCTURED_PAGES, protectedSpans = [], options = {}) {
-    var _a;
+    var _a, _b;
     if (!Number.isFinite(sourceHeight) || sourceHeight < 1) return { slices: [], truncated: false, linesCut: 0, forcedCuts: [] };
     if (!Number.isFinite(idealHeight) || idealHeight <= 0) throw new Error("EMPTY_PAGE");
     const limit = Number.isFinite(maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(maxPages))) : MAX_STRUCTURED_PAGES;
@@ -4138,7 +4162,8 @@
     const lineBottoms = merged.map((span) => Math.ceil(span.bottom - 1e-6));
     const softEdges = softRaw.flatMap((span) => [Math.round(span.top), Math.round(span.bottom)]);
     const sortedSoftEdges = Array.from(new Set(softEdges.filter((value) => Number.isFinite(value) && value > 0 && value < sourceHeight).map((value) => Math.round(value)))).sort((a, b) => a - b);
-    const sorted = Array.from(new Set([...boundaries, ...lineBottoms, ...softEdges].filter((value) => Number.isFinite(value) && value > 0 && value < sourceHeight).map((value) => Math.round(value)))).sort((a, b) => a - b);
+    const forcedBreaks = Array.from(new Set(((_b = options.forcedBreaks) != null ? _b : []).filter((value) => Number.isFinite(value) && value > 0 && value < sourceHeight).map((value) => Math.round(value)))).sort((a, b) => a - b);
+    const sorted = Array.from(new Set([...boundaries, ...lineBottoms, ...softEdges, ...forcedBreaks].filter((value) => Number.isFinite(value) && value > 0 && value < sourceHeight).map((value) => Math.round(value)))).sort((a, b) => a - b);
     const countCutSpans = (cut) => rawSpans.reduce((count, span) => count + (span.top < cut - 0.01 && span.bottom > cut + 0.01 ? 1 : 0), 0);
     const cutsTextLine = createTextLineCutTester(merged);
     const cfg = {
@@ -4153,6 +4178,7 @@
       minFill,
       softTops,
       softEdges: sortedSoftEdges,
+      forcedBreaks,
       softBottomRounds,
       check: () => {
         var _a2;
@@ -4962,6 +4988,7 @@ ${JSON.stringify(items)}`;
   function resolvedTextDecoration(element, view) {
     const tokens = /* @__PURE__ */ new Set();
     let color = null;
+    let lineStyle = "";
     let node = element;
     for (let depth = 0; node && depth < 8; depth++, node = node.parentElement) {
       let style;
@@ -4977,13 +5004,17 @@ ${JSON.stringify(items)}`;
           const candidate = `${style.textDecorationColor || ""}`.trim();
           if (candidate && candidate !== "currentcolor") color = candidate;
         }
+        if (!lineStyle) {
+          const candidate = `${style.textDecorationStyle || ""}`.trim().toLowerCase();
+          if (["solid", "dotted", "dashed", "double"].includes(candidate)) lineStyle = candidate;
+        }
       }
       const display = `${style.display || ""}`;
       const atomic = /inline-block|inline-flex|inline-grid|inline-table|table|flex|grid|flow-root/i.test(display);
       const outOfFlow = style.float && style.float !== "none" || style.position === "absolute" || style.position === "fixed";
       if (atomic || outOfFlow) break;
     }
-    return { line: Array.from(tokens).join(" "), color };
+    return { line: Array.from(tokens).join(" "), color, style: lineStyle || "solid" };
   }
   function splitTopLevelCss(value, separator) {
     const parts = [];
@@ -5098,31 +5129,90 @@ ${JSON.stringify(items)}`;
     const radius = Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0);
     const widths = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].map((value) => Math.max(0, Number.parseFloat(value) || 0));
     const colors = [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor].map(androidColor);
-    const styles = [style.borderTopStyle, style.borderRightStyle, style.borderBottomStyle, style.borderLeftStyle];
+    const rawStyles = [style.borderTopStyle, style.borderRightStyle, style.borderBottomStyle, style.borderLeftStyle];
+    const styles = rawStyles.map((value) => ["solid", "dotted", "dashed", "double"].includes(`${value}`) ? `${value}` : value === "none" || value === "hidden" ? `${value}` : "solid");
     const visibleBorders = widths.map((width, index) => ({ width, color: colors[index], style: styles[index] })).filter((border) => border.width > 0 && border.color && border.style !== "none" && border.style !== "hidden");
     if (!visibleBorders.length) return fill ? [__spreadProps(__spreadValues({ type: "rect" }, base), { fill, radius })] : [];
-    const uniform = visibleBorders.length === 4 && widths.every((width) => width === widths[0]) && colors.every((color) => color === colors[0]) && styles.every((value) => value === "solid");
+    const uniform = visibleBorders.length === 4 && widths.every((width) => width === widths[0]) && colors.every((color) => color === colors[0]) && styles.every((value) => value === styles[0]);
     if (uniform) {
-      return [__spreadProps(__spreadValues(__spreadValues({ type: "rect" }, base), fill ? { fill } : {}), { stroke: colors[0], strokeWidth: widths[0], radius })];
+      return [__spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues({
+        type: "rect"
+      }, base), fill ? { fill } : {}), {
+        stroke: colors[0],
+        strokeWidth: widths[0]
+      }), styles[0] !== "solid" ? { strokeStyle: styles[0] } : {}), {
+        radius
+      })];
     }
     const output = fill ? [__spreadProps(__spreadValues({ type: "rect" }, base), { fill, radius })] : [];
     const sides = [
-      { x, y, width: rect.width, height: widths[0], color: colors[0] },
-      { x: x + rect.width - widths[1], y, width: widths[1], height: rect.height, color: colors[1] },
-      { x, y: y + rect.height - widths[2], width: rect.width, height: widths[2], color: colors[2] },
-      { x, y, width: widths[3], height: rect.height, color: colors[3] }
+      { x, y, width: rect.width, height: widths[0], horizontal: true },
+      { x: x + rect.width - widths[1], y, width: widths[1], height: rect.height, horizontal: false },
+      { x, y: y + rect.height - widths[2], width: rect.width, height: widths[2], horizontal: true },
+      { x, y, width: widths[3], height: rect.height, horizontal: false }
     ];
     sides.forEach((side, index) => {
-      if (widths[index] <= 0 || !side.color || styles[index] === "none" || styles[index] === "hidden") return;
-      output.push({
-        type: "rect",
-        x: rounded2(side.x),
-        y: rounded2(side.y),
-        width: rounded2(side.width),
-        height: rounded2(side.height),
-        fill: side.color,
-        radius: 0
-      });
+      if (widths[index] <= 0 || !colors[index] || styles[index] === "none" || styles[index] === "hidden") return;
+      const color = colors[index];
+      const lineWidth = widths[index];
+      const style2 = styles[index];
+      if (style2 === "solid") {
+        output.push({
+          type: "rect",
+          x: rounded2(side.x),
+          y: rounded2(side.y),
+          width: rounded2(side.width),
+          height: rounded2(side.height),
+          fill: color,
+          radius: 0
+        });
+        return;
+      }
+      if (style2 === "double") {
+        const line = Math.max(lineWidth / 3, 0.4);
+        if (side.horizontal) {
+          output.push({ type: "rect", x: rounded2(side.x), y: rounded2(side.y), width: rounded2(side.width), height: rounded2(line), fill: color, radius: 0 });
+          output.push({ type: "rect", x: rounded2(side.x), y: rounded2(side.y + side.height - line), width: rounded2(side.width), height: rounded2(line), fill: color, radius: 0 });
+        } else {
+          output.push({ type: "rect", x: rounded2(side.x), y: rounded2(side.y), width: rounded2(line), height: rounded2(side.height), fill: color, radius: 0 });
+          output.push({ type: "rect", x: rounded2(side.x + side.width - line), y: rounded2(side.y), width: rounded2(line), height: rounded2(side.height), fill: color, radius: 0 });
+        }
+        return;
+      }
+      const extent = side.horizontal ? side.width : side.height;
+      const dot = Math.max(lineWidth, 0.5);
+      const dash = style2 === "dashed" ? Math.max(lineWidth * 3, 1) : dot;
+      const gap = Math.max(lineWidth * 1.7, 0.8);
+      const step = dash + gap;
+      const maxSegments = 400;
+      const count = Math.max(1, Math.min(maxSegments, Math.ceil(extent / step)));
+      for (let segment = 0; segment < count; segment++) {
+        const offset = segment * step;
+        if (offset >= extent) break;
+        const length = Math.min(dash, extent - offset);
+        if (length <= 0) break;
+        if (side.horizontal) {
+          output.push({
+            type: "rect",
+            x: rounded2(side.x + offset),
+            y: rounded2(side.y),
+            width: rounded2(length),
+            height: rounded2(side.height),
+            fill: color,
+            radius: style2 === "dotted" ? rounded2(Math.min(side.height, length) / 2) : 0
+          });
+        } else {
+          output.push({
+            type: "rect",
+            x: rounded2(side.x),
+            y: rounded2(side.y + offset),
+            width: rounded2(side.width),
+            height: rounded2(length),
+            fill: color,
+            radius: style2 === "dotted" ? rounded2(Math.min(side.width, length) / 2) : 0
+          });
+        }
+      }
     });
     return output;
   }
@@ -6209,6 +6299,18 @@ ${JSON.stringify(items)}`;
   function fontFamilyKey(family) {
     return primaryFontFamily(family).toLowerCase();
   }
+  function classifyFontFamily(families) {
+    const names = (families || "").split(",").map((name) => name.trim().replace(/^["']|["']$/g, "").toLowerCase()).filter(Boolean);
+    if (!names.length) return "sans-serif";
+    const generic = names.find((name) => name === "serif" || name === "sans-serif" || name === "monospace" || name === "ui-serif" || name === "ui-sans-serif" || name === "ui-monospace") || "";
+    for (const name of names) {
+      if (/(monospace|mono|courier|consolas|menlo|monaco|source code|fira code|inconsolata|andale|ocr)/.test(name)) return "monospace";
+      if (!/sans-serif/.test(name) && /(^|\s)(serif|georgia|times|garamond|palatino|baskerville|cambria|didot|bodoni|minion|bookman|constantia|charter|utopia|liberation serif|dejavu serif|noto serif)/.test(name)) return "serif";
+    }
+    if (generic === "monospace" || generic === "ui-monospace") return "monospace";
+    if (generic === "serif" || generic === "ui-serif") return "serif";
+    return "sans-serif";
+  }
   function cssFontUrls(src) {
     const urls = [];
     const pattern = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\s*\)/g;
@@ -6609,12 +6711,12 @@ ${JSON.stringify(items)}`;
       return await withExpandedPage(document2, async (expanded) => {
         const railExpansion = expanded ? { count: 0, restore() {
         } } : linearizeHorizontalRailsForCapture(document2);
-        const panelExpansion = expandScrollablePanelsForCapture(document2);
+        const panelContinuation = appendScrollPanelContinuationsForCapture(document2);
         try {
           const width = capturePageWidth(document2);
-          return await captureStructuredDocumentExpanded(document2, options, expanded, width, fontPreload);
+          return await captureStructuredDocumentExpanded(document2, options, expanded, width, fontPreload, panelContinuation.forcedBreaks);
         } finally {
-          panelExpansion.restore();
+          panelContinuation.restore();
           railExpansion.restore();
         }
       });
@@ -6623,7 +6725,7 @@ ${JSON.stringify(items)}`;
       restoreHeaders();
     }
   }
-  async function captureStructuredDocumentExpanded(document2, options = {}, expanded = false, width = capturePageWidth(document2), fontPreload = null) {
+  async function captureStructuredDocumentExpanded(document2, options = {}, expanded = false, width = capturePageWidth(document2), fontPreload = null, forcedBreaks = []) {
     var _a, _b, _c, _d;
     const view = document2.defaultView;
     if (!view || !document2.body) throw new Error("EMPTY_PAGE");
@@ -7808,7 +7910,7 @@ ${JSON.stringify(items)}`;
             trackLossHosts.add(p);
             pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: { x: rounded2(lr.left + view.scrollX), y: rounded2(lr.top + view.scrollY), width: Math.max(1, rounded2(lr.width)), height: Math.max(1, rounded2(lr.height)) }, mechanism: "M8", severity: "warn", category: "F6", reason: `letter-spacing ${lsParsed}px clamped to ${lsValue}px contract bound` });
           }
-          const transformedFull = applyCssTextTransform(ln.text, ["uppercase", "lowercase", "capitalize"].includes(tt) ? tt : "");
+          const transformedFull = normalizeFontGlyphs(applyCssTextTransform(ln.text, ["uppercase", "lowercase", "capitalize"].includes(tt) ? tt : ""));
           const txt = truncateUtf162(transformedFull, MAX_STRUCTURED_TEXT_LINE_CHARS);
           if (txt.length !== transformedFull.length || ln.text.length > MAX_STRUCTURED_TEXT_LINE_CHARS) shadowCharTruncatedCount++;
           if (!txt.trim()) continue;
@@ -7823,6 +7925,7 @@ ${JSON.stringify(items)}`;
             bold: /bold/.test(st.fontWeight) || Number.parseInt(st.fontWeight, 10) >= 600,
             italic: /italic|oblique/.test(st.fontStyle),
             color: androidColor(st.color) || "#111111",
+            fontFamily: classifyFontFamily(st.fontFamily || ""),
             clipX: ln.clipX === true
           }, lsValue !== 0 ? { letterSpacing: lsValue } : {}), tt && ["uppercase", "lowercase", "capitalize"].includes(tt) ? { textTransform: tt } : {});
           record(out, p);
@@ -7985,11 +8088,13 @@ ${JSON.stringify(items)}`;
             bold,
             italic: /italic|oblique/i.test(style2.fontStyle),
             color,
+            fontFamily: classifyFontFamily(style2.fontFamily || ""),
             clipX: line.clipX === true
           }, lsValue !== 0 ? { letterSpacing: lsValue } : {}), ttSupported ? { textTransform: ttRaw } : {}), style2.writingMode && style2.writingMode !== "horizontal-tb" && ["horizontal-tb", "vertical-rl", "vertical-lr"].includes(style2.writingMode) ? { writingMode: style2.writingMode } : {});
           if (decoration2.line) {
             elementOut.textDecoration = decoration2.line;
             if (decorationColor && decorationColor !== color) elementOut.textDecorationColor = decorationColor;
+            if (decoration2.style && decoration2.style !== "solid") elementOut.textDecorationStyle = decoration2.style;
           }
           const bucket = containerLines.get(container);
           const lineBand = { top: elementOut.y, bottom: elementOut.y + elementOut.height };
@@ -8244,54 +8349,62 @@ ${JSON.stringify(items)}`;
       }
       return 0;
     };
-    const paintDescriptor = (anchors, from) => {
-      let deepestPositioned = null;
-      for (let index = from; index < anchors.length; index++) {
-        const anchor = anchors[index];
-        if (anchor.sc) return anchor;
-        deepestPositioned = anchor;
-      }
-      return deepestPositioned;
+    const paintHierarchy = (anchors) => {
+      const steps = [];
+      for (const anchor of anchors) if (anchor.sc) steps.push(anchor);
+      const last = anchors[anchors.length - 1];
+      if (last && !last.sc) steps.push({ tier: last.tier, z: last.z, preorder: last.preorder, sc: false });
+      return steps;
     };
     const comparePaintOrder = (a, b) => {
-      const shared = Math.min(a.anchors.length, b.anchors.length);
-      let common = 0;
-      while (common < shared) {
-        const left = a.anchors[common];
-        const right = b.anchors[common];
-        if (left.preorder !== right.preorder || left.tier !== right.tier || left.z !== right.z || left.sc !== right.sc) break;
-        common++;
+      const leftHierarchy = paintHierarchy(a.anchors);
+      const rightHierarchy = paintHierarchy(b.anchors);
+      const shared = Math.min(leftHierarchy.length, rightHierarchy.length);
+      for (let index = 0; index < shared; index++) {
+        const left = leftHierarchy[index];
+        const right = rightHierarchy[index];
+        if (left.preorder === right.preorder && left.tier === right.tier && left.z === right.z) continue;
+        const compared = compareAnchors(left, right);
+        if (compared !== 0) return compared;
       }
-      const result = compareAnchors(
-        paintDescriptor(a.anchors, common),
-        paintDescriptor(b.anchors, common)
-      );
-      return result !== 0 ? result : a.order - b.order;
-    };
-    const overlapFraction = (a, b) => {
-      const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-      const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-      if (w <= 0 || h <= 0) return 0;
-      const smaller = Math.min(a.width * a.height, b.width * b.height);
-      return smaller > 0 ? w * h / smaller : 0;
+      if (leftHierarchy.length !== rightHierarchy.length) {
+        const compared = compareAnchors(
+          leftHierarchy.length > shared ? leftHierarchy[shared] : null,
+          rightHierarchy.length > shared ? rightHierarchy[shared] : null
+        );
+        if (compared !== 0) return compared;
+      }
+      return a.order - b.order;
     };
     const pendingImageRefs = new Set(images.map((im) => im.ref));
     const domOrdered = records.filter((item) => !(item.element.type === "image" && (failedRefs.has(item.element.ref) || !(item.element.ref in resources) && !pendingImageRefs.has(item.element.ref)))).sort((a, b) => a.order - b.order);
-    const paintOrdered = [];
-    for (let i = domOrdered.length - 1; i >= 0; i--) {
-      const item = domOrdered[i];
-      let insertAt = 0;
-      for (let j = paintOrdered.length - 1; j >= 0; j--) {
-        const later = paintOrdered[j];
-        const overlap = overlapFraction(item.element, later.element);
-        const threshold = item.element.type === "text" || later.element.type === "text" ? 0.15 : 0.3;
-        if (overlap < threshold) continue;
-        if (comparePaintOrder(item, later) <= 0) continue;
-        insertAt = j + 1;
-        break;
+    const gapRuns = domOrdered.filter((item) => item.element.type === "text" && !item.element.underlayText).map((item) => {
+      const element = item.element;
+      return { element, center: element.y + element.height / 2, top: element.y, bottom: element.y + element.height };
+    }).sort((a, b) => a.center - b.center || a.element.x - b.element.x);
+    for (let i = 0; i < gapRuns.length; i++) {
+      const left = gapRuns[i];
+      if (/\s$/.test(left.element.text)) continue;
+      const fontSize = left.element.fontSize || 16;
+      let right = null;
+      for (let j = 0; j < gapRuns.length; j++) {
+        if (j === i) continue;
+        const candidate = gapRuns[j];
+        if (candidate.element.x <= left.element.x + 0.5) continue;
+        const overlap = Math.min(left.bottom, candidate.bottom) - Math.max(left.top, candidate.top);
+        const minHeight = Math.min(left.element.height, candidate.element.height);
+        if (overlap < minHeight * 0.45) continue;
+        if (!right || candidate.element.x < right.element.x) right = candidate;
       }
-      paintOrdered.splice(insertAt, 0, item);
+      if (!right) continue;
+      if (/^\s/.test(right.element.text)) continue;
+      const gap = right.element.x - (left.element.x + left.element.width);
+      const maxGap = Math.max(fontSize, right.element.fontSize || 16) * 0.95;
+      if (gap > Math.max(0.8, fontSize * 0.04) && gap <= maxGap) {
+        left.element.text = `${left.element.text} `;
+      }
     }
+    const paintOrdered = domOrdered.slice().sort(comparePaintOrder);
     const finalElements = paintOrdered.map((item) => item.element);
     if (!finalElements.length) throw new Error("EMPTY_PAGE");
     const textLineSpans = finalElements.filter((element) => element.type === "text").map((element) => ({ top: element.y, bottom: element.y + element.height }));
@@ -8332,7 +8445,7 @@ ${JSON.stringify(items)}`;
     const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages))) : DEFAULT_P_CAP;
     const plannedSourceHeight = Math.min(height, hCap);
     const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.01) * 1e3) / 1e3);
-    const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter((b) => b > 0 && b < plannedSourceHeight), pCap, keepSpans, __spreadProps(__spreadValues({}, options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}), {
+    const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter((b) => b > 0 && b < plannedSourceHeight), pCap, keepSpans, __spreadProps(__spreadValues(__spreadValues({}, options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}), forcedBreaks.length ? { forcedBreaks } : {}), {
       softSpans: [
         ...cardKeepSpans.filter((span) => span.top < plannedSourceHeight),
         ...paragraphKeepSpans.filter((span) => span.top < plannedSourceHeight && span.bottom - span.top <= sliceIdealHeight * 1.5).map((span) => __spreadProps(__spreadValues({}, span), { atomic: true })),
@@ -10404,7 +10517,7 @@ ${JSON.stringify(l.fragments)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.4.0-rc.12";
+  var SCRIPT_VERSION = "0.4.0-rc.13";
   var MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
   var STYLE_ID = "pdf-blitzkrieg-style";
@@ -11522,7 +11635,7 @@ ${JSON.stringify(l.fragments)}`;
         case "TRUSTED_SURFACE_UNAVAILABLE":
           return "\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u53D7\u4FE1\u4EFB\u6805\u683C\u622A\u56FE\u9762\uFF0C\u4E0D\u80FD\u627F\u8BFA U_ref \u89C6\u89C9\u539F\u6837\uFF1A\u8BF7\u5728\u6269\u5C55/\u8C03\u8BD5\u534F\u8BAE\u5165\u53E3\u4F7F\u7528\uFF0C\u6216\u663E\u5F0F\u6539\u9009\u8BED\u4E49\u6A21\u5F0F";
         case "UNSUPPORTED_CONTRACT_VERSION":
-          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.12 \u53CA\u4EE5\u4E0A";
+          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.13 \u53CA\u4EE5\u4E0A";
         default:
           return `\u751F\u6210\u5931\u8D25\uFF1A${code.slice(0, 90)}`;
       }

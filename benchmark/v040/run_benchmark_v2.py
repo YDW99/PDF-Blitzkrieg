@@ -1118,7 +1118,7 @@ def main() -> int:
         mode_checks_ok = all(bool(v) for v in mode_surface_checks.values())
 
         summary = {
-            "version": "0.4.0-rc.12",
+            "version": "0.4.0-rc.13",
             "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "evidenceBasis": EVIDENCE_BASIS,
             "chromeVersion": chrome_version,

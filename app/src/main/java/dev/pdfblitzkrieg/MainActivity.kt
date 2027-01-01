@@ -245,7 +245,7 @@ class MainActivity : Activity() {
 
         val browser = card()
         browser += text("浏览器接入", 17, INK, true)
-        browser += text("1. 安装并启用 v0.4.0-rc.12 油猴脚本；在 App 中手动启动本地桥（默认关闭）。\n2. 复制上方令牌，在脚本菜单中设置；也可点网页生成链接拉起确认配对（替换令牌需手动确认）。\n3. 回到网页，点击右下角「生成 PDF」。\n\n浏览器必须与 App 位于同一台 Android 设备；电脑浏览器不能用 127.0.0.1 访问手机。Chrome Android 不支持扩展时，直接使用系统「分享 → PDF Blitzkrieg」。若浏览器要求本地网络访问（LNA），请仅允许本机回环连接。", 14, MUTED).apply { setLineSpacing(0f, 1.3f) }
+        browser += text("1. 安装并启用 v0.4.0-rc.13 油猴脚本；在 App 中手动启动本地桥（默认关闭）。\n2. 复制上方令牌，在脚本菜单中设置；也可点网页生成链接拉起确认配对（替换令牌需手动确认）。\n3. 回到网页，点击右下角「生成 PDF」。\n\n浏览器必须与 App 位于同一台 Android 设备；电脑浏览器不能用 127.0.0.1 访问手机。Chrome Android 不支持扩展时，直接使用系统「分享 → PDF Blitzkrieg」。若浏览器要求本地网络访问（LNA），请仅允许本机回环连接。", 14, MUTED).apply { setLineSpacing(0f, 1.3f) }
         browser += action("分享油猴脚本", false) { shareUserscript() }
         content += browser
 

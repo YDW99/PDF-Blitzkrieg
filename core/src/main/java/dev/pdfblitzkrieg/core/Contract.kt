@@ -106,6 +106,10 @@ sealed interface LayoutElement {
         val writingMode: String = "horizontal-tb",
         /** True only for semantic overlay text intentionally painted beneath an opaque raster frame. */
         val underlayText: Boolean = false,
+        /** Classified CSS family ("serif"/"sans-serif"/"monospace"); empty = legacy sans default. */
+        val fontFamily: String = "",
+        /** CSS text-decoration-style token for decorations ("solid"/"dotted"/"dashed"/"double"). */
+        val textDecorationStyle: String = "",
     ) : LayoutElement
 
     data class Image(
@@ -141,6 +145,8 @@ sealed interface LayoutElement {
         val strokeWidth: Float = 0f,
         val radius: Float = 0f,
         val opacity: Float = 1f,
+        /** CSS border-style token for stroke/bar patterns ("dotted"/"dashed"/"double"); empty = solid. */
+        val strokeStyle: String = "",
     ) : LayoutElement
 }
 
@@ -339,7 +345,9 @@ internal fun validateLayout(layout: Block.Layout) {
                     !element.opacity.isFinite() || element.opacity !in 0f..1f ||
                     !element.letterSpacing.isFinite() || kotlin.math.abs(element.letterSpacing) > 100f ||
                     element.textTransform !in ContractV4Schema.TEXT_TRANSFORMS ||
-                    element.writingMode !in ContractV4Schema.WRITING_MODES) {
+                    element.writingMode !in ContractV4Schema.WRITING_MODES ||
+                    element.fontFamily !in setOf("", "serif", "sans-serif", "monospace") ||
+                    element.textDecorationStyle !in setOf("", "solid", "dotted", "dashed", "double")) {
                     throw ContractException("Invalid structured text element")
                 }
             }
@@ -381,7 +389,8 @@ internal fun validateLayout(layout: Block.Layout) {
                     (element.stroke != null && !supportedColor.matches(element.stroke)) ||
                     !element.strokeWidth.isFinite() || element.strokeWidth !in 0f..512f ||
                     !element.opacity.isFinite() || element.opacity !in 0f..1f ||
-                    !element.radius.isFinite() || element.radius !in 0f..2_000_000f) {
+                    !element.radius.isFinite() || element.radius !in 0f..2_000_000f ||
+                    element.strokeStyle !in setOf("", "solid", "dotted", "dashed", "double")) {
                     throw ContractException("Invalid structured decoration")
                 }
             }
@@ -891,6 +900,8 @@ object ContractParser {
                                 stringField(item, "textTransform", ""),
                                 stringField(item, "writingMode", "horizontal-tb"),
                                 strictBoolField(item, "underlayText", false),
+                                stringField(item, "fontFamily", ""),
+                                stringField(item, "textDecorationStyle", ""),
                             )
                         }
                         "image" -> {
@@ -919,6 +930,7 @@ object ContractParser {
                             strictNumber(item, "strokeWidth", 0.0),
                             strictNumber(item, "radius", 0.0),
                             strictNumber(item, "opacity", 1.0),
+                            stringField(item, "strokeStyle", ""),
                         )
                         else -> throw ContractException("Unknown structured element type")
                     }

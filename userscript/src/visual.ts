@@ -538,6 +538,11 @@ function documentScrollsNativelyVertically(view: Window): boolean {
 
 function isPageScrollContainer(view: Window, element: Element): boolean {
   if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas")) return false;
+  // On a document whose root already scrolls vertically natively, an overflow:auto subtree is
+  // embedded content (e.g. CSS Zen Garden 110's fixed-height .supporting text panel), not an SPA
+  // page shell. Expanding it in place would push it over bottom landmarks; structured capture
+  // instead keeps page 1 faithful and appends the hidden overflow as a continuation page.
+  if (documentScrollsNativelyVertically(view)) return false;
   const style = view.getComputedStyle(element);
   if (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
   const overflowX = style.overflowX || style.overflow || "";
@@ -913,53 +918,35 @@ export function linearizeHorizontalRailsForCapture(document: Document): Horizont
   };
 }
 
-export interface ScrollablePanelExpansion {
+export interface ScrollPanelContinuation {
   count: number;
+  forcedBreaks: number[];
   restore: () => void;
 }
 
 /**
- * v0.4.0-rc.12 inner scroll panels (CSS Zen Garden 110: #zen-supporting is a 630px
- * overflow:auto box holding 1162px of article + footer links). Screen capture clips the hidden
- * remainder; print output should keep it. Expand such panels to their scroll height, stretch the
- * opaque backdrop shell that sits behind the panel, and push bottom-anchored absolute decorations
- * and footer bars down by the same delta so nothing overlaps. In-flow content below the panel
- * shifts naturally. The DOM is restored after capture.
+ * v0.4.0-rc.13 overflow:auto continuation pages. Screen-faithful capture clips a scroll panel at
+ * its visible border box (CSS Zen Garden #110: #zen-supporting shows 630px of 1162px). Expanding
+ * that box in place moves bottom-anchored decorations and shrinks the whole page to 4pt; instead
+ * keep the original document untouched for page 1 and append only the hidden panel blocks as a
+ * continuation region below a forced slice break. The continuation clone keeps the same width,
+ * typography and links, sits on a natural-size copy of the panel's paper backdrop, and is removed
+ * after capture; original landmarks retain their exact coordinates.
  */
-export function expandScrollablePanelsForCapture(document: Document): ScrollablePanelExpansion {
+export function appendScrollPanelContinuationsForCapture(document: Document): ScrollPanelContinuation {
   const view = document.defaultView;
   const body = document.body;
   const root = document.documentElement;
-  if (!view || !body || !root) return { count: 0, restore() {} };
+  const none: ScrollPanelContinuation = { count: 0, forcedBreaks: [], restore() {} };
+  if (!view || !body || !root) return none;
   const computed = (element: Element): CSSStyleDeclaration | null => {
     try { return view.getComputedStyle(element); } catch { return null; }
   };
   const rootStyle = computed(root);
   const bodyStyle = computed(body);
-  if (!rootStyle || !bodyStyle) return { count: 0, restore() {} };
+  if (!rootStyle || !bodyStyle) return none;
   const clipped = (style: CSSStyleDeclaration): boolean => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
-  if (clipped(rootStyle) || clipped(bodyStyle)) return { count: 0, restore() {} };
-  type Saved = { element: HTMLElement; style: string | null; scrollTop: number; scrollLeft: number };
-  const saved: Saved[] = [];
-  const remembered = new Set<HTMLElement>();
-  const remember = (element: Element): HTMLElement | null => {
-    if (!(element instanceof view.HTMLElement)) return null;
-    const html = element as HTMLElement;
-    if (!remembered.has(html)) {
-      remembered.add(html);
-      saved.push({
-        element: html, style: html.getAttribute("style"),
-        scrollTop: typeof html.scrollTop === "number" ? html.scrollTop : 0,
-        scrollLeft: typeof html.scrollLeft === "number" ? html.scrollLeft : 0,
-      });
-    }
-    return html;
-  };
-  const setImportant = (element: Element, properties: Record<string, string>): void => {
-    const html = remember(element);
-    if (!html || !html.style) return;
-    for (const [name, value] of Object.entries(properties)) html.style.setProperty(name, value, "important");
-  };
+  if (clipped(rootStyle) || clipped(bodyStyle)) return none;
   const isFixed = (element: Element): boolean => {
     let current: Element | null = element;
     while (current && current !== body) {
@@ -969,7 +956,7 @@ export function expandScrollablePanelsForCapture(document: Document): Scrollable
     }
     return false;
   };
-  const candidates = Array.from(body.querySelectorAll("*")).filter(element => {
+  const panels = Array.from(body.querySelectorAll("*")).filter(element => {
     const tag = element.tagName.toUpperCase();
     if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO"].includes(tag)) return false;
     if (element.matches(OWN_UI) || element.closest(OWN_UI) ||
@@ -985,117 +972,146 @@ export function expandScrollablePanelsForCapture(document: Document): Scrollable
     const scrollHeight = element.scrollHeight || 0;
     if (width < 160 || height < 100) return false;
     if (!(scrollHeight > height + 60 && scrollHeight >= height * 1.12 && scrollHeight <= height * 6 + 400)) return false;
+    if (element.children.length < 1) return false;
     let text = "";
     try { text = ((element as HTMLElement).innerText || element.textContent || "").trim(); } catch { text = (element.textContent || "").trim(); }
     return text.length >= 80;
   });
+  if (!panels.length) return none;
+  const scrollX = view.scrollX || 0;
+  const scrollY = view.scrollY || 0;
+  // Original document height from visible element boxes (excluding clipped panel descendants), so
+  // an absolute-only page or a mobile layout viewport taller than its content keeps a tight break.
+  let baseBottom = 0;
+  for (const element of Array.from(body.querySelectorAll("*")).slice(0, 80_000)) {
+    if (element.matches(OWN_UI) || element.closest(OWN_UI)) continue;
+    if (panels.some(panel => panel !== element && panel.contains(element))) continue;
+    const style = computed(element);
+    if (!style || style.display === "none" || style.visibility === "hidden" ||
+      Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed") continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) baseBottom = Math.max(baseBottom, rect.bottom + scrollY);
+  }
+  if (!(baseBottom >= 1)) baseBottom = Math.max(root.scrollHeight || 0, body.scrollHeight || 0, view.innerHeight || 0);
+  const baseHeight = Math.ceil(baseBottom);
+  if (baseHeight < 16) return none;
+  const created: HTMLElement[] = [];
   const processed: Element[] = [];
+  const forcedBreaks: number[] = [];
   let count = 0;
-  for (const panel of candidates) {
+  let continuationTop = baseHeight + 42;
+  for (const panel of panels) {
     if (processed.some(done => done.contains(panel) || panel.contains(done))) continue;
     const panelStyle = computed(panel);
     if (!panelStyle) continue;
     const panelRect = panel.getBoundingClientRect();
-    const viewScrollY = view.scrollY || 0;
-    const oldTop = panelRect.top + viewScrollY;
-    const oldBottom = panelRect.bottom + viewScrollY;
-    const oldHeight = panel.clientHeight || 0;
-    const targetHeight = Math.max(oldHeight, panel.scrollHeight || 0);
-    const delta = targetHeight - oldHeight;
-    if (delta < 20) continue;
-    // Collect absolute overlays/decorations BEFORE mutating layout so all rects are comparable.
-    const others = Array.from(body.querySelectorAll("*")).filter(other => {
-      if (other === panel || other === body || other === root || panel.contains(other) || other.contains(panel)) return false;
+    const panelLeft = panelRect.left + scrollX;
+    const panelTop = panelRect.top + scrollY;
+    const oldBottom = panelRect.bottom + scrollY;
+    const children = Array.from(panel.children);
+    let keepIndex = children.findIndex(child => {
+      const rect = child.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.bottom + scrollY > oldBottom - 2;
+    });
+    if (keepIndex < 0 || keepIndex >= children.length) continue;
+    const hiddenTop = children[keepIndex].getBoundingClientRect().top + scrollY;
+    if (hiddenTop < panelTop) continue;
+    // Backdrop shells behind the panel (paper texture / card background) are cloned at natural
+    // size on the continuation page instead of stretching the original image.
+    const backdrops: Array<{ element: Element; rect: DOMRect; offsetTop: number; offsetLeft: number }> = [];
+    for (const other of Array.from(body.querySelectorAll("*")).slice(0, 80_000)) {
+      if (other === panel || other === body || other === root || panel.contains(other) || other.contains(panel)) continue;
+      if (created.includes(other as HTMLElement)) continue;
       const tag = other.tagName.toUpperCase();
-      if (["SCRIPT", "STYLE", "NOSCRIPT", "HTML", "HEAD"].includes(tag)) return false;
-      if (other.matches(OWN_UI) || other.closest(OWN_UI)) return false;
+      if (["SCRIPT", "STYLE", "NOSCRIPT", "HTML", "HEAD"].includes(tag)) continue;
+      if (other.matches(OWN_UI) || other.closest(OWN_UI)) continue;
       const style = computed(other);
       if (!style || style.display === "none" || style.visibility === "hidden" ||
-        Number.parseFloat(style.opacity || "1") === 0 || style.position !== "absolute" || isFixed(other)) return false;
+        Number.parseFloat(style.opacity || "1") === 0 || style.position !== "absolute" || isFixed(other)) continue;
       const rect = other.getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1) return false;
-      const hOverlap = Math.min(rect.right, panelRect.right) - Math.max(rect.left, panelRect.left);
-      return hOverlap > 0.5;
-    });
-    const backdrop: Element[] = [];
-    const shifted: Element[] = [];
-    for (const other of others) {
-      const rect = other.getBoundingClientRect();
-      const top = rect.top + viewScrollY;
-      const style = computed(other);
-      if (!style) continue;
-      const containsPanel = rect.left <= panelRect.left + 24 && rect.right >= panelRect.right - 24 &&
-        top <= oldTop + 48 && rect.bottom + viewScrollY >= oldBottom - 24;
+      if (rect.width < 1 || rect.height < 1) continue;
+      const top = rect.top + scrollY;
+      const left = rect.left + scrollX;
+      if (left > panelLeft + 24 || left + rect.width < panelLeft + panelRect.width - 24 ||
+        top > panelTop + 48 || top + rect.height < oldBottom - 24) continue;
       let hasText = false;
       try { hasText = ((other as HTMLElement).innerText || "").trim().length > 0; } catch { hasText = (other.textContent || "").trim().length > 0; }
+      if (hasText) continue;
       const background = (style.backgroundImage && style.backgroundImage !== "none") ||
         Boolean(androidColorOrNull(style.backgroundColor));
-      if (containsPanel && !hasText && background) {
-        backdrop.push(other);
-        continue;
-      }
-      if (top >= oldBottom - 90 && !hasText) {
-        shifted.push(other);
-        continue;
-      }
-      // Text-bearing absolute elements anchored below the panel (footer/nav bars) also move.
-      if (top >= oldBottom - 90) shifted.push(other);
+      if (!background) continue;
+      backdrops.push({ element: other, rect, offsetTop: panelTop - top, offsetLeft: left - panelLeft });
     }
-    try {
-      setImportant(panel, {
-        height: `${targetHeight}px`, "max-height": "none", overflow: "visible",
-        "overflow-x": "visible", "overflow-y": "visible",
-      });
-      const htmlPanel = remember(panel);
-      if (htmlPanel) htmlPanel.scrollTop = 0;
-      for (const shell of backdrop) {
-        const style = computed(shell);
-        const rect = shell.getBoundingClientRect();
-        if (!style) continue;
-        const properties: Record<string, string> = { height: `${rect.height + delta}px` };
-        if ((style.backgroundImage || "").includes("url(")) properties["background-size"] = "100% 100%";
-        setImportant(shell, properties);
-      }
-      for (const item of shifted) {
-        if (shifted.some(other => other !== item && other.contains(item))) continue;
-        if (backdrop.some(shell => shell.contains(item))) continue;
-        const style = computed(item);
-        if (!style) continue;
-        const topValue = Number.parseFloat(style.top);
-        if (Number.isFinite(topValue)) {
-          setImportant(item, { top: `${topValue + delta}px` });
-          continue;
-        }
-        const bottomValue = Number.parseFloat(style.bottom);
-        if (Number.isFinite(bottomValue)) {
-          setImportant(item, { bottom: `${bottomValue - delta}px` });
-          continue;
-        }
-        setImportant(item, { transform: `translateY(${delta}px)` });
-      }
-      processed.push(panel);
-      count++;
-    } catch {
-      // Best effort: restore still runs if a host rejects inline styles.
+    const maxBackdropOffset = backdrops.reduce((max, item) => Math.max(max, item.offsetTop), 0);
+    const gapAbove = Math.max(42, maxBackdropOffset + 12);
+    continuationTop = Math.max(continuationTop, baseHeight + gapAbove);
+    const clone = panel.cloneNode(true) as HTMLElement;
+    Array.from(clone.children).slice(0, keepIndex).forEach(child => child.remove());
+    // Keep the id so id-scoped CSS (#zen-supporting footer, etc.) still applies; the clone is
+    // removed before capture returns and has no anchor link targeting it.
+    clone.setAttribute("data-pdf-blitzkrieg-continuation", "1");
+    const computedPanelStyle = panelStyle;
+    const copyProperties = ["width", "min-width", "max-width", "padding-top", "padding-right", "padding-bottom", "padding-left",
+      "box-sizing", "font-family", "font-size", "line-height", "color", "z-index", "text-align", "letter-spacing"];
+    clone.style.setProperty("position", "absolute", "important");
+    clone.style.setProperty("left", `${rounded(panelLeft)}px`, "important");
+    clone.style.setProperty("top", `${rounded(continuationTop)}px`, "important");
+    clone.style.setProperty("height", "auto", "important");
+    clone.style.setProperty("max-height", "none", "important");
+    clone.style.setProperty("overflow", "visible", "important");
+    clone.style.setProperty("overflow-x", "visible", "important");
+    clone.style.setProperty("overflow-y", "visible", "important");
+    clone.style.setProperty("margin", "0", "important");
+    for (const property of copyProperties) {
+      const value = computedPanelStyle.getPropertyValue(property);
+      if (value && value !== "auto" && value !== "none") clone.style.setProperty(property, value, "important");
     }
+    for (const backdrop of backdrops) {
+      const shell = backdrop.element.cloneNode(false) as HTMLElement;
+      shell.removeAttribute("id");
+      shell.setAttribute("data-pdf-blitzkrieg-continuation", "1");
+      const style = computed(backdrop.element);
+      const top = continuationTop - backdrop.offsetTop;
+      const left = panelLeft + backdrop.offsetLeft;
+      shell.style.setProperty("position", "absolute", "important");
+      shell.style.setProperty("left", `${rounded(left)}px`, "important");
+      shell.style.setProperty("top", `${rounded(top)}px`, "important");
+      if (style) {
+        for (const property of ["width", "height", "background-image", "background-repeat", "background-position", "background-size", "background-color", "z-index", "opacity", "border-radius"]) {
+          const value = style.getPropertyValue(property);
+          if (value) shell.style.setProperty(property, value);
+        }
+      }
+      body.appendChild(shell);
+      created.push(shell);
+    }
+    body.appendChild(clone);
+    created.push(clone);
+    const cloneRect = clone.getBoundingClientRect();
+    let bottom = cloneRect.bottom + scrollY;
+    for (const shell of created) {
+      const rect = shell.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) bottom = Math.max(bottom, rect.bottom + scrollY);
+    }
+    continuationTop = bottom + 28;
+    processed.push(panel);
+    count++;
   }
+  if (!count) {
+    for (const element of created) element.remove();
+    return none;
+  }
+  forcedBreaks.push(baseHeight);
   void body.getBoundingClientRect();
   let restored = false;
   return {
     count,
+    forcedBreaks,
     restore: () => {
       if (restored) return;
       restored = true;
-      for (let index = saved.length - 1; index >= 0; index--) {
-        const item = saved[index];
-        try {
-          if (item.style === null) item.element.removeAttribute("style");
-          else item.element.setAttribute("style", item.style);
-        } catch { /* detached node */ }
-        try {
-          item.element.scrollTop = item.scrollTop;
-          item.element.scrollLeft = item.scrollLeft;
-        } catch { /* detached node */ }
+      for (let index = created.length - 1; index >= 0; index--) {
+        try { created[index].remove(); } catch { /* detached node */ }
       }
     },
   };
