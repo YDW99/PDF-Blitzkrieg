@@ -4,6 +4,7 @@ import { imageResource, imageSource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
 import { rawRequest } from "./bridge";
 import { normalizeFontGlyphs, safeSourceUrl } from "./contract-v4";
+import type { LossItem } from "./contract-v4";
 
 const PDF_CONTENT_RATIO = 746 / 499;
 const MAX_VISUAL_PAGES = 200;
@@ -921,7 +922,65 @@ export function linearizeHorizontalRailsForCapture(document: Document): Horizont
 export interface ScrollPanelContinuation {
   count: number;
   forcedBreaks: number[];
+  /** Loss entries for overflow panels that were intentionally skipped (never silently dropped). */
+  losses: LossItem[];
   restore: () => void;
+}
+
+interface ContinuationInnerPlan {
+  /** Child-index path to the first block fully below the fold (null when nothing can be kept). */
+  path: number[] | null;
+  /** True when a fold-straddling leaf before the retained tail had to be discarded. */
+  discardedStraddler: boolean;
+}
+
+/**
+ * P2-4: find the first block descendant fully below `oldBottom`, descending through wrapper
+ * containers that straddle the fold. Returns the child-index path so the clone can be pruned
+ * down to only hidden content; visible content above the fold is never copied into the
+ * continuation page.
+ */
+function findHiddenDescendantPath(
+  container: Element,
+  oldBottom: number,
+  scrollY: number,
+  computed: (element: Element) => CSSStyleDeclaration | null,
+): ContinuationInnerPlan {
+  const children = Array.from(container.children);
+  let discarded = false;
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index];
+    const style = computed(child);
+    if (!style || style.display === "none") continue;
+    const rect = child.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) continue;
+    const top = rect.top + scrollY;
+    const bottom = rect.bottom + scrollY;
+    if (bottom <= oldBottom - 2) continue;
+    if (top >= oldBottom - 2) return { path: [index], discardedStraddler: discarded };
+    if (child.children.length > 0) {
+      const inner = findHiddenDescendantPath(child, oldBottom, scrollY, computed);
+      if (inner.path && inner.path.length) {
+        return { path: [index, ...inner.path], discardedStraddler: discarded || inner.discardedStraddler };
+      }
+      discarded = true;
+    } else {
+      discarded = true;
+    }
+  }
+  return { path: null, discardedStraddler: discarded };
+}
+
+/** Keep only the child-index path and its following siblings at each level of a cloned panel. */
+function pruneContinuationClone(root: Element, path: number[]): void {
+  let node: Element = root;
+  for (let depth = 0; depth < path.length; depth++) {
+    const children = Array.from(node.children);
+    const keep = path[depth];
+    if (keep < 0 || keep >= children.length) return;
+    for (let index = 0; index < keep; index++) children[index].remove();
+    if (depth < path.length - 1) node = children[keep];
+  }
 }
 
 /**
@@ -937,7 +996,7 @@ export function appendScrollPanelContinuationsForCapture(document: Document): Sc
   const view = document.defaultView;
   const body = document.body;
   const root = document.documentElement;
-  const none: ScrollPanelContinuation = { count: 0, forcedBreaks: [], restore() {} };
+  const none: ScrollPanelContinuation = { count: 0, forcedBreaks: [], losses: [], restore() {} };
   if (!view || !body || !root) return none;
   const computed = (element: Element): CSSStyleDeclaration | null => {
     try { return view.getComputedStyle(element); } catch { return null; }
@@ -956,30 +1015,63 @@ export function appendScrollPanelContinuationsForCapture(document: Document): Sc
     }
     return false;
   };
-  const panels = Array.from(body.querySelectorAll("*")).filter(element => {
+  const scrollX = view.scrollX || 0;
+  const scrollY = view.scrollY || 0;
+  const skippedLosses: LossItem[] = [];
+  const panels: Element[] = [];
+  const panelBox = (element: Element): { x: number; y: number; width: number; height: number } => {
+    const rect = element.getBoundingClientRect();
+    return {
+      x: Math.max(0, rect.left + scrollX),
+      y: Math.max(0, rect.top + scrollY),
+      width: Math.max(1, rect.width),
+      height: Math.max(1, rect.height),
+    };
+  };
+  const recordSkipped = (element: Element, code: string, reason: string): void => {
+    skippedLosses.push({
+      code, count: 1, bbox: panelBox(element), mechanism: "M5", severity: "warn",
+      reason: cleanContinuationReason(reason),
+    });
+  };
+  for (const element of Array.from(body.querySelectorAll("*"))) {
     const tag = element.tagName.toUpperCase();
-    if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO"].includes(tag)) return false;
+    if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO"].includes(tag)) continue;
     if (element.matches(OWN_UI) || element.closest(OWN_UI) ||
-      element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
-    if (element.getAttribute(EXPAND_ATTR) !== null) return false;
+      element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) continue;
+    if (element.getAttribute(EXPAND_ATTR) !== null) continue;
     const style = computed(element);
     if (!style || style.display === "none" || style.visibility === "hidden" ||
-      Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed" || isFixed(element)) return false;
+      Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed" || isFixed(element)) continue;
     const overflowY = style.overflowY || style.overflow || "";
-    if (!/(auto|scroll|overlay)/.test(overflowY)) return false;
+    if (!/(auto|scroll|overlay)/.test(overflowY)) continue;
     const width = element.clientWidth || 0;
     const height = element.clientHeight || 0;
     const scrollHeight = element.scrollHeight || 0;
-    if (width < 160 || height < 100) return false;
-    if (!(scrollHeight > height + 60 && scrollHeight >= height * 1.12 && scrollHeight <= height * 6 + 400)) return false;
-    if (element.children.length < 1) return false;
+    if (width < 160 || height < 40) continue;
+    if (!(scrollHeight > height + 60 && scrollHeight >= height * 1.12)) continue;
+    // P2-5: every visible overflow panel with clipped content is either continued or ledgered.
+    if (height < 100) {
+      recordSkipped(element, "SCROLL_PANEL_OVERFLOW_DROPPED", `overflow panel ${Math.round(width)}x${Math.round(height)} has ${Math.round(scrollHeight)}px scroll content; panel shorter than 100px continuation floor, hidden ${Math.round(scrollHeight - height)}px not captured`);
+      continue;
+    }
+    if (scrollHeight > height * 6 + 400) {
+      recordSkipped(element, "SCROLL_PANEL_OVERFLOW_DROPPED", `overflow panel ${Math.round(width)}x${Math.round(height)} has ${Math.round(scrollHeight)}px scroll content exceeding the 6x+400px continuation cap (${Math.round(height * 6 + 400)}px); hidden ${Math.round(scrollHeight - height)}px not captured`);
+      continue;
+    }
+    if (element.children.length < 1) {
+      recordSkipped(element, "SCROLL_PANEL_OVERFLOW_DROPPED", `overflow panel ${Math.round(width)}x${Math.round(height)} has ${Math.round(scrollHeight)}px scroll content but no child blocks to clip into a continuation; hidden ${Math.round(scrollHeight - height)}px not captured`);
+      continue;
+    }
     let text = "";
     try { text = ((element as HTMLElement).innerText || element.textContent || "").trim(); } catch { text = (element.textContent || "").trim(); }
-    return text.length >= 80;
-  });
-  if (!panels.length) return none;
-  const scrollX = view.scrollX || 0;
-  const scrollY = view.scrollY || 0;
+    if (text.length < 80) {
+      recordSkipped(element, "SCROLL_PANEL_OVERFLOW_DROPPED", `overflow panel ${Math.round(width)}x${Math.round(height)} has ${Math.round(scrollHeight)}px scroll content but under 80 text chars; hidden ${Math.round(scrollHeight - height)}px not captured`);
+      continue;
+    }
+    panels.push(element);
+  }
+  if (!panels.length && !skippedLosses.length) return none;
   // Original document height from visible element boxes (excluding clipped panel descendants), so
   // an absolute-only page or a mobile layout viewport taller than its content keeps a tight break.
   let baseBottom = 0;
@@ -1008,14 +1100,43 @@ export function appendScrollPanelContinuationsForCapture(document: Document): Sc
     const panelLeft = panelRect.left + scrollX;
     const panelTop = panelRect.top + scrollY;
     const oldBottom = panelRect.bottom + scrollY;
-    const children = Array.from(panel.children);
-    let keepIndex = children.findIndex(child => {
+    // Direct children keep the rc.13 selection rule (first block whose bottom passes the fold).
+    // A single wrapper spanning visible + hidden content is descended recursively (P2-4); if no
+    // block fully below the fold exists inside it, the panel is skipped with a loss rather than
+    // copying visible content onto the continuation page.
+    const directChildren = Array.from(panel.children);
+    const keepIndex = directChildren.findIndex(child => {
       const rect = child.getBoundingClientRect();
       return rect.width > 0 && rect.height > 0 && rect.bottom + scrollY > oldBottom - 2;
     });
-    if (keepIndex < 0 || keepIndex >= children.length) continue;
-    const hiddenTop = children[keepIndex].getBoundingClientRect().top + scrollY;
-    if (hiddenTop < panelTop) continue;
+    let keepPath: number[] | null = null;
+    if (keepIndex < 0 || keepIndex >= directChildren.length) {
+      recordSkipped(panel, "CONTINUATION_UNSUPPORTED", "overflow panel has no direct block passing the fold; continuation skipped");
+      continue;
+    }
+    const candidate = directChildren[keepIndex];
+    const candidateRect = candidate.getBoundingClientRect();
+    const candidateTop = candidateRect.top + scrollY;
+    if (candidateTop >= oldBottom - 2) {
+      keepPath = [keepIndex];
+    } else if (candidate.children.length > 0) {
+      const innerPlan = findHiddenDescendantPath(candidate, oldBottom, scrollY, computed);
+      if (!innerPlan.path || !innerPlan.path.length) {
+        recordSkipped(panel, "CONTINUATION_UNSUPPORTED", "overflow panel wrapper has no block fully below the fold (all content straddles the clip line); continuation skipped to avoid duplicating visible text");
+        continue;
+      }
+      keepPath = [keepIndex, ...innerPlan.path];
+      if (innerPlan.discardedStraddler) {
+        recordSkipped(panel, "SCROLL_PANEL_OVERFLOW_DROPPED", "overflow panel fold-straddling block was discarded before the hidden tail to avoid duplicating visible text; its hidden remainder is not continued");
+      }
+    } else {
+      // Straddling direct leaf: preserve rc.13 semantics, but never when it starts above the panel.
+      if (candidateTop < panelTop) {
+        recordSkipped(panel, "CONTINUATION_UNSUPPORTED", "overflow panel fold-crossing block starts above the panel box; continuation skipped to avoid misplaced content");
+        continue;
+      }
+      keepPath = [keepIndex];
+    }
     // Backdrop shells behind the panel (paper texture / card background) are cloned at natural
     // size on the continuation page instead of stretching the original image.
     const backdrops: Array<{ element: Element; rect: DOMRect; offsetTop: number; offsetLeft: number }> = [];
@@ -1046,7 +1167,7 @@ export function appendScrollPanelContinuationsForCapture(document: Document): Sc
     const gapAbove = Math.max(42, maxBackdropOffset + 12);
     continuationTop = Math.max(continuationTop, baseHeight + gapAbove);
     const clone = panel.cloneNode(true) as HTMLElement;
-    Array.from(clone.children).slice(0, keepIndex).forEach(child => child.remove());
+    pruneContinuationClone(clone, keepPath);
     // Keep the id so id-scoped CSS (#zen-supporting footer, etc.) still applies; the clone is
     // removed before capture returns and has no anchor link targeting it.
     clone.setAttribute("data-pdf-blitzkrieg-continuation", "1");
@@ -1099,7 +1220,7 @@ export function appendScrollPanelContinuationsForCapture(document: Document): Sc
   }
   if (!count) {
     for (const element of created) element.remove();
-    return none;
+    return { count: 0, forcedBreaks: [], losses: skippedLosses, restore() {} };
   }
   forcedBreaks.push(baseHeight);
   void body.getBoundingClientRect();
@@ -1107,6 +1228,7 @@ export function appendScrollPanelContinuationsForCapture(document: Document): Sc
   return {
     count,
     forcedBreaks,
+    losses: skippedLosses,
     restore: () => {
       if (restored) return;
       restored = true;
@@ -1115,6 +1237,10 @@ export function appendScrollPanelContinuationsForCapture(document: Document): Sc
       }
     },
   };
+}
+
+function cleanContinuationReason(value: string): string {
+  return String(value || "").replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 500);
 }
 
 function androidColorOrNull(value: string | null | undefined): string | null {

@@ -24,7 +24,7 @@ import {
 import type { CaptureOptions, ElementClipBox, VisualSlice } from "./visual";
 import {
   DEFAULT_H_CAP, DEFAULT_P_CAP, applyCssTextTransform, buildDefaultEnvelope,
-  cleanSingleLine, finalizeLosses, fingerprintText, normalizeFontGlyphs, safeSourceUrl,
+  cleanSingleLine, finalizeLosses, fingerprintText, normalizeFontGlyphs, normalizeHttpUrl, safeSourceUrl,
 } from "./contract-v4";
 import type { LayoutFormField, LayoutHeading, LossItem } from "./contract-v4";
 
@@ -888,31 +888,9 @@ interface CollectedLinks {
   skippedItems: Array<{ bbox: SourceRect; reason: string }>;
 }
 
-/** Percent-encode anything outside java.net.URI's accepted ASCII grammar; never fail the page for one bad href. */
-const URI_ALLOWED_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#@!$&'()*+,;=[]";
+/** Percent-encode per URL component so java.net.URI accepts the href; never fail the page for one bad href. */
 export function toNativeUri(url: URL): string | null {
-  if (!["http:", "https:"].includes(url.protocol) || !url.host || url.username || url.password) return null;
-  let href = url.href;
-  try {
-    let out = "";
-    for (let i = 0; i < href.length; i++) {
-      const code = href.charCodeAt(i);
-      const ch = href[i];
-      if (ch === "%") {
-        if (/^[0-9A-Fa-f]{2}$/.test(href.slice(i + 1, i + 3))) { out += href.slice(i, i + 3); i += 2; }
-        else out += "%25";
-        continue;
-      }
-      if (code < 128 && URI_ALLOWED_CHARS.includes(ch)) { out += ch; continue; }
-      const cp = href.codePointAt(i)!;
-      if (cp > 0xffff) i++;
-      if (cp >= 0xd800 && cp <= 0xdfff) return null; // lone surrogate
-      out += encodeURIComponent(String.fromCodePoint(cp));
-    }
-    href = out;
-  } catch { return null; }
-  if (!href || href.length > MAX_LINK_URI_CHARS || /[\u0000-\u0020\u007f]/.test(href)) return null;
-  return href;
+  return normalizeHttpUrl(url);
 }
 
 export function cleanLinkDescription(raw: string): string {
@@ -2824,14 +2802,20 @@ function fontFamilyKey(family: string): string {
 export function classifyFontFamily(families: string): "serif" | "sans-serif" | "monospace" {
   const names = (families || "").split(",").map(name => name.trim().replace(/^["']|["']$/g, "").toLowerCase()).filter(Boolean);
   if (!names.length) return "sans-serif";
-  const generic = names.find(name => name === "serif" || name === "sans-serif" || name === "monospace" ||
-    name === "ui-serif" || name === "ui-sans-serif" || name === "ui-monospace") || "";
+  const monoPattern = /(monospace|mono|courier|consolas|menlo|monaco|source code|fira code|inconsolata|andale|ocr)/;
+  const serifPattern = /(^|\s)(serif|georgia|times|garamond|palatino|baskerville|cambria|didot|bodoni|minion|bookman|constantia|charter|utopia|liberation serif|dejavu serif|noto serif)/;
+  const sansPattern = /(sans-serif|arial|helvetica|roboto|inter|segoe ui|system-ui|-apple-system|pingfang|yahei|noto sans|liberation sans|dejavu sans|verdana|tahoma|trebuchet|lato|open sans|source sans|montserrat|poppins|ubuntu|sf pro)/;
+  // CSS font-family is an ordered fallback list: the first usable family decides the style.
+  // Generic families (serif/sans-serif/monospace) match directly; known families match their
+  // category; unknown webfonts are skipped so a later concrete fallback still decides.
   for (const name of names) {
-    if (/(monospace|mono|courier|consolas|menlo|monaco|source code|fira code|inconsolata|andale|ocr)/.test(name)) return "monospace";
-    if (!/sans-serif/.test(name) && /(^|\s)(serif|georgia|times|garamond|palatino|baskerville|cambria|didot|bodoni|minion|bookman|constantia|charter|utopia|liberation serif|dejavu serif|noto serif)/.test(name)) return "serif";
+    if (name === "serif" || name === "ui-serif") return "serif";
+    if (name === "monospace" || name === "ui-monospace") return "monospace";
+    if (name === "sans-serif" || name === "ui-sans-serif" || name === "system-ui") return "sans-serif";
+    if (monoPattern.test(name)) return "monospace";
+    if (!/sans-serif/.test(name) && serifPattern.test(name)) return "serif";
+    if (sansPattern.test(name)) return "sans-serif";
   }
-  if (generic === "monospace" || generic === "ui-monospace") return "monospace";
-  if (generic === "serif" || generic === "ui-serif") return "serif";
   return "sans-serif";
 }
 
@@ -3187,6 +3171,17 @@ export async function captureStructuredDocument(document: Document, options: Cap
   }).catch(() => null);
   const restoreHeaders = restoreParkedStickyHeaders(document, document.defaultView);
   const detailsExpansion = options.interactionState === "expand-all" ? expandClosedDetailsForCapture(document, 500) : null;
+  // #P1-2: structured layout measures rect.top + view.scrollY as document coordinates. preparePage
+  // restores the user's original scroll, so a scrolled page would place fixed layers at
+  // scrollY + viewportTop (and stuck sticky headers mid-document). Measure at scroll (0,0) and
+  // restore the user's offset afterwards.
+  const initialView = document.defaultView;
+  const captureScrollX = initialView && Number.isFinite(initialView.scrollX) ? initialView.scrollX : 0;
+  const captureScrollY = initialView && Number.isFinite(initialView.scrollY) ? initialView.scrollY : 0;
+  let scrolledToOrigin = false;
+  if (initialView && (captureScrollX !== 0 || captureScrollY !== 0)) {
+    try { initialView.scrollTo(0, 0); scrolledToOrigin = true; } catch { /* detached view */ }
+  }
   try {
     // Measure width AFTER <details> expand-all and scroll-container expansion settle so wide
     // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
@@ -3195,7 +3190,7 @@ export async function captureStructuredDocument(document: Document, options: Cap
       const panelContinuation = appendScrollPanelContinuationsForCapture(document);
       try {
         const width = capturePageWidth(document);
-        return await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload, panelContinuation.forcedBreaks);
+        return await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload, panelContinuation.forcedBreaks, panelContinuation.losses);
       } finally {
         panelContinuation.restore();
         railExpansion.restore();
@@ -3204,10 +3199,13 @@ export async function captureStructuredDocument(document: Document, options: Cap
   } finally {
     detailsExpansion?.restore();
     restoreHeaders();
+    if (scrolledToOrigin && initialView) {
+      try { initialView.scrollTo(captureScrollX, captureScrollY); } catch { /* detached view */ }
+    }
   }
 }
 
-async function captureStructuredDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document), fontPreload: IconFontPreloadResult | null = null, forcedBreaks: number[] = []): Promise<ExtractionResult> {
+async function captureStructuredDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document), fontPreload: IconFontPreloadResult | null = null, forcedBreaks: number[] = [], continuationLosses: LossItem[] = []): Promise<ExtractionResult> {
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
   checkpoint(options);
@@ -3242,6 +3240,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   const warnings: string[] = [];
   const losses: Array<LossItem | null | undefined> = [];
   const pushLoss = (entry: LossItem) => { losses.push(entry); };
+  for (const entry of continuationLosses) pushLoss(entry);
   const sourceBbox = (el: Element): SourceRect => {
     const r = el.getBoundingClientRect();
     const x = Math.max(0, Math.min(Math.max(0, width - 1), r.left + view.scrollX));
@@ -4709,8 +4708,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         const image = new ImageCtor();
         let done = false;
         const finish = (v: HTMLImageElement | null) => { if (!done) { done = true; resolve(v); } };
+        // Keep the fallback timeout referenced: Node callers await this promise, and an unref'd
+        // timer lets the event loop exit with the promise still pending (browser has no unref).
         const timer = setTimeout(() => finish(null), 4_000);
-        (timer as unknown as { unref?: () => void }).unref?.();
         image.onload = () => { clearTimeout(timer); finish(image); };
         image.onerror = () => { clearTimeout(timer); finish(null); };
         image.src = `data:image/png;base64,${data}`;

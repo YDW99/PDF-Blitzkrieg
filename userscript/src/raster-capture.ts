@@ -320,20 +320,13 @@ export interface RasterUnderlaySourceStats {
   charTruncatedChars: number;
 }
 
-export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view: Window, options: RasterCaptureOptions, texts: OverlayText[], counter: { n: number } & Partial<RasterUnderlaySourceStats>, depth: number): void {
+export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view: Window, options: RasterCaptureOptions, texts: OverlayText[], counter: { n: number } & Partial<RasterUnderlaySourceStats>, depth: number, parentFilter?: (parent: Element) => boolean): void {
   if (depth > 6) return;
   const walker = docOwner.createTreeWalker(rootNode, 4);
   let node = walker.nextNode();
   while (node) {
     if (options.shouldCancel?.()) throw new Error("CANCELLED");
-    counter.n++;
     const textNode = node as Text;
-    // #140: after the 20,000 text-node budget keep counting non-empty omitted nodes (exact ledger) without pushing more.
-    if (counter.n > 20_000) {
-      if ((textNode.textContent || "").trim()) counter.nodeBudgetOmitted = (counter.nodeBudgetOmitted || 0) + 1;
-      node = walker.nextNode();
-      continue;
-    }
     // #139: direct ShadowRoot text children have parentElement === null -> use shadow host as context element.
     let parent: Element | null = textNode.parentElement;
     if (!parent) {
@@ -345,6 +338,16 @@ export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view:
         } catch { /* ignore */ }
       }
       parent = host;
+    }
+    // P2-8: per-frame fixed-layer collection only walks fixed-tree text; other nodes neither emit nor
+    // consume the collection budget.
+    if (parentFilter && !(parent && parentFilter(parent))) { node = walker.nextNode(); continue; }
+    counter.n++;
+    // #140: after the 20,000 text-node budget keep counting non-empty omitted nodes (exact ledger) without pushing more.
+    if (counter.n > 20_000) {
+      if ((textNode.textContent || "").trim()) counter.nodeBudgetOmitted = (counter.nodeBudgetOmitted || 0) + 1;
+      node = walker.nextNode();
+      continue;
     }
     if (parent && (textNode.textContent || "").trim() && visibleTextParent(parent, view) &&
       !parent.closest(`script,style,noscript,svg,canvas,iframe,object,embed,${OWN_UI_SELECTOR}`)) {
@@ -385,17 +388,17 @@ export function appendShadowOrNodeText(docOwner: Document, rootNode: Node, view:
     if (scopeRoot && (scopeRoot as Element).querySelectorAll) {
       for (const host of Array.from((scopeRoot as Element).querySelectorAll("*"))) {
         const sr = (host as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
-        if (sr) appendShadowOrNodeText(docOwner, sr, view, options, texts, counter, depth + 1);
+        if (sr) appendShadowOrNodeText(docOwner, sr, view, options, texts, counter, depth + 1, parentFilter);
       }
     }
   }
 }
 
-function collectOverlayTexts(document: Document, options: RasterCaptureOptions): { texts: OverlayText[]; stats: RasterUnderlaySourceStats } {
+function collectOverlayTexts(document: Document, options: RasterCaptureOptions, parentFilter?: (parent: Element) => boolean): { texts: OverlayText[]; stats: RasterUnderlaySourceStats } {
   const view = document.defaultView!;
   const texts: OverlayText[] = [];
   const counter: { n: number } & RasterUnderlaySourceStats = { n: 0, nodeBudgetOmitted: 0, incompleteLayoutCount: 0, charTruncatedLines: 0, charTruncatedChars: 0 };
-  appendShadowOrNodeText(document, document.body, view, options, texts, counter, 0);
+  appendShadowOrNodeText(document, document.body, view, options, texts, counter, 0, parentFilter);
   return {
     texts,
     stats: {
@@ -550,6 +553,13 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
   try {
     if (strategy === "document") {
+      // #P1-2: fixed -> absolute conversion and sticky -> in-flow conversion below solve positions
+      // from getBoundingClientRect() probes. Measure at scroll (0,0) so a non-zero initial scroll
+      // (preparePage restores the user's offset) never leaks +scrollY into fixed/sticky document depth.
+      view.scrollTo(0, 0);
+      await wait(20);
+      const conversionScrollX = Number.isFinite(view.scrollX) ? view.scrollX : 0;
+      const conversionScrollY = Number.isFinite(view.scrollY) ? view.scrollY : 0;
       // #79: scan every element (no 3000 cap) so fixed/sticky layers late in the DOM are never skipped.
       let scanned = 0;
       for (const el of document.querySelectorAll("*")) {
@@ -633,12 +643,15 @@ export async function captureVisualCompleteDocument(document: Document, options:
               [origRect.left, origRect.top, r0.left, r0.top].every(Number.isFinite)) {
               const dx = origRect.left - r0.left;
               const dy = origRect.top - r0.top;
-              absLeft = (dx * jyY - dy * jyX) / det;
-              absTop = (jxX * dy - jxY * dx) / det;
+              // Subtract the scroll offset the probes were measured at: fixed viewport coordinates
+              // are documented at scroll (0,0), so the solved offset is relative to the scroll-0 box.
+              absLeft = (dx * jyY - dy * jyX) / det - conversionScrollX;
+              absTop = (jxX * dy - jxY * dx) / det - conversionScrollY;
             } else {
               // Fallback for minimal/non-layout mocks with constant getBoundingClientRect: padding-box offset formula.
-              const docLeft = origRect.left + view.scrollX;
-              const docTop = origRect.top + view.scrollY;
+              // origRect is a viewport box; at scroll-0 document coordinates equal the viewport box.
+              const docLeft = origRect.left;
+              const docTop = origRect.top;
               absLeft = docLeft;
               absTop = docTop;
               if (cbEl) {
@@ -646,8 +659,8 @@ export async function captureVisualCompleteDocument(document: Document, options:
                 const cbStyle = view.getComputedStyle(cbEl);
                 const borderL = Number.parseFloat(cbStyle.borderLeftWidth) || 0;
                 const borderT = Number.parseFloat(cbStyle.borderTopWidth) || 0;
-                absLeft = docLeft - (cbRect.left + view.scrollX + borderL);
-                absTop = docTop - (cbRect.top + view.scrollY + borderT);
+                absLeft = docLeft - (cbRect.left + conversionScrollX + borderL);
+                absTop = docTop - (cbRect.top + conversionScrollY + borderT);
               }
             }
             htmlEl.style.setProperty("left", px(absLeft), "important");
@@ -763,6 +776,30 @@ export async function captureVisualCompleteDocument(document: Document, options:
 
     const frames: CapturedRasterFrame[] = [];
     const fixedLinksByFrame: Array<ReturnType<typeof collectStructuredLinks>> = [];
+    // P2-8: viewport-sequence paints fixed layers in every frame, so their selectable text layer
+    // and headings must be collected per frame too (page 1 uses the scroll-0 base collection).
+    const fixedTextsByFrame: Array<{ scrollY: number; texts: OverlayText[]; stats: RasterUnderlaySourceStats }> = [];
+    const fixedHeadingsByFrame: Array<{ scrollY: number; headings: Array<{ level: number; text: string; docY: number }> }> = [];
+    const isInFixedLayer = (element: Element): boolean => {
+      let cur: Element | null = element;
+      for (let depth = 0; cur && depth < 64; depth++) {
+        try { if (view.getComputedStyle(cur).position === "fixed") return true; } catch { /* keep walking */ }
+        if (cur === document.documentElement) break;
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+    const collectFixedHeadings = (): Array<{ level: number; text: string; docY: number }> => {
+      const list: Array<{ level: number; text: string; docY: number }> = [];
+      for (const hEl of Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).slice(0, 2_000)) {
+        if (!isInFixedLayer(hEl) || !visibleTextParent(hEl, view)) continue;
+        const r = hEl.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const title = cleanSingleLine(hEl.textContent || "", 300, "");
+        if (title) list.push({ level: Number(hEl.tagName[1]), text: title, docY: r.top + view.scrollY });
+      }
+      return list;
+    };
     const decoded: HTMLImageElement[] = [];
     const decodeFn = options.decodeFrame || ((dataUrl: string) => decodeImage(view, dataUrl));
 
@@ -824,6 +861,18 @@ export async function captureVisualCompleteDocument(document: Document, options:
         // anchors in document coordinates so page i can expose them at that frame's local position.
         // sourceHeight bounds link fragments to this frame while destination docY stays unclamped (#144).
         fixedLinksByFrame.push(collectStructuredLinks(document, view, cssWidth, Math.max(view.scrollY, actualSy) + vpH, { ...options, linkFilter: isFixedAnchor }));
+        // P2-8: collect fixed-layer text/headings while the DOM is still at this frame's scroll offset;
+        // docY is frameScrollY + viewportTop, later remapped onto this frame's own page top.
+        const frameTextCollection = collectOverlayTexts(document, options, isInFixedLayer);
+        fixedTextsByFrame.push({
+          scrollY: Number.isFinite(view.scrollY) ? view.scrollY : actualSy,
+          texts: frameTextCollection.texts,
+          stats: frameTextCollection.stats,
+        });
+        fixedHeadingsByFrame.push({
+          scrollY: Number.isFinite(view.scrollY) ? view.scrollY : actualSy,
+          headings: collectFixedHeadings(),
+        });
         decoded.push(await decodeFn(frame.dataUrl));
       }
       view.scrollTo(0, 0);
@@ -937,6 +986,12 @@ export async function captureVisualCompleteDocument(document: Document, options:
     const overlayTextCollection = collectOverlayTexts(document, options);
     const overlayTexts = overlayTextCollection.texts;
     const underlaySourceStats = overlayTextCollection.stats;
+    for (const frameTexts of fixedTextsByFrame) {
+      underlaySourceStats.nodeBudgetOmitted += frameTexts.stats.nodeBudgetOmitted;
+      underlaySourceStats.incompleteLayoutCount += frameTexts.stats.incompleteLayoutCount;
+      underlaySourceStats.charTruncatedLines += frameTexts.stats.charTruncatedLines;
+      underlaySourceStats.charTruncatedChars += frameTexts.stats.charTruncatedChars;
+    }
     const underlaySourceOmissions =
       underlaySourceStats.nodeBudgetOmitted + underlaySourceStats.incompleteLayoutCount + underlaySourceStats.charTruncatedLines;
 
@@ -1197,8 +1252,24 @@ export async function captureVisualCompleteDocument(document: Document, options:
         const encoded = encodeSliceImageWithinBudget(sliceCanvas, encodeCanvas, imageFormat, options.jpegQuality || 0.85);
         const ref = `img://raster-${i}`;
 
+        // P2-8: pages after page 1 get this frame's fixed-layer text, remapped to the page's own
+        // top so the repeated fixed bar is selectable/searchable on every page without duplicating
+        // page 1 (which already has the scroll-0 base collection).
+        const pageOverlayTexts: OverlayText[] = [];
+        const sliceFrameIndex = strategy === "viewport-sequence" ? sliceFrameMap[i] : null;
+        if (sliceFrameIndex !== null && sliceFrameIndex !== undefined && sliceFrameIndex > 0 && fixedTextsByFrame[sliceFrameIndex]) {
+          const frameFixed = fixedTextsByFrame[sliceFrameIndex];
+          for (const t of frameFixed.texts) {
+            const localTop = Math.max(0, t.__docTop - frameFixed.scrollY);
+            pageOverlayTexts.push({
+              ...t,
+              y: Math.round(localTop),
+              __docTop: s.top + localTop,
+            });
+          }
+        }
         const underlayCandidates: StructuredText[] = [];
-        for (const t of overlayTexts) {
+        for (const t of (pageOverlayTexts.length ? [...overlayTexts, ...pageOverlayTexts] : overlayTexts)) {
           const docY = t.__docTop;
           if (docY < s.top - 0.5 || docY >= s.top + sliceH - 0.5) continue;
           if (t.x >= cssWidth - 0.5) continue;
@@ -1229,6 +1300,15 @@ export async function captureVisualCompleteDocument(document: Document, options:
           const h = headings[hi];
           if (pageHeadings.length >= 200) { pageCappedHere++; continue; }
           pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1000) / 1000 });
+        }
+        if (sliceFrameIndex !== null && sliceFrameIndex !== undefined && sliceFrameIndex > 0 && fixedHeadingsByFrame[sliceFrameIndex]) {
+          const frameHeadings = fixedHeadingsByFrame[sliceFrameIndex];
+          for (const h of frameHeadings.headings) {
+            const localY = h.docY - frameHeadings.scrollY;
+            if (localY < -0.5 || localY >= sliceH - 0.5) continue;
+            if (pageHeadings.length >= 200) { pageCappedHere++; continue; }
+            pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, localY)) * 1000) / 1000 });
+          }
         }
 
         const candidatePage: ExtractionResult["contract"]["pages"][number] = { blocks: [{

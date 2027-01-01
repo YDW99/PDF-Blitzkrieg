@@ -489,9 +489,13 @@ private fun drawTextDecorationSegment(
             }
         }
         "double" -> {
-            val line = maxOf(thickness / 3f, 0.35f)
+            // Double decorations need their own total height: reusing the single-line thickness
+            // made the two rules overlap into one solid line at normal body sizes (em <= 12pt).
+            // Do not raise the shared `thickness` floor (it would thicken solid/dashed rules).
+            val total = maxOf(thickness, 0.9f)
+            val line = total / 3f
             canvas.drawRect(left, y, right, y + line, paint)
-            canvas.drawRect(left, y + thickness - line, right, y + thickness, paint)
+            canvas.drawRect(left, y + total - line, right, y + total, paint)
         }
         else -> canvas.drawRect(left, y, right, y + thickness, paint)
     }

@@ -131,8 +131,9 @@ function installFakeImage(view, { pngDelayMs = 8, svgDelayMs = 2, w = 64, h = 64
     set src(v) {
       this._src = v;
       const delay = String(v).startsWith("data:image/png") ? pngDelayMs : svgDelayMs;
-      const t = setTimeout(() => { if (this.onload) this.onload(); }, delay);
-      t.unref?.();
+      // Keep this timer referenced: the awaited image load is the only pending work in Node tests
+      // and an unref'd timer lets the event loop exit before onload fires (6 cancelled tests).
+      setTimeout(() => { if (this.onload) this.onload(); }, delay);
     }
     get src() { return this._src; }
   }

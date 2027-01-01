@@ -74,13 +74,55 @@ export interface LayoutFormField {
   align?: "left" | "center" | "right";
 }
 
+const MAX_URI_CHARS = 8192;
+const URI_PATH_SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:@/";
+const URI_QUERY_SAFE = `${URI_PATH_SAFE}?`;
+const URI_FRAGMENT_SAFE = URI_QUERY_SAFE;
+
+function encodeUriComponentSafe(value: string, allowed: string): string | null {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === "%") {
+      if (/^[0-9A-Fa-f]{2}$/.test(value.slice(i + 1, i + 3))) { out += value.slice(i, i + 3); i += 2; }
+      else out += "%25";
+      continue;
+    }
+    const code = value.charCodeAt(i);
+    if (code < 128 && allowed.includes(ch)) { out += ch; continue; }
+    const cp = value.codePointAt(i)!;
+    if (cp > 0xffff) i++;
+    if (cp >= 0xd800 && cp <= 0xdfff) return null; // lone surrogate
+    try { out += encodeURIComponent(String.fromCodePoint(cp)); } catch { return null; }
+  }
+  return out;
+}
+
+/**
+ * Normalize an http(s) URL per component into a string java.net.URI accepts. WHATWG URL.href
+ * keeps characters Java's URI rejects: raw `[`/`]` in the path, a second `#` in the fragment,
+ * malformed `%` escapes, and pipe/caret/backtick/braces/backslash in path/query/fragment. The authority (including
+ * IPv6 host brackets) is kept untouched; each other component is encoded with its own safe set.
+ */
+export function normalizeHttpUrl(url: URL): string | null {
+  if (!["http:", "https:"].includes(url.protocol) || !url.host || url.username || url.password) return null;
+  const path = encodeUriComponentSafe(url.pathname || "/", URI_PATH_SAFE);
+  if (path === null) return null;
+  const query = url.search ? encodeUriComponentSafe(url.search.slice(1), URI_QUERY_SAFE) : "";
+  if (query === null) return null;
+  const fragment = url.hash ? encodeUriComponentSafe(url.hash.slice(1), URI_FRAGMENT_SAFE) : "";
+  if (fragment === null) return null;
+  const href = `${url.protocol}//${url.host}${path}${url.search ? `?${query}` : ""}${url.hash ? `#${fragment}` : ""}`;
+  if (!href || href.length > MAX_URI_CHARS || /[\u0000-\u0020\u007f]/.test(href)) return null;
+  return href;
+}
+
 export function safeSourceUrl(value: string): string {
   try {
     const u = new URL(value || "");
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";
-    if (!u.hostname || u.username || u.password || u.href.length > 8192) return "";
-    if (/[\u0000-\u0020\u007F]/.test(u.href)) return "";
-    return u.href;
+    if (!u.hostname || u.username || u.password) return "";
+    return normalizeHttpUrl(u) || "";
   } catch {
     return "";
   }
