@@ -1,0 +1,34 @@
+name: tmp-apply-rc14
+on:
+  push:
+    branches: [feat/v0.4.0]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'TMP_APPLY_RC14')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/v0.4.0
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply rc.14 patch and rebuild userscript
+        run: |
+          curl -fsSL https://aka.doubaocdn.com/s/cqU8EZPAQ8 -o /tmp/rc14.patch.gz
+          gzip -dc /tmp/rc14.patch.gz > /tmp/rc14.patch
+          git apply --verbose /tmp/rc14.patch
+          cd userscript
+          npm ci
+          npm run build
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q .github/workflows/tmp-apply-rc14.yml
+          git add -A
+          git commit -m "feat(v0.4.0): add thorough scroll-container expansion toggle (rc.14)"
+          git push origin HEAD:feat/v0.4.0
