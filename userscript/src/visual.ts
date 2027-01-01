@@ -3,7 +3,7 @@
 import { imageResource, imageSource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
 import { rawRequest } from "./bridge";
-import { safeSourceUrl } from "./contract-v4";
+import { normalizeFontGlyphs, safeSourceUrl } from "./contract-v4";
 
 const PDF_CONTENT_RATIO = 746 / 499;
 const MAX_VISUAL_PAGES = 200;
@@ -88,7 +88,7 @@ export interface TextLine { text: string; rect: LineRect; clipX?: boolean }
 interface VisualTextCollection { runs: VisualTextRun[]; truncated: boolean; hasVisibleText: boolean }
 export interface VisualTextLayout { slices: VisualTextRun[][]; truncated: boolean }
 
-function normalizedText(value: string): string { return value.replace(/\s+/g, " ").trim(); }
+function normalizedText(value: string): string { return normalizeFontGlyphs(value.replace(/\s+/g, " ").trim()); }
 function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
 function centerY(rect: { top: number; bottom?: number; height: number }): number {
   return rect.top + ((rect.bottom ?? rect.top + rect.height) - rect.top) / 2;
@@ -521,6 +521,21 @@ function isFixedPositioned(view: Window, element: Element): boolean {
  * container) otherwise expose only one viewport of content to full-page capture. Temporarily
  * relax those page-level scrollers so the whole document lays out, restoring afterwards.
  */
+/** True when the root document itself handles vertical scrolling normally (not a fixed app shell). */
+function documentScrollsNativelyVertically(view: Window): boolean {
+  const root = view.document?.documentElement;
+  const body = view.document?.body;
+  if (!root || !body) return false;
+  const vh = Math.max(view.innerHeight || 0, root.clientHeight || 0);
+  if (vh < 160) return false;
+  const docHeight = Math.max(root.scrollHeight || 0, body.scrollHeight || 0);
+  if (docHeight <= vh + 40) return false;
+  try {
+    const clipped = (style: CSSStyleDeclaration): boolean => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
+    return !clipped(view.getComputedStyle(root)) && !clipped(view.getComputedStyle(body));
+  } catch { return false; }
+}
+
 function isPageScrollContainer(view: Window, element: Element): boolean {
   if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas")) return false;
   const style = view.getComputedStyle(element);
@@ -543,6 +558,11 @@ function isPageScrollContainer(view: Window, element: Element): boolean {
     element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 40 &&
     element.scrollWidth >= element.clientWidth * 1.08;
   if (!verticalExtent && !horizontalExtent) return false;
+  // Apple-style carousels: a normal vertically scrolling page embeds wide horizontal galleries
+  // (`.scroll-container`, 390x510, scrollWidth 2418+). Expanding them as page shells poisoned
+  // capturePageWidth (5189px) and destroyed every downstream slice. Horizontal-only expansion is
+  // reserved for fixed/SPA documents whose root does not vertically scroll natively.
+  if (horizontalExtent && !verticalExtent && documentScrollsNativelyVertically(view)) return false;
   // v0.3.32: only expand page-level app shells, not small scrollable widgets embedded in a
   // normal page. lichess's lobby feed is a fixed 20em (256px) overflow-y:auto card; on touch
   // devices it was mistaken for a page shell and expanded, making its hidden entries spill
@@ -680,6 +700,217 @@ async function settleExpandedPage(document: Document): Promise<void> {
     if (stableTicks >= 2) break;
     await wait(60);
   }
+}
+
+export interface HorizontalRailExpansion {
+  count: number;
+  restore: () => void;
+}
+
+/**
+ * v0.4.0-rc.11 horizontal carousel capture. A card rail keeps only the first 1-2 slides inside
+ * the viewport and clips the rest (Apple's 9 galleries are 3k-6.7k px wide inside a 980 px
+ * column). On a normal vertically scrolling page the rail is content, not an app shell:
+ * temporarily unfold it into a responsive grid so every slide is captured whole. Full-width
+ * media slides keep their original size in one column; narrower cards share two columns with
+ * their fixed-width captions clamped to the new card width. The DOM is restored afterwards.
+ */
+export function linearizeHorizontalRailsForCapture(document: Document): HorizontalRailExpansion {
+  const view = document.defaultView;
+  const body = document.body;
+  if (!view || !body || !documentScrollsNativelyVertically(view)) return { count: 0, restore() {} };
+  type SavedStyle = { element: HTMLElement; style: string | null; scrollLeft: number; scrollTop: number };
+  const saved: SavedStyle[] = [];
+  const savedAttributes: Array<{ element: Element; name: string; value: string | null }> = [];
+  const remembered = new Set<HTMLElement>();
+  const clearAttribute = (element: Element, name: string): void => {
+    if (!element.hasAttribute(name)) return;
+    savedAttributes.push({ element, name, value: element.getAttribute(name) });
+    element.removeAttribute(name);
+  };
+  const remember = (element: Element): HTMLElement | null => {
+    if (!(element instanceof view.HTMLElement)) return null;
+    const html = element as HTMLElement;
+    if (!remembered.has(html)) {
+      remembered.add(html);
+      saved.push({
+        element: html, style: html.getAttribute("style"),
+        scrollLeft: typeof html.scrollLeft === "number" ? html.scrollLeft : 0,
+        scrollTop: typeof html.scrollTop === "number" ? html.scrollTop : 0,
+      });
+    }
+    return html;
+  };
+  const setImportant = (element: Element, properties: Record<string, string>): void => {
+    const html = remember(element);
+    if (!html || !html.style) return;
+    for (const [name, value] of Object.entries(properties)) html.style.setProperty(name, value, "important");
+  };
+  const computed = (element: Element): CSSStyleDeclaration | null => {
+    try { return view.getComputedStyle(element); } catch { return null; }
+  };
+  const shown = (element: Element): boolean => {
+    const style = computed(element);
+    return Boolean(style) && style!.display !== "none" && style!.visibility !== "hidden" &&
+      Number.parseFloat(style!.opacity || "1") !== 0;
+  };
+  const isHorizontalScroller = (element: Element): boolean => {
+    const style = computed(element);
+    if (!style || style.display === "none" || style.visibility === "hidden" ||
+      Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed") return false;
+    if (element.matches(OWN_UI) || element.closest(OWN_UI) ||
+      element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
+    const overflowX = style.overflowX || style.overflow || "";
+    if (!/(auto|scroll|overlay)/.test(overflowX)) return false;
+    const width = element.clientWidth || 0;
+    const height = element.clientHeight || 0;
+    if (width < 280 || height < 80) return false;
+    const scrollWidth = element.scrollWidth || 0;
+    return scrollWidth > width + 40 && scrollWidth >= width * 1.08;
+  };
+  const findCardTrack = (rail: Element, railWidth: number): Element | null => {
+    const candidates = [rail, ...Array.from(rail.querySelectorAll("*")).slice(0, 120)];
+    for (const candidate of candidates) {
+      if (candidate.children.length < 2 || candidate.children.length > 80) continue;
+      const style = computed(candidate);
+      if (!style) continue;
+      const display = style.display || "";
+      const isGrid = /grid/.test(display);
+      const isFlex = /flex/.test(display);
+      if (!isGrid && !isFlex) continue;
+      if (isFlex && /column/.test(style.flexDirection || "")) continue;
+      const kids = Array.from(candidate.children).filter(child => {
+        const rect = child.getBoundingClientRect();
+        return rect.width >= 80 && rect.height >= 32 && shown(child);
+      });
+      if (kids.length < 2) continue;
+      const rects = kids.map(child => child.getBoundingClientRect());
+      const first = rects[0];
+      const horizontalPair = rects.slice(1).some(rect => {
+        const overlapY = Math.min(first.bottom, rect.bottom) - Math.max(first.top, rect.top);
+        const minHeight = Math.min(first.height, rect.height);
+        const centerDx = Math.abs((rect.left + rect.width / 2) - (first.left + first.width / 2));
+        return overlapY >= minHeight * 0.5 && centerDx >= Math.min(first.width, rect.width) * 0.2;
+      });
+      if (!horizontalPair) continue;
+      const extent = Math.max(...rects.map(rect => rect.right)) - Math.min(...rects.map(rect => rect.left));
+      if (extent <= railWidth + 20) continue;
+      return candidate;
+    }
+    return null;
+  };
+  const rails = Array.from(body.querySelectorAll("*")).filter(isHorizontalScroller);
+  const processed: Element[] = [];
+  let count = 0;
+  const hasRenderableContent = (card: Element): boolean => {
+    for (const child of Array.from(card.children)) {
+      const rect = child.getBoundingClientRect();
+      if (rect.width >= 8 && rect.height >= 8 && shown(child)) return true;
+    }
+    if (card.childElementCount === 0) return (card.textContent || "").trim().length > 0;
+    return false;
+  };
+  for (const rail of rails) {
+    if (processed.some(done => done.contains(rail) || rail.contains(done))) continue;
+    const railWidth = rail.clientWidth || 0;
+    const track = findCardTrack(rail, railWidth);
+    if (!track) continue;
+    const trackStyle = computed(track);
+    if (!trackStyle) continue;
+    const cards = Array.from(track.children).filter(child => {
+      const rect = child.getBoundingClientRect();
+      return rect.width >= 80 && rect.height >= 32 && shown(child) && hasRenderableContent(child);
+    });
+    if (cards.length < 2) continue;
+    const maxCardWidth = Math.max(...cards.map(card => card.getBoundingClientRect().width));
+    const singleColumn = maxCardWidth >= railWidth * 0.72;
+    const columns = singleColumn ? "minmax(0, 1fr)" : "repeat(auto-fit, minmax(300px, 1fr))";
+    const gapValue = (raw: string | undefined, fallback: number): number => {
+      const parsed = Number.parseFloat(raw || "");
+      return Number.isFinite(parsed) && parsed >= 0 && parsed <= 120 ? parsed : fallback;
+    };
+    const rowGap = gapValue(trackStyle.rowGap, 24);
+    const columnGap = gapValue(trackStyle.columnGap, 20);
+    try {
+      let wrapper: Element | null = track.parentElement;
+      while (wrapper && wrapper !== rail) {
+        setImportant(wrapper, {
+          width: "auto", "max-width": "none", height: "auto", "max-height": "none", overflow: "visible",
+        });
+        wrapper = wrapper.parentElement;
+      }
+      setImportant(rail, {
+        overflow: "visible", "overflow-x": "visible", "overflow-y": "visible", height: "auto", "max-height": "none",
+      });
+      setImportant(track, {
+        display: "grid", "grid-template-columns": columns, "grid-auto-flow": "row", "grid-auto-rows": "auto",
+        "row-gap": `${rowGap}px`, "column-gap": `${columnGap}px`,
+        width: "auto", "max-width": "none", height: "auto", "max-height": "none",
+        "align-items": "start", "justify-items": "stretch",
+      });
+      const visibleCards = new Set<Element>(cards);
+      for (const card of Array.from(track.children)) {
+        if (!visibleCards.has(card)) {
+          // Carousels often keep off-screen/placeholder slides with zero opacity or a display:none
+          // card (Apple media gallery keeps 5 uninitialized 576px rows): leaving them in the grid
+          // unfolds into empty pages, so they are removed from flow during capture.
+          setImportant(card, { display: "none" });
+          continue;
+        }
+        // Carousel accessibility marks non-active-but-rendered slides inert/aria-hidden (Apple's
+        // second highlighted slide has a visible .card yet is skipped by capture as inert). The
+        // unfolded slide is real visible content, so lift those two markers while capturing.
+        clearAttribute(card, "inert");
+        if (card.getAttribute("aria-hidden") === "true") clearAttribute(card, "aria-hidden");
+        setImportant(card, {
+          width: "auto", "min-width": "0", "max-width": "none", height: "auto", "max-height": "none", "align-self": "start",
+        });
+        const cardStyle = computed(card);
+        if (cardStyle && /grid/.test(cardStyle.display || "")) {
+          setImportant(card, { "grid-template-columns": "minmax(0, 1fr)", "grid-auto-flow": "row", "grid-auto-rows": "auto" });
+        }
+        if (!singleColumn) {
+          for (const node of Array.from(card.querySelectorAll("*"))) {
+            if (node.namespaceURI === SVG_NS || node.closest("svg")) continue;
+            setImportant(node, { "max-width": "100%", "min-width": "0" });
+          }
+        }
+      }
+      const railHtml = remember(rail);
+      if (railHtml) railHtml.scrollLeft = 0;
+      processed.push(rail);
+      count++;
+    } catch {
+      // A DOM that rejects inline style writes keeps its original layout; restore still runs.
+    }
+  }
+  void body.getBoundingClientRect();
+  let restored = false;
+  return {
+    count,
+    restore: () => {
+      if (restored) return;
+      restored = true;
+      for (let index = saved.length - 1; index >= 0; index--) {
+        const item = saved[index];
+        try {
+          if (item.style === null) item.element.removeAttribute("style");
+          else item.element.setAttribute("style", item.style);
+        } catch { /* detached node */ }
+        try {
+          item.element.scrollLeft = item.scrollLeft;
+          item.element.scrollTop = item.scrollTop;
+        } catch { /* detached node */ }
+      }
+      for (let index = savedAttributes.length - 1; index >= 0; index--) {
+        const item = savedAttributes[index];
+        try {
+          if (item.value === null) item.element.removeAttribute(item.name);
+          else item.element.setAttribute(item.name, item.value);
+        } catch { /* detached node */ }
+      }
+    },
+  };
 }
 
 export interface ExpandedDetailsHandle {

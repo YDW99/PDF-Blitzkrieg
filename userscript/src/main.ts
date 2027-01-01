@@ -475,7 +475,7 @@ export function install(): void {
         : "已恢复每次生成弹出模式选择问卷（弹窗内可重新勾选“下次不再弹出”）。");
     });
     GM_registerMenuCommand("包络策略（document 默认／viewport-sequence）", () => {
-      const ans = prompt("选择包络策略：\n1 = document（默认稳健：滚动懒加载回顶、fixed 只留一份、H_cap=20000px 或 200 页）\n2 = viewport-sequence（逐屏视口策略，固定层按屏呈现）", readValue<string>("envelopeStrategy", "document") === "viewport-sequence" ? "2" : "1");
+      const ans = prompt("选择包络策略：\n1 = document（默认稳健：滚动懒加载回顶、fixed 只留一份、H_cap=20000px，超长页面自动提升至最多 50000px，或 200 页）\n2 = viewport-sequence（逐屏视口策略，固定层按屏呈现）", readValue<string>("envelopeStrategy", "document") === "viewport-sequence" ? "2" : "1");
       if (ans === null) return;
       const v = ans.trim().toLowerCase();
       if (v === "1" || v === "document") { writeValue("envelopeStrategy", "document"); alert("已选择 document 稳健包络"); }

@@ -14,6 +14,7 @@ import {
   visibleTextParent,
   captureVisualDocument,
   normalizeImageResource,
+  linearizeHorizontalRailsForCapture,
   TRANSPARENT_PIXEL,
   MAX_VISUAL_TEXT_RUNS_PER_SLICE,
 } from "../../src/visual";
@@ -22,7 +23,7 @@ import { computeContentGeometry, validatePrintOptions } from "../../src/print-op
 import { captureVisualCompleteDocument } from "../../src/raster-capture";
 import { detectCaptureRisks, buildModeRiskRecord } from "../../src/mode-policy";
 import { computeContentFingerprint } from "../../src/contract-v4";
-import { preparePage } from "../../src/readiness";
+import { preparePage, revealAnimatedContent } from "../../src/readiness";
 
 declare global {
   interface Window { __bk: Record<string, unknown> }
@@ -39,6 +40,7 @@ window.__bk = {
   visibleTextParent,
   captureVisualDocument,
   normalizeImageResource,
+  linearizeHorizontalRailsForCapture,
   TRANSPARENT_PIXEL,
   MAX_VISUAL_TEXT_RUNS_PER_SLICE,
   extractDocument,
@@ -51,4 +53,5 @@ window.__bk = {
   buildModeRiskRecord,
   computeContentFingerprint,
   preparePage,
+  revealAnimatedContent,
 };

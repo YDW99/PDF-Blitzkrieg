@@ -101,6 +101,21 @@ export function cleanSingleLine(value: string, maxLen = 500, fallback = "unspeci
   return result || fallback;
 }
 
+/**
+ * The bundled visual-text font keeps a strictly injective cmap (one code point per glyph) so
+ * Skia's PDF reverse-cmap ToUnicode stays exact. Upstream Noto Sans CJK aliases non-breaking
+ * hyphens (U+2011), figure dashes and NBSP to the plain hyphen/space glyphs, so deduplication
+ * drops those aliases: drawing them would emit .notdef boxes (Apple's page uses 140 U+2011).
+ * Fold those aliases to glyphs the font actually contains before the contract is emitted.
+ */
+export function normalizeFontGlyphs(value: string): string {
+  return String(value || "")
+    .replace(/[\u2010-\u2012]/g, "-")
+    .replace(/[\u00A0\u2007\u2009\u202F]/g, " ")
+    .replace(/\u00AD/g, "")
+    .replace(/\u25CA/g, "*");
+}
+
 export function buildDefaultEnvelope(partial: Partial<SnapshotEnvelope> = {}): SnapshotEnvelope {
   const strategy = partial.strategy === "viewport-sequence" ? "viewport-sequence" : "document";
   return {

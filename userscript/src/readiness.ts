@@ -25,10 +25,12 @@ export interface PreparationResult {
 }
 
 const defaults: PreparationOptions = {
-  maxRounds: 24,
+  // Long commercial landing pages (e.g. Apple iPhone Duo: ~37,000 CSS px at 390px viewport,
+  // ~33,000 at 1280px) need ~50 viewport steps to trigger every IntersectionObserver/lazy image.
+  maxRounds: 96,
   stableRounds: 3,
-  budgetMs: 12_000,
-  stepDelayMs: 160,
+  budgetMs: 25_000,
+  stepDelayMs: 80,
   mutationQuietMs: 180,
   imageQuietMs: 900,
   hydrationBudgetMs: 8_000,
@@ -339,6 +341,7 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
     // scrolling, otherwise the capture documents the unhydrated skeleton.
     await waitForHydration();
     let previousHeight = heightOf(document);
+    let endReachedRounds = 0;
     if (originalY !== 0) instantScroll(document, view, originalX, 0);
     while (rounds < options.maxRounds) {
       if (options.shouldCancel()) throw new Error("CANCELLED");
@@ -348,7 +351,14 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
       const current = view.scrollY;
       const height = heightOf(document);
       const next = Math.min(current + viewport * 0.85, Math.max(height - viewport * 0.15, 0));
-      const observation = observeQuiet(document, options.mutationQuietMs, Math.min(800, Math.max(options.budgetMs - (Date.now() - started - hydrationSpent), 0)));
+      const remainingBudget = Math.max(0, options.budgetMs - (Date.now() - started - hydrationSpent));
+      // Long, continuously animating pages (Apple scroll-linked sections mutate style/class on
+      // every frame) never become "quiet"; waiting the full 800ms observation window per step
+      // starves the scroll loop at ~18k px. Use a short observation slice per step on tall pages
+      // and let the bounded final image/observe drain do the settling.
+      const roundsNeeded = Math.max(1, Math.ceil(Math.max(height - viewport * 0.15, 0) / (viewport * 0.85)));
+      const perRoundWaitCap = roundsNeeded > 20 ? Math.min(120, remainingBudget) : Math.min(800, remainingBudget);
+      const observation = observeQuiet(document, options.mutationQuietMs, perRoundWaitCap);
       instantScroll(document, view, 0, next);
       rounds++;
       await sleep(Math.min(options.stepDelayMs, Math.max(options.budgetMs - (Date.now() - started - hydrationSpent), 0)));
@@ -359,8 +369,11 @@ export async function preparePage(document: Document, overrides: Partial<Prepara
       const newHeight = heightOf(document);
       const atEnd = next >= Math.max(newHeight - viewport * 0.2, 0) - 2;
       stable = changed === 0 && newHeight === previousHeight && atEnd ? stable + 1 : 0;
+      // Continuously animating landing pages never become mutation-quiet; once the document
+      // height is stable and we have reached the bottom twice, further polling adds nothing.
+      endReachedRounds = atEnd && newHeight === previousHeight ? endReachedRounds + 1 : 0;
       previousHeight = newHeight;
-      if (stable >= options.stableRounds) break;
+      if (stable >= options.stableRounds || endReachedRounds >= 2) break;
       if (rounds >= options.maxRounds) truncated = true;
     }
     // Scrolling itself can trigger hydration of lazy sections: give placeholders a second look

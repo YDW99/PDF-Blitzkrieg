@@ -7,8 +7,11 @@ import fs from "node:fs";
 import { JSDOM } from "jsdom";
 import visual from "./.build/visual.cjs";
 import mainMod from "./.build/main.cjs";
+import structured from "./.build/structured.cjs";
+import contract from "./.build/contract-v4.cjs";
 
-const { capturePageWidth, expandScrollContainers, withExpandedPage } = visual;
+const { capturePageWidth, expandScrollContainers, withExpandedPage, linearizeHorizontalRailsForCapture } = visual;
+const { normalizeFontGlyphs } = contract;
 
 function box(left, top, width, height) {
   return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top };
@@ -216,4 +219,141 @@ test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VER
   assert.equal(prof.versionCode, 50);
   assert.equal(prof.apk.versionCode, "50");
   assert.equal(prof.apk.appVersion, "0.4.0-rc.10");
+});
+
+test("rc.11 horizontal carousel in normally scrolling document is not expanded as a page shell", () => {
+  const dom = new JSDOM(`<html><body><div id="gallery"><div id="track">wide gallery</div></div><p>content</p></body></html>`, { pretendToBeVisual: true });
+  const win = dom.window, doc = win.document;
+  const gallery = doc.getElementById("gallery");
+  setMetrics(win, { innerWidth: 390, innerHeight: 844 });
+  setMetrics(doc.documentElement, { clientWidth: 390, scrollWidth: 390, clientHeight: 844, scrollHeight: 37340 });
+  setMetrics(doc.body, { scrollWidth: 390, scrollHeight: 37340 });
+  doc.documentElement.getBoundingClientRect = () => box(0, 0, 390, 37340);
+  gallery.getBoundingClientRect = () => box(0, 1014, 390, 510);
+  setMetrics(gallery, { clientLeft: 0, clientTop: 0, clientWidth: 390, clientHeight: 510, scrollWidth: 2418, scrollHeight: 510 });
+  mockStyle(win, (node) => {
+    if (node === gallery) {
+      return { display: "block", visibility: "visible", opacity: "1", overflowX: "scroll", overflowY: "hidden", overflow: "scroll hidden", position: "relative" };
+    }
+    if (node === doc.documentElement || node === doc.body) {
+      return { display: "block", visibility: "visible", opacity: "1", overflowX: "visible", overflowY: "visible", overflow: "visible", position: "static" };
+    }
+    return { display: "block", visibility: "visible", opacity: "1", overflowX: "visible", overflowY: "visible", overflow: "visible", position: "static" };
+  });
+  const exp = expandScrollContainers(doc);
+  try {
+    assert.equal(exp.count, 0, "embedded horizontal gallery must not be classified as page shell");
+    assert.equal(gallery.getAttribute("data-pdf-blitzkrieg-expand"), null);
+    assert.equal(capturePageWidth(doc), 390, "source width stays viewport width");
+  } finally { exp.restore(); dom.window.close(); }
+});
+
+test("rc.11 grid/flex item z-index controls paint order (hidden white card no longer covers active photo/text)", async () => {
+  const dom = new JSDOM(`<html><body style="margin:0;font-size:16px">
+    <div id="gallery" style="display:grid;width:400px;height:200px">
+      <div id="active" style="grid-area:1/1;z-index:2;width:400px;height:200px;position:static">
+        <img id="photo" src="https://example.test/photo.jpg" style="display:block;width:400px;height:160px">
+        <p id="cap" style="margin:0;font-size:16px;color:#111111">活跃卡片说明</p>
+      </div>
+      <div id="hidden" style="grid-area:1/1;z-index:0;width:400px;height:200px;position:static;background-color:#ffffff"></div>
+    </div></body></html>`, { url: "https://example.test/", pretendToBeVisual: true });
+  const { document, window: view } = dom.window;
+  const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+  Object.defineProperty(document.documentElement, "scrollWidth", { configurable: true, get: () => 400 });
+  Object.defineProperty(document.body, "scrollWidth", { configurable: true, get: () => 400 });
+  Object.defineProperty(document.body, "scrollHeight", { configurable: true, get: () => 200 });
+  Object.defineProperty(view, "innerWidth", { configurable: true, get: () => 400 });
+  Object.defineProperty(view, "innerHeight", { configurable: true, get: () => 200 });
+  document.body.getBoundingClientRect = () => rect(0, 0, 400, 200);
+  document.getElementById("gallery").getBoundingClientRect = () => rect(0, 0, 400, 200);
+  document.getElementById("active").getBoundingClientRect = () => rect(0, 0, 400, 200);
+  document.getElementById("hidden").getBoundingClientRect = () => rect(0, 0, 400, 200);
+  document.getElementById("photo").getBoundingClientRect = () => rect(0, 0, 400, 160);
+  document.getElementById("cap").getBoundingClientRect = () => rect(0, 164, 160, 24);
+  document.createRange = () => {
+    let node = null;
+    return {
+      selectNodeContents(n) { node = n; },
+      setStart() {}, setEnd() {},
+      getClientRects() { return node && node.parentElement ? [node.parentElement.getBoundingClientRect()] : []; },
+      getBoundingClientRect() { return node && node.parentElement ? node.parentElement.getBoundingClientRect() : rect(0, 0, 0, 0); },
+    };
+  };
+  const result = await structured.captureStructuredDocument(document, {});
+  const elements = result.contract.pages.flatMap(p => p.blocks.flatMap(b => b.elements || []));
+  const imageIndex = elements.findIndex(e => e.type === "image" && e.ref === "img://structured-0");
+  const textIndex = elements.findIndex(e => e.type === "text" && e.text.includes("活跃卡片说明"));
+  const hiddenIndex = elements.findIndex(e => e.type === "rect" && e.fill === "#FFFFFF" && e.width === 400 && e.height === 200);
+  assert.ok(imageIndex >= 0 && textIndex >= 0 && hiddenIndex >= 0);
+  assert.ok(hiddenIndex < imageIndex, "z-index:0 grid card paints below the z-index:2 active card photo");
+  assert.ok(hiddenIndex < textIndex, "z-index:0 grid card paints below the z-index:2 active card text");
+});
+
+test("rc.11 horizontal rail linearization unfolds visible slides, hides placeholders and restores the DOM", () => {
+  const dom = new JSDOM(`<html><body>
+    <div id="rail" style="overflow-x:scroll">
+      <div id="wrap"><ul id="track" style="display:grid">
+        <li id="card1"><div id="inner1">第一张</div></li>
+        <li id="card2"><div id="inner2" style="display:none"></div></li>
+        <li id="card3" inert aria-hidden="true"><div id="inner3">第二张</div></li>
+      </ul></div>
+    </div></body></html>`, { pretendToBeVisual: true });
+  const win = dom.window, doc = win.document;
+  const rail = doc.getElementById("rail"), wrap = doc.getElementById("wrap"), track = doc.getElementById("track");
+  const card1 = doc.getElementById("card1"), card2 = doc.getElementById("card2"), card3 = doc.getElementById("card3");
+  const inner1 = doc.getElementById("inner1"), inner2 = doc.getElementById("inner2"), inner3 = doc.getElementById("inner3");
+  setMetrics(win, { innerWidth: 800, innerHeight: 800 });
+  setMetrics(doc.documentElement, { clientWidth: 800, scrollWidth: 800, clientHeight: 800, scrollHeight: 5000 });
+  setMetrics(doc.body, { clientWidth: 800, scrollWidth: 800, clientHeight: 800, scrollHeight: 5000 });
+  doc.documentElement.getBoundingClientRect = () => box(0, 0, 800, 5000);
+  doc.body.getBoundingClientRect = () => box(0, 0, 800, 5000);
+  rail.getBoundingClientRect = () => box(0, 0, 800, 600);
+  setMetrics(rail, { clientWidth: 800, clientHeight: 600, scrollWidth: 3200, scrollHeight: 600 });
+  wrap.getBoundingClientRect = () => box(0, 0, 3200, 560);
+  track.getBoundingClientRect = () => box(0, 0, 3200, 560);
+  card1.getBoundingClientRect = () => box(61, 0, 380, 560);
+  card2.getBoundingClientRect = () => box(461, 0, 380, 560);
+  card3.getBoundingClientRect = () => box(861, 0, 380, 560);
+  inner1.getBoundingClientRect = () => box(61, 0, 380, 520);
+  inner2.getBoundingClientRect = () => box(0, 0, 0, 0);
+  inner3.getBoundingClientRect = () => box(861, 0, 380, 520);
+  mockStyle(win, (node) => {
+    if (node === rail) {
+      return { display: "block", visibility: "visible", opacity: "1", position: "relative", overflowX: "scroll", overflowY: "hidden", overflow: "scroll hidden" };
+    }
+    if (node === track) {
+      return { display: "grid", visibility: "visible", opacity: "1", position: "static", gridTemplateColumns: "380px 380px 380px", gridAutoFlow: "column", rowGap: "24px", columnGap: "20px", flexDirection: "row" };
+    }
+    if (node === inner2) {
+      return { display: "none", visibility: "visible", opacity: "1", position: "static", overflowX: "visible", overflowY: "visible" };
+    }
+    return { display: "block", visibility: "visible", opacity: "1", position: "static", overflowX: "visible", overflowY: "visible", overflow: "visible" };
+  });
+  const originalRailStyle = rail.getAttribute("style");
+  const originalTrackStyle = track.getAttribute("style");
+  const exp = linearizeHorizontalRailsForCapture(doc);
+  try {
+    assert.equal(exp.count, 1, "horizontal rail unfolded");
+    assert.match(track.style.getPropertyValue("grid-template-columns"), /repeat\(auto-fit, minmax\(300px, 1fr\)\)/);
+    assert.equal(track.style.getPropertyValue("display"), "grid");
+    assert.equal(card2.style.getPropertyValue("display"), "none", "display:none placeholder slide is removed from the grid flow");
+    assert.equal(card3.getAttribute("inert"), null, "rendered non-active slide inert marker lifted for capture");
+    assert.equal(card3.getAttribute("aria-hidden"), null);
+    assert.equal(inner1.style.getPropertyValue("max-width"), "100%");
+    assert.equal(rail.style.getPropertyValue("overflow"), "visible");
+  } finally {
+    exp.restore();
+  }
+  assert.equal(rail.getAttribute("style"), originalRailStyle, "rail inline style restored exactly");
+  assert.equal(track.getAttribute("style"), originalTrackStyle, "track inline style restored exactly");
+  assert.equal(card3.getAttribute("inert"), "");
+  assert.equal(card3.getAttribute("aria-hidden"), "true");
+  assert.equal(card2.getAttribute("style"), null, "placeholder had no inline style before capture");
+  assert.equal(inner1.getAttribute("style"), null);
+  dom.window.close();
+});
+
+test("rc.11 normalizeFontGlyphs folds Noto-deduplicated aliases and lozenge onto bundled font glyphs", () => {
+  assert.equal(normalizeFontGlyphs("USB\u2011C 6\u2010core \u2012 \u25CA"), "USB-C 6-core - *");
+  assert.equal(normalizeFontGlyphs("a\u00A0b\u202Fc\u00ADd"), "a b cd");
 });

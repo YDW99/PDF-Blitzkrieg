@@ -344,6 +344,9 @@
     const result = (cleaned || fallback).slice(0, maxLen).trim();
     return result || fallback;
   }
+  function normalizeFontGlyphs(value) {
+    return String(value || "").replace(/[\u2010-\u2012]/g, "-").replace(/[\u00A0\u2007\u2009\u202F]/g, " ").replace(/\u00AD/g, "").replace(/\u25CA/g, "*");
+  }
   function buildDefaultEnvelope(partial = {}) {
     const strategy = partial.strategy === "viewport-sequence" ? "viewport-sequence" : "document";
     return {
@@ -992,10 +995,12 @@
 
   // src/readiness.ts
   var defaults = {
-    maxRounds: 24,
+    // Long commercial landing pages (e.g. Apple iPhone Duo: ~37,000 CSS px at 390px viewport,
+    // ~33,000 at 1280px) need ~50 viewport steps to trigger every IntersectionObserver/lazy image.
+    maxRounds: 96,
     stableRounds: 3,
-    budgetMs: 12e3,
-    stepDelayMs: 160,
+    budgetMs: 25e3,
+    stepDelayMs: 80,
     mutationQuietMs: 180,
     imageQuietMs: 900,
     hydrationBudgetMs: 8e3,
@@ -1304,6 +1309,7 @@
       mutations += await observeQuiet(document2, options.mutationQuietMs, Math.min(1200, options.budgetMs + hydrationSpent));
       await waitForHydration();
       let previousHeight = heightOf(document2);
+      let endReachedRounds = 0;
       if (originalY !== 0) instantScroll(document2, view, originalX, 0);
       while (rounds < options.maxRounds) {
         if (options.shouldCancel()) throw new Error("CANCELLED");
@@ -1316,7 +1322,10 @@
         const current = view.scrollY;
         const height = heightOf(document2);
         const next = Math.min(current + viewport * 0.85, Math.max(height - viewport * 0.15, 0));
-        const observation = observeQuiet(document2, options.mutationQuietMs, Math.min(800, Math.max(options.budgetMs - (Date.now() - started - hydrationSpent), 0)));
+        const remainingBudget = Math.max(0, options.budgetMs - (Date.now() - started - hydrationSpent));
+        const roundsNeeded = Math.max(1, Math.ceil(Math.max(height - viewport * 0.15, 0) / (viewport * 0.85)));
+        const perRoundWaitCap = roundsNeeded > 20 ? Math.min(120, remainingBudget) : Math.min(800, remainingBudget);
+        const observation = observeQuiet(document2, options.mutationQuietMs, perRoundWaitCap);
         instantScroll(document2, view, 0, next);
         rounds++;
         await sleep(Math.min(options.stepDelayMs, Math.max(options.budgetMs - (Date.now() - started - hydrationSpent), 0)));
@@ -1327,8 +1336,9 @@
         const newHeight = heightOf(document2);
         const atEnd = next >= Math.max(newHeight - viewport * 0.2, 0) - 2;
         stable = changed === 0 && newHeight === previousHeight && atEnd ? stable + 1 : 0;
+        endReachedRounds = atEnd && newHeight === previousHeight ? endReachedRounds + 1 : 0;
         previousHeight = newHeight;
-        if (stable >= options.stableRounds) break;
+        if (stable >= options.stableRounds || endReachedRounds >= 2) break;
         if (rounds >= options.maxRounds) truncated = true;
       }
       await waitForHydration();
@@ -1369,7 +1379,7 @@
   var OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
   var HIDDEN_SELECTOR = "[hidden],[inert],script,style,noscript,iframe,object,embed";
   function normalizedText(value) {
-    return value.replace(/\s+/g, " ").trim();
+    return normalizeFontGlyphs(value.replace(/\s+/g, " ").trim());
   }
   function rounded(value) {
     return Math.round(value * 1e3) / 1e3;
@@ -1703,6 +1713,22 @@
     }
     return false;
   }
+  function documentScrollsNativelyVertically(view) {
+    var _a, _b;
+    const root = (_a = view.document) == null ? void 0 : _a.documentElement;
+    const body = (_b = view.document) == null ? void 0 : _b.body;
+    if (!root || !body) return false;
+    const vh = Math.max(view.innerHeight || 0, root.clientHeight || 0);
+    if (vh < 160) return false;
+    const docHeight = Math.max(root.scrollHeight || 0, body.scrollHeight || 0);
+    if (docHeight <= vh + 40) return false;
+    try {
+      const clipped = (style) => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
+      return !clipped(view.getComputedStyle(root)) && !clipped(view.getComputedStyle(body));
+    } catch (e) {
+      return false;
+    }
+  }
   function isPageScrollContainer(view, element) {
     if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas")) return false;
     const style = view.getComputedStyle(element);
@@ -1721,6 +1747,7 @@
     const verticalExtent = verticalScrollable && element.clientHeight > 0 && element.scrollHeight > element.clientHeight + 40 && element.scrollHeight >= element.clientHeight * 1.08;
     const horizontalExtent = horizontalScrollable && element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 40 && element.scrollWidth >= element.clientWidth * 1.08;
     if (!verticalExtent && !horizontalExtent) return false;
+    if (horizontalExtent && !verticalExtent && documentScrollsNativelyVertically(view)) return false;
     if (viewportHeight >= 160 && box.height < viewportHeight * 0.6) return false;
     if (isFixedPositioned(view, element)) return false;
     return true;
@@ -1842,6 +1869,222 @@
       if (stableTicks >= 2) break;
       await wait(60);
     }
+  }
+  function linearizeHorizontalRailsForCapture(document2) {
+    const view = document2.defaultView;
+    const body = document2.body;
+    if (!view || !body || !documentScrollsNativelyVertically(view)) return { count: 0, restore() {
+    } };
+    const saved = [];
+    const savedAttributes = [];
+    const remembered = /* @__PURE__ */ new Set();
+    const clearAttribute = (element, name) => {
+      if (!element.hasAttribute(name)) return;
+      savedAttributes.push({ element, name, value: element.getAttribute(name) });
+      element.removeAttribute(name);
+    };
+    const remember = (element) => {
+      if (!(element instanceof view.HTMLElement)) return null;
+      const html = element;
+      if (!remembered.has(html)) {
+        remembered.add(html);
+        saved.push({
+          element: html,
+          style: html.getAttribute("style"),
+          scrollLeft: typeof html.scrollLeft === "number" ? html.scrollLeft : 0,
+          scrollTop: typeof html.scrollTop === "number" ? html.scrollTop : 0
+        });
+      }
+      return html;
+    };
+    const setImportant = (element, properties) => {
+      const html = remember(element);
+      if (!html || !html.style) return;
+      for (const [name, value] of Object.entries(properties)) html.style.setProperty(name, value, "important");
+    };
+    const computed = (element) => {
+      try {
+        return view.getComputedStyle(element);
+      } catch (e) {
+        return null;
+      }
+    };
+    const shown = (element) => {
+      const style = computed(element);
+      return Boolean(style) && style.display !== "none" && style.visibility !== "hidden" && Number.parseFloat(style.opacity || "1") !== 0;
+    };
+    const isHorizontalScroller = (element) => {
+      const style = computed(element);
+      if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed") return false;
+      if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
+      const overflowX = style.overflowX || style.overflow || "";
+      if (!/(auto|scroll|overlay)/.test(overflowX)) return false;
+      const width = element.clientWidth || 0;
+      const height = element.clientHeight || 0;
+      if (width < 280 || height < 80) return false;
+      const scrollWidth = element.scrollWidth || 0;
+      return scrollWidth > width + 40 && scrollWidth >= width * 1.08;
+    };
+    const findCardTrack = (rail, railWidth) => {
+      const candidates = [rail, ...Array.from(rail.querySelectorAll("*")).slice(0, 120)];
+      for (const candidate of candidates) {
+        if (candidate.children.length < 2 || candidate.children.length > 80) continue;
+        const style = computed(candidate);
+        if (!style) continue;
+        const display = style.display || "";
+        const isGrid = /grid/.test(display);
+        const isFlex = /flex/.test(display);
+        if (!isGrid && !isFlex) continue;
+        if (isFlex && /column/.test(style.flexDirection || "")) continue;
+        const kids = Array.from(candidate.children).filter((child) => {
+          const rect = child.getBoundingClientRect();
+          return rect.width >= 80 && rect.height >= 32 && shown(child);
+        });
+        if (kids.length < 2) continue;
+        const rects = kids.map((child) => child.getBoundingClientRect());
+        const first = rects[0];
+        const horizontalPair = rects.slice(1).some((rect) => {
+          const overlapY = Math.min(first.bottom, rect.bottom) - Math.max(first.top, rect.top);
+          const minHeight = Math.min(first.height, rect.height);
+          const centerDx = Math.abs(rect.left + rect.width / 2 - (first.left + first.width / 2));
+          return overlapY >= minHeight * 0.5 && centerDx >= Math.min(first.width, rect.width) * 0.2;
+        });
+        if (!horizontalPair) continue;
+        const extent = Math.max(...rects.map((rect) => rect.right)) - Math.min(...rects.map((rect) => rect.left));
+        if (extent <= railWidth + 20) continue;
+        return candidate;
+      }
+      return null;
+    };
+    const rails = Array.from(body.querySelectorAll("*")).filter(isHorizontalScroller);
+    const processed = [];
+    let count = 0;
+    const hasRenderableContent = (card) => {
+      for (const child of Array.from(card.children)) {
+        const rect = child.getBoundingClientRect();
+        if (rect.width >= 8 && rect.height >= 8 && shown(child)) return true;
+      }
+      if (card.childElementCount === 0) return (card.textContent || "").trim().length > 0;
+      return false;
+    };
+    for (const rail of rails) {
+      if (processed.some((done) => done.contains(rail) || rail.contains(done))) continue;
+      const railWidth = rail.clientWidth || 0;
+      const track = findCardTrack(rail, railWidth);
+      if (!track) continue;
+      const trackStyle = computed(track);
+      if (!trackStyle) continue;
+      const cards = Array.from(track.children).filter((child) => {
+        const rect = child.getBoundingClientRect();
+        return rect.width >= 80 && rect.height >= 32 && shown(child) && hasRenderableContent(child);
+      });
+      if (cards.length < 2) continue;
+      const maxCardWidth = Math.max(...cards.map((card) => card.getBoundingClientRect().width));
+      const singleColumn = maxCardWidth >= railWidth * 0.72;
+      const columns = singleColumn ? "minmax(0, 1fr)" : "repeat(auto-fit, minmax(300px, 1fr))";
+      const gapValue = (raw, fallback) => {
+        const parsed = Number.parseFloat(raw || "");
+        return Number.isFinite(parsed) && parsed >= 0 && parsed <= 120 ? parsed : fallback;
+      };
+      const rowGap = gapValue(trackStyle.rowGap, 24);
+      const columnGap = gapValue(trackStyle.columnGap, 20);
+      try {
+        let wrapper = track.parentElement;
+        while (wrapper && wrapper !== rail) {
+          setImportant(wrapper, {
+            width: "auto",
+            "max-width": "none",
+            height: "auto",
+            "max-height": "none",
+            overflow: "visible"
+          });
+          wrapper = wrapper.parentElement;
+        }
+        setImportant(rail, {
+          overflow: "visible",
+          "overflow-x": "visible",
+          "overflow-y": "visible",
+          height: "auto",
+          "max-height": "none"
+        });
+        setImportant(track, {
+          display: "grid",
+          "grid-template-columns": columns,
+          "grid-auto-flow": "row",
+          "grid-auto-rows": "auto",
+          "row-gap": `${rowGap}px`,
+          "column-gap": `${columnGap}px`,
+          width: "auto",
+          "max-width": "none",
+          height: "auto",
+          "max-height": "none",
+          "align-items": "start",
+          "justify-items": "stretch"
+        });
+        const visibleCards = new Set(cards);
+        for (const card of Array.from(track.children)) {
+          if (!visibleCards.has(card)) {
+            setImportant(card, { display: "none" });
+            continue;
+          }
+          clearAttribute(card, "inert");
+          if (card.getAttribute("aria-hidden") === "true") clearAttribute(card, "aria-hidden");
+          setImportant(card, {
+            width: "auto",
+            "min-width": "0",
+            "max-width": "none",
+            height: "auto",
+            "max-height": "none",
+            "align-self": "start"
+          });
+          const cardStyle = computed(card);
+          if (cardStyle && /grid/.test(cardStyle.display || "")) {
+            setImportant(card, { "grid-template-columns": "minmax(0, 1fr)", "grid-auto-flow": "row", "grid-auto-rows": "auto" });
+          }
+          if (!singleColumn) {
+            for (const node of Array.from(card.querySelectorAll("*"))) {
+              if (node.namespaceURI === SVG_NS || node.closest("svg")) continue;
+              setImportant(node, { "max-width": "100%", "min-width": "0" });
+            }
+          }
+        }
+        const railHtml = remember(rail);
+        if (railHtml) railHtml.scrollLeft = 0;
+        processed.push(rail);
+        count++;
+      } catch (e) {
+      }
+    }
+    void body.getBoundingClientRect();
+    let restored = false;
+    return {
+      count,
+      restore: () => {
+        if (restored) return;
+        restored = true;
+        for (let index = saved.length - 1; index >= 0; index--) {
+          const item = saved[index];
+          try {
+            if (item.style === null) item.element.removeAttribute("style");
+            else item.element.setAttribute("style", item.style);
+          } catch (e) {
+          }
+          try {
+            item.element.scrollLeft = item.scrollLeft;
+            item.element.scrollTop = item.scrollTop;
+          } catch (e) {
+          }
+        }
+        for (let index = savedAttributes.length - 1; index >= 0; index--) {
+          const item = savedAttributes[index];
+          try {
+            if (item.value === null) item.element.removeAttribute(item.name);
+            else item.element.setAttribute(item.name, item.value);
+          } catch (e) {
+          }
+        }
+      }
+    };
   }
   function expandClosedDetailsForCapture(document2, limit = 500) {
     const selected = Array.from(document2.querySelectorAll("details:not([open])")).slice(0, Math.max(0, limit));
@@ -6161,8 +6404,14 @@ ${JSON.stringify(items)}`;
     const detailsExpansion = options.interactionState === "expand-all" ? expandClosedDetailsForCapture(document2, 500) : null;
     try {
       return await withExpandedPage(document2, async (expanded) => {
-        const width = capturePageWidth(document2);
-        return captureStructuredDocumentExpanded(document2, options, expanded, width, fontPreload);
+        const railExpansion = expanded ? { count: 0, restore() {
+        } } : linearizeHorizontalRailsForCapture(document2);
+        try {
+          const width = capturePageWidth(document2);
+          return await captureStructuredDocumentExpanded(document2, options, expanded, width, fontPreload);
+        } finally {
+          railExpansion.restore();
+        }
       });
     } finally {
       detailsExpansion == null ? void 0 : detailsExpansion.restore();
@@ -6246,7 +6495,17 @@ ${JSON.stringify(items)}`;
       if (node.nodeType === 1) {
         const element = node;
         const style = view.getComputedStyle(element);
-        const positioned = Boolean(style.position && style.position !== "static");
+        let flexGridItem = false;
+        if ((!style.position || style.position === "static") && style.zIndex && style.zIndex !== "auto") {
+          const parent2 = element.parentElement;
+          try {
+            const parentDisplay = parent2 ? view.getComputedStyle(parent2).display || "" : "";
+            flexGridItem = /flex|grid/.test(parentDisplay);
+          } catch (e) {
+            flexGridItem = false;
+          }
+        }
+        const positioned = Boolean(style.position && style.position !== "static") || flexGridItem;
         const stacked = isStackingContext(style);
         if (positioned || stacked) {
           const parsed = Number.parseInt(style.zIndex, 10);
@@ -7467,7 +7726,7 @@ ${JSON.stringify(items)}`;
           if (lr.right <= textClip.left + 0.5 || lr.left >= textClip.right - 0.5 || lr.bottom <= textClip.top + 0.5 || lr.top >= textClip.bottom - 0.5) continue;
           const ttRaw = (style2.textTransform || "").trim();
           const ttSupported = Boolean(ttRaw && ["uppercase", "lowercase", "capitalize"].includes(ttRaw));
-          const transformedFull = applyCssTextTransform(line.text, ttSupported ? ttRaw : "");
+          const transformedFull = normalizeFontGlyphs(applyCssTextTransform(line.text, ttSupported ? ttRaw : ""));
           const lineText = truncateUtf162(transformedFull, MAX_STRUCTURED_TEXT_LINE_CHARS);
           if (lineText.length !== transformedFull.length || line.text.length > MAX_STRUCTURED_TEXT_LINE_CHARS) truncatedText = true;
           if (ttRaw && !ttSupported && ttRaw !== "none" && !transformLossHosts.has(parent)) {
@@ -7840,7 +8099,9 @@ ${JSON.stringify(items)}`;
       warnings.push("\u8BED\u4E49\u663E\u793A\u5217\u8868\u6309\u9759\u6001\u6587\u6863\u6D41\u6355\u83B7\uFF08envelope.strategy=document, stickyMode=in-flow, fixedMode=once-ledger\uFF09\uFF1B\u8BF7\u6C42\u7684 viewport-sequence \u5305\u7EDC\u4EC5\u7531\u89C6\u89C9\u5B8C\u5907\u6805\u683C\u6A21\u5F0F\u6267\u884C\uFF08ENVELOPE_POLICY_APPLIED\uFF09");
     }
     const interactionState = options.interactionState === "expand-all" ? "expand-all" : "visible";
-    const hCap = Number.isFinite(options.hCap) && options.hCap >= 64 ? Math.floor(options.hCap) : DEFAULT_H_CAP;
+    const MAX_AUTO_HCAP = 5e4;
+    const autoHCap = Math.min(MAX_AUTO_HCAP, Math.max(DEFAULT_H_CAP, Math.ceil(height / 1e3) * 1e3));
+    const hCap = Number.isFinite(options.hCap) && options.hCap >= 64 ? Math.floor(options.hCap) : autoHCap;
     const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages))) : DEFAULT_P_CAP;
     const plannedSourceHeight = Math.min(height, hCap);
     const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.01) * 1e3) / 1e3);
@@ -10349,7 +10610,7 @@ ${JSON.stringify(l.fragments)}`;
         alert(next ? `\u5DF2\u5F00\u542F\u201C\u4E0B\u6B21\u4E0D\u518D\u5F39\u51FA\u201D\uFF1A\u540E\u7EED\u751F\u6210\u4E0D\u518D\u5F39\u51FA\u6A21\u5F0F\u95EE\u5377\uFF0C\u76F4\u63A5\u4F7F\u7528\u5F53\u524D\u9ED8\u8BA4\u6A21\u5F0F\u300C${modeLabel}\u300D\uFF08\u9009\u8BED\u4E49\u6A21\u5F0F\u9047\u98CE\u9669\u9875\u4EC5\u5728\u9875\u9762\u89D2\u843D\u663E\u793A\u975E\u963B\u585E\u9650\u5236\u63D0\u793A\uFF0C\u4E0D\u5F39\u7A97\uFF09\u3002\u5982\u9700\u6062\u590D\u95EE\u5377\uFF0C\u518D\u6B21\u70B9\u51FB\u672C\u83DC\u5355\u5373\u53EF\u3002` : "\u5DF2\u6062\u590D\u6BCF\u6B21\u751F\u6210\u5F39\u51FA\u6A21\u5F0F\u9009\u62E9\u95EE\u5377\uFF08\u5F39\u7A97\u5185\u53EF\u91CD\u65B0\u52FE\u9009\u201C\u4E0B\u6B21\u4E0D\u518D\u5F39\u51FA\u201D\uFF09\u3002");
       });
       GM_registerMenuCommand("\u5305\u7EDC\u7B56\u7565\uFF08document \u9ED8\u8BA4\uFF0Fviewport-sequence\uFF09", () => {
-        const ans = prompt("\u9009\u62E9\u5305\u7EDC\u7B56\u7565\uFF1A\n1 = document\uFF08\u9ED8\u8BA4\u7A33\u5065\uFF1A\u6EDA\u52A8\u61D2\u52A0\u8F7D\u56DE\u9876\u3001fixed \u53EA\u7559\u4E00\u4EFD\u3001H_cap=20000px \u6216 200 \u9875\uFF09\n2 = viewport-sequence\uFF08\u9010\u5C4F\u89C6\u53E3\u7B56\u7565\uFF0C\u56FA\u5B9A\u5C42\u6309\u5C4F\u5448\u73B0\uFF09", readValue("envelopeStrategy", "document") === "viewport-sequence" ? "2" : "1");
+        const ans = prompt("\u9009\u62E9\u5305\u7EDC\u7B56\u7565\uFF1A\n1 = document\uFF08\u9ED8\u8BA4\u7A33\u5065\uFF1A\u6EDA\u52A8\u61D2\u52A0\u8F7D\u56DE\u9876\u3001fixed \u53EA\u7559\u4E00\u4EFD\u3001H_cap=20000px\uFF0C\u8D85\u957F\u9875\u9762\u81EA\u52A8\u63D0\u5347\u81F3\u6700\u591A 50000px\uFF0C\u6216 200 \u9875\uFF09\n2 = viewport-sequence\uFF08\u9010\u5C4F\u89C6\u53E3\u7B56\u7565\uFF0C\u56FA\u5B9A\u5C42\u6309\u5C4F\u5448\u73B0\uFF09", readValue("envelopeStrategy", "document") === "viewport-sequence" ? "2" : "1");
         if (ans === null) return;
         const v = ans.trim().toLowerCase();
         if (v === "1" || v === "document") {

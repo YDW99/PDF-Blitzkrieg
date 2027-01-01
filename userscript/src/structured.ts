@@ -11,6 +11,7 @@ import {
   detectAriaHiddenContentTrap,
   expandClosedDetailsForCapture,
   isHorizontalClipShell,
+  linearizeHorizontalRailsForCapture,
   rasterizeIndependentElement,
   textNodeLines,
   visibleAncestorClipBox,
@@ -22,7 +23,7 @@ import {
 import type { CaptureOptions, ElementClipBox, VisualSlice } from "./visual";
 import {
   DEFAULT_H_CAP, DEFAULT_P_CAP, applyCssTextTransform, buildDefaultEnvelope,
-  cleanSingleLine, finalizeLosses, fingerprintText, safeSourceUrl,
+  cleanSingleLine, finalizeLosses, fingerprintText, normalizeFontGlyphs, safeSourceUrl,
 } from "./contract-v4";
 import type { LayoutFormField, LayoutHeading, LossItem } from "./contract-v4";
 
@@ -3097,8 +3098,13 @@ export async function captureStructuredDocument(document: Document, options: Cap
     // Measure width AFTER <details> expand-all and scroll-container expansion settle so wide
     // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
     return await withExpandedPage(document, async (expanded) => {
-      const width = capturePageWidth(document);
-      return captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload);
+      const railExpansion = expanded ? { count: 0, restore() {} } : linearizeHorizontalRailsForCapture(document);
+      try {
+        const width = capturePageWidth(document);
+        return await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload);
+      } finally {
+        railExpansion.restore();
+      }
     });
   } finally {
     detailsExpansion?.restore();
@@ -3198,7 +3204,18 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (node.nodeType === 1) {
       const element = node as Element;
       const style = view.getComputedStyle(element);
-      const positioned = Boolean(style.position && style.position !== "static");
+      // CSS z-index also applies to flex and grid items even when position:static (Apple's
+      // fade-gallery stacks active/inactive cards as z-index 2/0 grid items; ignoring z-index
+      // emitted the three hidden white cards in DOM order after the active photo and text).
+      let flexGridItem = false;
+      if ((!style.position || style.position === "static") && style.zIndex && style.zIndex !== "auto") {
+        const parent = element.parentElement;
+        try {
+          const parentDisplay = parent ? view.getComputedStyle(parent).display || "" : "";
+          flexGridItem = /flex|grid/.test(parentDisplay);
+        } catch { flexGridItem = false; }
+      }
+      const positioned = Boolean(style.position && style.position !== "static") || flexGridItem;
       const stacked = isStackingContext(style);
       if (positioned || stacked) {
         const parsed = Number.parseInt(style.zIndex, 10);
@@ -4388,7 +4405,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           lr.bottom <= textClip.top + 0.5 || lr.top >= textClip.bottom - 0.5) continue;
         const ttRaw = (style.textTransform || "").trim();
         const ttSupported = Boolean(ttRaw && ["uppercase", "lowercase", "capitalize"].includes(ttRaw));
-        const transformedFull = applyCssTextTransform(line.text, ttSupported ? ttRaw : "");
+        const transformedFull = normalizeFontGlyphs(applyCssTextTransform(line.text, ttSupported ? ttRaw : ""));
         const lineText = truncateUtf16(transformedFull, MAX_STRUCTURED_TEXT_LINE_CHARS);
         if (lineText.length !== transformedFull.length || line.text.length > MAX_STRUCTURED_TEXT_LINE_CHARS) truncatedText = true;
         if (ttRaw && !ttSupported && ttRaw !== "none" && !transformLossHosts.has(parent)) {
@@ -4769,7 +4786,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     warnings.push("语义显示列表按静态文档流捕获（envelope.strategy=document, stickyMode=in-flow, fixedMode=once-ledger）；请求的 viewport-sequence 包络仅由视觉完备栅格模式执行（ENVELOPE_POLICY_APPLIED）");
   }
   const interactionState = options.interactionState === "expand-all" ? "expand-all" : "visible";
-  const hCap = Number.isFinite(options.hCap) && (options.hCap as number) >= 64 ? Math.floor(options.hCap as number) : DEFAULT_H_CAP;
+  // Long pages get an automatic envelope bump up to 50,000px when the caller did not specify hCap
+  // explicitly (2,000 pages remain capped by pCap); ordinary pages keep the documented 20,000px.
+  const MAX_AUTO_HCAP = 50_000;
+  const autoHCap = Math.min(MAX_AUTO_HCAP, Math.max(DEFAULT_H_CAP, Math.ceil(height / 1000) * 1000));
+  const hCap = Number.isFinite(options.hCap) && (options.hCap as number) >= 64
+    ? Math.floor(options.hCap as number)
+    : autoHCap;
   const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages as number))) : DEFAULT_P_CAP;
   const plannedSourceHeight = Math.min(height, hCap);
   // Base ideal height for normal slices (keeps a 0.01px margin for Float32). Elastic slices may exceed
