@@ -300,7 +300,7 @@ class JobStore(
 
     private companion object {
         const val PRUNE_RETENTION_MS = 10 * 60_000L
-        const val EXPECTED_SCRIPT_VERSION = "0.4.0-rc.10"
+        const val EXPECTED_SCRIPT_VERSION = "0.4.0-rc.11"
 
         /** A bridge cannot tell which userscript build a browser tab runs; this catches stale installs. */
         fun scriptVersionWarnings(version: String): List<String> = when {
