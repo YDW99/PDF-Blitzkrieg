@@ -360,6 +360,19 @@ internal class StructuredImageOp(
     }
 }
 
+/**
+ * Skia's PDF text path enables common/discretionary ligatures by default. Per-glyph placement
+ * and PDF text extraction need the original character sequence: with `fi` ligature substitution
+ * active, `getTextWidths("file")` folds `fi` into one glyph (advance for `i` becomes 0) while
+ * single-character drawText calls still paint `f` and `i`, so `i` shares x with the next letter
+ * and ToUnicode extraction breaks words (CSS Zen Garden 189/216).
+ */
+internal const val PDF_TEXT_NO_LIGATURES = "'liga' 0, 'clig' 0, 'dlig' 0, 'hlig' 0"
+
+internal fun newPdfTextPaint(): Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+    fontFeatureSettings = PDF_TEXT_NO_LIGATURES
+}
+
 /** Real selectable PDF text at the browser's own line-box coordinates. */
 internal class StructuredTextOp(
     private val element: LayoutElement.Text,
@@ -369,7 +382,7 @@ internal class StructuredTextOp(
     geometry: PageGeometry = PageGeometry.DEFAULT,
 ) : DrawOp {
     private val transform = structuredTransform(sourceWidth, sourceHeight, geometry)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    private val paint = newPdfTextPaint()
     override fun draw(canvas: Canvas) {
         val save = canvas.save()
         try {
@@ -542,6 +555,7 @@ internal fun exactGlyphAdvances(text: String, paint: Paint): FloatArray? {
         measurePaint.hinting = paint.hinting
         measurePaint.letterSpacing = 0f
         measurePaint.textScaleX = paint.textScaleX
+        measurePaint.fontFeatureSettings = paint.fontFeatureSettings
         measurePaint.textSize = paint.textSize * ADVANCE_MEASURE_SCALE
         val measured = measurePaint.getTextWidths(text, widths)
         if (measured <= 0) return null
@@ -629,7 +643,7 @@ internal class VisualTextOp(
 ) : DrawOp {
     private val scaleX = width / sourceWidth
     private val scaleY = height / sourceHeight
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { color = Color.BLACK }
+    private val paint = newPdfTextPaint().apply { color = Color.BLACK }
 
     override fun draw(canvas: Canvas) {
         val save = canvas.save()

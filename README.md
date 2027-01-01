@@ -349,6 +349,17 @@ App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖�
 - **测试**：新增 `userscript/test/v040-rc14-scroll-toggle.test.mjs` 4 项（默认值/存储读取、菜单切换持久化、原地展开与还原、主流程把开关传入结构化捕获）；`npm test` TAP **387/387**；`tsc --noEmit` PASS；JVM Core 139（1 skip）/ Bridge 43 / App 8。
 - **本机构建产物**：APK 20,593,010 B，SHA-256 `310e8c1e…3a0e68`，debug 证书 `f4454d9c…c58892ba`；脚本 594,944 B，SHA-256 `41792005…5346da`，与 APK 内 `res/raw` 逐字节一致。
 
+### 1.26 `v0.4.0-rc.15`：五份 PDF 保真度报告缺陷修复
+
+- **版本**：App `0.4.0-rc.15`（versionCode 55）、桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.15`、脚本 `@version 0.4.0-rc.15` / `SCRIPT_VERSION=0.4.0-rc.15`；Contract 仍为 v4。
+- **#219 内部滚动 body 全文丢失**：`findExpandableScrollContainers` 把 `document.body` 自身纳入页面滚动壳扫描；body 命中时以 `root-scroll` 规则解除 `position:absolute; top:0; bottom:0` 的视口约束并 `position:static` + `height:auto` + `overflow:visible`，同时修复重复 `mark` 还原残留。实采 CSS Zen Garden #219：3 页、316 元素、270 段文本（3,835 非空白字符）、38/38 链接（修复前 3 页仅 76/1/1 元素、2 个链接，全文 94.3% 丢失）。
+- **#189 纯色底层被透明背景图覆盖**：复杂背景/降级位图分支先为不透明 `background-color` 记录独立矢量 `rect`（按装饰框/圆角/裁剪），再叠加 RGBA fallback；#189 契约现含 `.summary`/`.sidebar`/右栏 6 个黑色底矩形，黑底/金文对比度恢复。
+- **#189/#216 `fi` 连字叠印**：`PreparedPage` 新增 `PDF_TEXT_NO_LIGATURES="'liga' 0, 'clig' 0, 'dlig' 0, 'hlig' 0"` 与 `newPdfTextPaint()`，StructuredTextOp、VisualTextOp、表单外观及 `exactGlyphAdvances` 测量 paint 统一禁用连字；新增 Kotlin 回归 `LigatureDisableTest`。
+- **Font Awesome 输入框占位符丢失**：空值 `<input>/<textarea>` 仍导出 AcroForm 字段，但不再把其静态占位符文本当作重复值剔除（#147 互斥仅对非空 value 生效）；实采契约出现 `Search 65,928 icons...` 文本 + 空值字段 `icons-search`。
+- **合法 href 内部空格误杀**：链接过滤仅拒绝 C0 控制字符/DEL，允许内部空格并交由 WHATWG URL 归一化为 `%20`；实采 Font Awesome 9 个 Google Maps 城市链接全部恢复（链接 51→60）。`mailto:`/`tel:` 仍按既有安全契约拒绝；不可见 sr-only `#main-content` 跳过链接保持不输出。
+- **验证**：`npm run typecheck` PASS；`npm test` TAP **391/391**（新增 `v040-fidelity-report-fixes.test.mjs` 4 项）；Gradle `:core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL：Core **140**（1 skip ADR-001）/ Bridge 43 / App 8。
+- **本机构建产物**：APK **20,593,354 B**，SHA-256 `5b0e4b82e4e4454e55dc0437ff8e6a9a3d5d2dc6b4b4a9d868e40f98ba1d41a2`，debug 证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`；脚本 **596,919 B**，SHA-256 `0013fa0fb5be4d10f7354133fbaea1d1eaffc749b4215594497b256204ea0a19`，git blob `c21ce56b0607a59fea2fd0c75b95fc8c2f1ca52f`，与 APK 内 `res/raw` 逐字节一致。
+
 ### 2. 最新候选实测与快照证据（rc.13 + PR #7 审查修复 @ `cc22af8`，如实区分“已执行/未重跑”）
 
 | 验收层 | 实测结果 | 证据位置 |

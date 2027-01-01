@@ -144,7 +144,7 @@ test("collectStructuredLinks rejects dangerous URL schemes", () => {
   dom.window.close();
 });
 
-test("collectStructuredLinks rejects control characters in href", () => {
+test("collectStructuredLinks rejects control characters in href but encodes legal internal spaces", () => {
   const dom = new JSDOM(`<body><a href="https://example.test/path\x1ffile">ctrl</a><a href="https://example.test/path file">space</a></body>`, { url: "https://example.test/", pretendToBeVisual: true });
   const { document } = dom.window;
   const view = dom.window;
@@ -152,8 +152,10 @@ test("collectStructuredLinks rejects control characters in href", () => {
     anchor.getBoundingClientRect = () => rect(10, 10, 50, 20);
   }
   const result = collectStructuredLinks(document, view, 390, 200);
-  assert.equal(result.links.length, 0);
-  assert.ok(result.skipped >= 2);
+  assert.equal(result.links.length, 1, "internal spaces are legal in href (e.g. Google Maps city links) and get percent-encoded");
+  assert.equal(result.links[0].action.uri, "https://example.test/path%20file");
+  assert.equal(result.skipped, 1);
+  assert.equal(result.skippedItems[0].reason, "empty or control-character href");
   dom.window.close();
 });
 

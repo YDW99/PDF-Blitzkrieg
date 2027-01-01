@@ -958,7 +958,10 @@ export function collectStructuredLinks(
     if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) { truncated = true; break; }
     try {
       const raw = anchor.getAttribute("href")?.trim() || "";
-      if (!raw || Array.from(raw).some(character => character.charCodeAt(0) <= 0x20 || character.charCodeAt(0) === 0x7f)) {
+      // Internal spaces are legal in HTML href values (e.g. Google Maps links such as
+      // "https://www.google.com/maps/place/Bentonville, AR"): WHATWG URL + normalizeHttpUrl
+      // percent-encode them into a java.net.URI-safe value. Only C0 controls/DEL are rejected.
+      if (!raw || Array.from(raw).some(character => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f)) {
         noteSkip("empty or control-character href", anchor);
         continue;
       }
@@ -4654,6 +4657,24 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none" && !gradientBands) ||
         hasClipPath || hasMaskImage);
       if (complex || hasBlend) {
+        // A transparent decorative image (e.g. CSS Zen Garden 189's transparent GIF / complex
+        // background) must not erase the element's opaque background-color: Skia's fallback
+        // bitmap carries an SMask, and the dark base below the transparent pixels is lost.
+        // Record the solid fill as its own vector rect underneath before stacking the fallback.
+        if (visible && style.backgroundImage && style.backgroundImage !== "none" &&
+          !gradientBands && !hasClipPath && !hasMaskImage && !hasBlend) {
+          const fill = androidColor(style.backgroundColor);
+          if (fill) {
+            const fillBox = elementDecorationBox(element) ?? visible;
+            const baseFill: StructuredRect = {
+              type: "rect", x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
+              width: rounded(rect.width), height: rounded(rect.height), fill,
+              radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0),
+            };
+            const clippedFill = clampStructuredRect(baseFill, fillBox);
+            if (clippedFill) record(clippedFill, element);
+          }
+        }
         addFallback(element, "fallback", true, true);
         if (hasBlend) {
           pushLoss({ code: "BLEND_RASTERIZED", count: 1, bbox: sourceBbox(element), mechanism: "M9", severity: "degraded", category: "F5", reason: `mix-blend-mode=${style.mixBlendMode} has no PDF display-list state here; decoration rasterized locally and ledgered` });
@@ -5183,7 +5204,16 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       extrasBudgetLeft -= entryBytes;
       pageForms.push(candidateForms[ci]);
       const el = candidateFormEls[ci];
-      if (el) emittedFieldEls.add(el);
+      // #147 mutual exclusion removes static text only when it duplicates the emitted field's
+      // value. An empty text field/textarea has an empty native /AP; its static text is the
+      // placeholder (e.g. Font Awesome "Search 65,928 icons..."), which must remain visible.
+      if (el) {
+        const tagName = el.tagName;
+        const fieldValue = tagName === "INPUT" || tagName === "TEXTAREA"
+          ? ((el as HTMLInputElement | HTMLTextAreaElement).value || "")
+          : tagName === "SELECT" ? ((el as HTMLSelectElement).value || "") : "";
+        if (fieldValue.trim()) emittedFieldEls.add(el);
+      }
     }
     // #147: mutual exclusion — static control value text is omitted only when this control's field
     // was actually emitted on this page; dropped fields retain their static text on the page.

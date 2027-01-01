@@ -507,6 +507,10 @@ const EXPAND_WIDTH_VAR = "--pdf-blitzkrieg-expand-width";
 const EXPAND_CSS = [
   `[${EXPAND_ATTR}="pin"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;width:var(${EXPAND_WIDTH_VAR})!important}`,
   `html[${EXPAND_ATTR}="root"],body[${EXPAND_ATTR}="root"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important}`,
+  // A BODY that is itself the page's fixed-viewport scroller (position:absolute/fixed + height:100vh + overflow:auto,
+  // e.g. CSS Zen Garden 219) must leave the containing-block constraint (top:0;bottom:0 would otherwise keep the
+  // height pinned to the viewport) before height:auto can expose the full scrollHeight.
+  `body[${EXPAND_ATTR}="root-scroll"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;position:static!important}`,
 ].join("\n");
 
 export interface ScrollExpansion { count: number; restore: () => void }
@@ -585,7 +589,10 @@ function findExpandableScrollContainers(document: Document): Element[] {
   const root = document.documentElement;
   if (!view || !document.body || !root) return [];
   const candidates: Element[] = [];
-  for (const element of Array.from(document.body.querySelectorAll("*"))) {
+  // BODY itself can be the page's scroll shell (CSS Zen Garden 219: html overflow:hidden +
+  // body position:absolute; height:100vh; overflow:auto; body.scrollHeight 4447 vs html 900).
+  // The old descendant-only scan never saw it, so capture silently lost everything below the first fold.
+  for (const element of [document.body, ...Array.from(document.body.querySelectorAll("*"))]) {
     if (isPageScrollContainer(view, element)) candidates.push(element);
   }
   return candidates;
@@ -627,15 +634,20 @@ export function expandScrollContainers(document: Document): ScrollExpansion {
   }
   const shells = Array.from(shellSet);
   const saved: Array<{ element: Element; previous: string | null; previousWidth: string; previousScrollLeft?: number; previousScrollTop?: number }> = [];
+  const savedByElement = new Map<Element, (typeof saved)[number]>();
   const mark = (element: Element, value: string, pinnedWidth?: number): void => {
     const htmlElement = element as HTMLElement;
-    saved.push({
-      element,
-      previous: element.getAttribute(EXPAND_ATTR),
-      previousWidth: htmlElement.style?.getPropertyValue(EXPAND_WIDTH_VAR) || "",
-      previousScrollLeft: typeof htmlElement.scrollLeft === "number" ? htmlElement.scrollLeft : undefined,
-      previousScrollTop: typeof htmlElement.scrollTop === "number" ? htmlElement.scrollTop : undefined,
-    });
+    if (!savedByElement.has(element)) {
+      const entry = {
+        element,
+        previous: element.getAttribute(EXPAND_ATTR),
+        previousWidth: htmlElement.style?.getPropertyValue(EXPAND_WIDTH_VAR) || "",
+        previousScrollLeft: typeof htmlElement.scrollLeft === "number" ? htmlElement.scrollLeft : undefined,
+        previousScrollTop: typeof htmlElement.scrollTop === "number" ? htmlElement.scrollTop : undefined,
+      };
+      saved.push(entry);
+      savedByElement.set(element, entry);
+    }
     if (pinnedWidth !== undefined) htmlElement.style.setProperty(EXPAND_WIDTH_VAR, `${pinnedWidth}px`);
     element.setAttribute(EXPAND_ATTR, value);
   };
@@ -658,9 +670,13 @@ export function expandScrollContainers(document: Document): ScrollExpansion {
   styleElement.id = EXPAND_STYLE_ID;
   styleElement.textContent = EXPAND_CSS;
   (document.head || root).appendChild(styleElement);
-  for (const element of shells) mark(element, "pin", Math.round(pinWidthFor(element) * 100) / 100);
+  const bodyIsScrollShell = shellSet.has(document.body);
+  for (const element of shells) {
+    if (element === document.body) continue;
+    mark(element, "pin", Math.round(pinWidthFor(element) * 100) / 100);
+  }
   mark(root, "root");
-  if (document.body !== root) mark(document.body, "root");
+  if (document.body !== root) mark(document.body, bodyIsScrollShell ? "root-scroll" : "root");
   // A horizontally shifted app shell (SonarCloud keeps scrollLeft=86 on its outer overflow-x
   // wrapper) would otherwise leave the first 86px of the widened layout off-canvas.
   for (const element of shells) {

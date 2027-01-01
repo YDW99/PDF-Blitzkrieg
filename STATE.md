@@ -1,14 +1,15 @@
-# STATE — PDF-Blitzkrieg v0.4.0-rc.14 接手/交接记录
+# STATE — PDF-Blitzkrieg v0.4.0-rc.15 接手/交接记录
 
 - 当前分支：`feat/v0.4.0`，代码 head `cc22af8`（PR #7 全量审查修复，2027-01-01；其后为文档/profile 同步提交）；PR #7（`feat/v0.4.0` → `main`）仍 open / 未合并。
 - 远端状态：`main` 仍为 v0.3.34 基线 `3146d21`。最新已发布 prerelease 仍为 `v0.4.0-rc.9`（2026-12-31，prerelease id `505858605`，分发仓 `scriptCommit` `eb29ab36…`）。`rc.10`、`rc.11`、`rc.12`、`rc.13` 均为本地候选，**未打 tag、未建 Release、未同步分发仓**。
 
-## 当前候选（rc.13）
+## 当前候选（rc.15）
 
-- 版本：App `versionName=0.4.0-rc.14` / `versionCode=54`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.14`；脚本 `@version 0.4.0-rc.14`；Contract 仅 v4。
+- 版本：App `versionName=0.4.0-rc.15` / `versionCode=55`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.15`；脚本 `@version 0.4.0-rc.15`；Contract 仅 v4。
 - rc.14：新增菜单开关「滚动容器彻底展开」（`thoroughScrollContainerExpansion`，默认关闭；开启后原地展开内部滚动面板释放全部溢出文字并还原），新增 JS 回归 4 项（TAP 387/387）。
-- 脚本：`userscript/dist/Blitzkrieg-Extractor.user.js`（= `app/src/main/res/raw/blitzkrieg_extractor_user.js`，逐字节一致）**584,633 B**，SHA-256 `1f3fa90470cfd9380b016911977fa6cb47422d3dc637c56eef878c1d1d2a72a3`，git blob `d1d7d35bec9e855acb1476ffe0e355f98e8e7262`。
-- APK（rc.13 快照记录，移动端工作区构建，未上传）：**20,723,271 B**，SHA-256 `96aa8170…1a837`，debug 证书 `b2e7505f…19d93ea`（与 rc.12、rc.9 均不同；安装需先卸载旧 debug 包）；badging `versionCode='53' versionName='0.4.0-rc.13'`。
+- rc.15：五份 PDF 保真度报告修复——#219 BODY 自身滚动壳展开；#189 复杂背景纯色底层矢量 rect；`liga/clig/dlig/hlig` 连字禁用；空值控件 placeholder 保留；href 内部空格归一化 `%20`（Font Awesome 链接 51→60）。新增 JS 4 项 + Kotlin 1 项回归。
+- 脚本：`userscript/dist/Blitzkrieg-Extractor.user.js`（= `app/src/main/res/raw/blitzkrieg_extractor_user.js`，逐字节一致）**596,919 B**，SHA-256 `0013fa0fb5be4d10f7354133fbaea1d1eaffc749b4215594497b256204ea0a19`，git blob `c21ce56b0607a59fea2fd0c75b95fc8c2f1ca52f`。
+- APK（rc.15 本机构建，未上传发布）：**20,593,354 B**，SHA-256 `5b0e4b82e4e4454e55dc0437ff8e6a9a3d5d2dc6b4b4a9d868e40f98ba1d41a2`，debug 证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`（与 rc.14 相同，可从 rc.14 覆盖安装）；badging `versionCode='55' versionName='0.4.0-rc.15'`。
 - Contract v4 新增可选字段（rc.13）：`Text.fontFamily`（`""`/`serif`/`sans-serif`/`monospace`）、`Text.textDecorationStyle`（`""`/`solid`/`dotted`/`dashed`/`double`）、`Rect.strokeStyle`（同前）。
 - PR #7 全量审查修复 `cc22af8`：9 项（P1-1/P1-2/P2-3..8/P3-9）全部实现，版本保持 `0.4.0-rc.13`；新增 loss code `CONTINUATION_UNSUPPORTED`，跳过超溢面板统一记 `SCROLL_PANEL_OVERFLOW_DROPPED`（6×+400px 续页上限保留为有意边界）；新增 JS 8 项/Kotlin 2 项/App 2 项回归，`app` 新增 test-only Robolectric 4.14.1 依赖并更新 `app/gradle.lockfile`。
 

@@ -304,7 +304,7 @@ internal object PdfSemanticPostProcessor {
             val canvas = Canvas(bitmap)
             val cleanText = value.filter { it.code >= 0x20 && it.code != 0x7f }.take(2_000)
             if (cleanText.isNotEmpty()) {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+                val paint = newPdfTextPaint().apply {
                     textSize = fontPt * scale
                     this.typeface = typeface ?: Typeface.DEFAULT
                     this.color = Color.argb(

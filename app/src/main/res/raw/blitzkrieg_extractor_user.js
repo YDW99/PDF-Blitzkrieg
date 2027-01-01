@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.4.0-rc.14
+// @version      0.4.0-rc.15
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -1750,7 +1750,11 @@
   var EXPAND_WIDTH_VAR = "--pdf-blitzkrieg-expand-width";
   var EXPAND_CSS = [
     `[${EXPAND_ATTR}="pin"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;width:var(${EXPAND_WIDTH_VAR})!important}`,
-    `html[${EXPAND_ATTR}="root"],body[${EXPAND_ATTR}="root"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important}`
+    `html[${EXPAND_ATTR}="root"],body[${EXPAND_ATTR}="root"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important}`,
+    // A BODY that is itself the page's fixed-viewport scroller (position:absolute/fixed + height:100vh + overflow:auto,
+    // e.g. CSS Zen Garden 219) must leave the containing-block constraint (top:0;bottom:0 would otherwise keep the
+    // height pinned to the viewport) before height:auto can expose the full scrollHeight.
+    `body[${EXPAND_ATTR}="root-scroll"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;position:static!important}`
   ].join("\n");
   function isFixedPositioned(view, element) {
     const root = view.document.documentElement;
@@ -1804,7 +1808,7 @@
     const root = document2.documentElement;
     if (!view || !document2.body || !root) return [];
     const candidates = [];
-    for (const element of Array.from(document2.body.querySelectorAll("*"))) {
+    for (const element of [document2.body, ...Array.from(document2.body.querySelectorAll("*"))]) {
       if (isPageScrollContainer(view, element)) candidates.push(element);
     }
     return candidates;
@@ -1839,16 +1843,21 @@
     }
     const shells = Array.from(shellSet);
     const saved = [];
+    const savedByElement = /* @__PURE__ */ new Map();
     const mark = (element, value, pinnedWidth) => {
       var _a;
       const htmlElement = element;
-      saved.push({
-        element,
-        previous: element.getAttribute(EXPAND_ATTR),
-        previousWidth: ((_a = htmlElement.style) == null ? void 0 : _a.getPropertyValue(EXPAND_WIDTH_VAR)) || "",
-        previousScrollLeft: typeof htmlElement.scrollLeft === "number" ? htmlElement.scrollLeft : void 0,
-        previousScrollTop: typeof htmlElement.scrollTop === "number" ? htmlElement.scrollTop : void 0
-      });
+      if (!savedByElement.has(element)) {
+        const entry = {
+          element,
+          previous: element.getAttribute(EXPAND_ATTR),
+          previousWidth: ((_a = htmlElement.style) == null ? void 0 : _a.getPropertyValue(EXPAND_WIDTH_VAR)) || "",
+          previousScrollLeft: typeof htmlElement.scrollLeft === "number" ? htmlElement.scrollLeft : void 0,
+          previousScrollTop: typeof htmlElement.scrollTop === "number" ? htmlElement.scrollTop : void 0
+        };
+        saved.push(entry);
+        savedByElement.set(element, entry);
+      }
       if (pinnedWidth !== void 0) htmlElement.style.setProperty(EXPAND_WIDTH_VAR, `${pinnedWidth}px`);
       element.setAttribute(EXPAND_ATTR, value);
     };
@@ -1868,9 +1877,13 @@
     styleElement.id = EXPAND_STYLE_ID;
     styleElement.textContent = EXPAND_CSS;
     (document2.head || root).appendChild(styleElement);
-    for (const element of shells) mark(element, "pin", Math.round(pinWidthFor(element) * 100) / 100);
+    const bodyIsScrollShell = shellSet.has(document2.body);
+    for (const element of shells) {
+      if (element === document2.body) continue;
+      mark(element, "pin", Math.round(pinWidthFor(element) * 100) / 100);
+    }
     mark(root, "root");
-    if (document2.body !== root) mark(document2.body, "root");
+    if (document2.body !== root) mark(document2.body, bodyIsScrollShell ? "root-scroll" : "root");
     for (const element of shells) {
       const htmlElement = element;
       if (typeof htmlElement.scrollLeft === "number" && htmlElement.scrollLeft !== 0) htmlElement.scrollLeft = 0;
@@ -4914,7 +4927,7 @@ ${JSON.stringify(items)}`;
       }
       try {
         const raw = ((_c = anchor.getAttribute("href")) == null ? void 0 : _c.trim()) || "";
-        if (!raw || Array.from(raw).some((character) => character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127)) {
+        if (!raw || Array.from(raw).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) {
           noteSkip("empty or control-character href", anchor);
           continue;
         }
@@ -7052,7 +7065,7 @@ ${JSON.stringify(items)}`;
     }
   }
   async function captureStructuredDocumentExpanded(document2, options = {}, expanded = false, width = capturePageWidth(document2), fontPreload = null, forcedBreaks = [], continuationLosses = []) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e;
     const view = document2.defaultView;
     if (!view || !document2.body) throw new Error("EMPTY_PAGE");
     checkpoint2(options);
@@ -8495,6 +8508,23 @@ ${JSON.stringify(items)}`;
         }
         const complex = Boolean(style.backgroundImage && style.backgroundImage !== "none" && !gradientBands || hasClipPath || hasMaskImage);
         if (complex || hasBlend) {
+          if (visible && style.backgroundImage && style.backgroundImage !== "none" && !gradientBands && !hasClipPath && !hasMaskImage && !hasBlend) {
+            const fill = androidColor(style.backgroundColor);
+            if (fill) {
+              const fillBox = (_d = elementDecorationBox(element)) != null ? _d : visible;
+              const baseFill = {
+                type: "rect",
+                x: rounded2(rect.left + view.scrollX),
+                y: rounded2(rect.top + view.scrollY),
+                width: rounded2(rect.width),
+                height: rounded2(rect.height),
+                fill,
+                radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0)
+              };
+              const clippedFill = clampStructuredRect(baseFill, fillBox);
+              if (clippedFill) record(clippedFill, element);
+            }
+          }
           addFallback(element, "fallback", true, true);
           if (hasBlend) {
             pushLoss({ code: "BLEND_RASTERIZED", count: 1, bbox: sourceBbox(element), mechanism: "M9", severity: "degraded", category: "F5", reason: `mix-blend-mode=${style.mixBlendMode} has no PDF display-list state here; decoration rasterized locally and ledgered` });
@@ -8513,7 +8543,7 @@ ${JSON.stringify(items)}`;
               const clipped = clampStructuredRect(item, shadowClip);
               if (clipped) record(clipped, element);
             }
-            const decorationBox = (_d = elementDecorationBox(element)) != null ? _d : visible;
+            const decorationBox = (_e = elementDecorationBox(element)) != null ? _e : visible;
             if (gradientBands) {
               const fill = androidColor(style.backgroundColor);
               if (fill) {
@@ -9004,7 +9034,11 @@ ${JSON.stringify(items)}`;
         extrasBudgetLeft -= entryBytes;
         pageForms.push(candidateForms[ci]);
         const el = candidateFormEls[ci];
-        if (el) emittedFieldEls.add(el);
+        if (el) {
+          const tagName = el.tagName;
+          const fieldValue = tagName === "INPUT" || tagName === "TEXTAREA" ? el.value || "" : tagName === "SELECT" ? el.value || "" : "";
+          if (fieldValue.trim()) emittedFieldEls.add(el);
+        }
       }
       const cleanElements = [];
       for (const rawEl of rawElements) {
@@ -10915,7 +10949,7 @@ ${JSON.stringify(l.fragments)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.4.0-rc.14";
+  var SCRIPT_VERSION = "0.4.0-rc.15";
   var MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
   var THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY = "thoroughScrollContainerExpansion";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
@@ -12044,7 +12078,7 @@ ${JSON.stringify(l.fragments)}`;
         case "TRUSTED_SURFACE_UNAVAILABLE":
           return "\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u53D7\u4FE1\u4EFB\u6805\u683C\u622A\u56FE\u9762\uFF0C\u4E0D\u80FD\u627F\u8BFA U_ref \u89C6\u89C9\u539F\u6837\uFF1A\u8BF7\u5728\u6269\u5C55/\u8C03\u8BD5\u534F\u8BAE\u5165\u53E3\u4F7F\u7528\uFF0C\u6216\u663E\u5F0F\u6539\u9009\u8BED\u4E49\u6A21\u5F0F";
         case "UNSUPPORTED_CONTRACT_VERSION":
-          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.14 \u53CA\u4EE5\u4E0A";
+          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.15 \u53CA\u4EE5\u4E0A";
         default:
           return `\u751F\u6210\u5931\u8D25\uFF1A${code.slice(0, 90)}`;
       }

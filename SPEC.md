@@ -556,3 +556,12 @@ W16 口径说明（v4 §10.4.10 已指出两种口径并存）：§3.5 反证表
 
 - 用户选项 `thoroughScrollContainerExpansion`（默认 false）：false=保持当前可见布局并追加续页；true=原地展开内部滚动面板并释放全部溢出文字（DOM 采集后还原，warnings 记录数量）。
 - 版本四处同步 `0.4.0-rc.14` / `versionCode=54`；新增 JS 回归 4 项，TAP 387/387；JVM Core 139（1 skip）/Bridge 43/App 8；本机构建 APK 与脚本见 README §1.25。
+
+
+### 10.12 `v0.4.0-rc.15` 五份 PDF 保真度报告缺陷修复
+
+- **#219**：`findExpandableScrollContainers` 包含 `document.body` 自身；body 滚动壳使用 `root-scroll`（`position:static` + `height:auto` + overflow visible）展开，`mark` 按元素去重避免还原残留；实采 3 页、38/38 链接、3,835 非空白字符。
+- **#189**：复杂背景/降级位图前先绘制不透明 `background-color` 矢量 `rect`，再叠加 RGBA fallback；实采 6 个黑色底矩形。
+- **连字**：`newPdfTextPaint()`/`PDF_TEXT_NO_LIGATURES` 在结构化/视觉/表单/advance 测量 paint 禁用 `liga/clig/dlig/hlig`；新增 `LigatureDisableTest`。
+- **Font Awesome**：空值控件保留静态 placeholder（#147 互斥仅对非空值）；允许 href 内部空格并归一化 `%20`（9 个 Google Maps 链接恢复，链接 51→60）。`mailto:`/`tel:` 按既有安全契约继续拒绝。
+- **版本与测试**：版本同步 `0.4.0-rc.15` / `versionCode=55`；TAP **391/391**；JVM Core **140**（1 skip）/Bridge 43/App 8；脚本 596,919 B / SHA-256 `0013fa0f…ea0a19`，APK 20,593,354 B / SHA-256 `5b0e4b82…1d41a2`。
