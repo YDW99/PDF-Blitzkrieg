@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 YDW99
-// rc.5 修复回归：① 内部 App 滚动壳展开后横向宽度从 viewport 回落导致携程右列被切；② 四处版本字段同步（当前版本 0.4.0-rc.16）。
+// rc.5 修复回归：① 内部 App 滚动壳展开后横向宽度从 viewport 回落导致携程右列被切；② 四处版本字段同步（当前版本 0.4.0-rc.17）。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -201,7 +201,7 @@ test("nested SPA app-shell clipping ancestors expand, widen and reset shifted sc
   dom.window.close();
 });
 
-test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VERSION, @version/package.json and SCRIPT_VERSION all equal 0.4.0-rc.16", () => {
+test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VERSION, @version/package.json and SCRIPT_VERSION all equal 0.4.0-rc.17", () => {
   const root = new URL("..", import.meta.url).pathname;
   const repo = new URL("../..", import.meta.url).pathname;
   const pkg = JSON.parse(fs.readFileSync(root + "package.json", "utf8"));
@@ -212,20 +212,20 @@ test("version alignment: App versionName/versionCode, bridge EXPECTED_SCRIPT_VER
   const jobStore = fs.readFileSync(repo + "bridge/src/main/java/dev/pdfblitzkrieg/bridge/JobStore.kt", "utf8");
   const prof = JSON.parse(fs.readFileSync(repo + "verifier/releases/v0.4.0-rc.1.json", "utf8"));
 
-  assert.equal(pkg.version, "0.4.0-rc.16");
-  assert.equal(lock.version, "0.4.0-rc.16");
-  assert.equal(lock.packages[""].version, "0.4.0-rc.16");
-  assert.ok(meta.includes("@version      0.4.0-rc.16"));
-  assert.equal(mainMod.SCRIPT_VERSION, "0.4.0-rc.16");
-  assert.ok(mainSrc.includes('export const SCRIPT_VERSION = "0.4.0-rc.16";'));
-  assert.ok(gradle.includes('versionName = "0.4.0-rc.16"'));
-  assert.ok(gradle.includes("versionCode = 56"));
-  assert.ok(jobStore.includes('const val EXPECTED_SCRIPT_VERSION = "0.4.0-rc.16"'));
-  assert.equal(prof.script.version, "0.4.0-rc.16");
-  assert.equal(prof.appVersion, "0.4.0-rc.16");
-  assert.equal(prof.versionCode, 56);
-  assert.equal(prof.apk.versionCode, "56");
-  assert.equal(prof.apk.appVersion, "0.4.0-rc.16");
+  assert.equal(pkg.version, "0.4.0-rc.17");
+  assert.equal(lock.version, "0.4.0-rc.17");
+  assert.equal(lock.packages[""].version, "0.4.0-rc.17");
+  assert.ok(meta.includes("@version      0.4.0-rc.17"));
+  assert.equal(mainMod.SCRIPT_VERSION, "0.4.0-rc.17");
+  assert.ok(mainSrc.includes('export const SCRIPT_VERSION = "0.4.0-rc.17";'));
+  assert.ok(gradle.includes('versionName = "0.4.0-rc.17"'));
+  assert.ok(gradle.includes("versionCode = 57"));
+  assert.ok(jobStore.includes('const val EXPECTED_SCRIPT_VERSION = "0.4.0-rc.17"'));
+  assert.equal(prof.script.version, "0.4.0-rc.17");
+  assert.equal(prof.appVersion, "0.4.0-rc.17");
+  assert.equal(prof.versionCode, 57);
+  assert.equal(prof.apk.versionCode, "57");
+  assert.equal(prof.apk.appVersion, "0.4.0-rc.17");
 });
 
 test("rc.11 horizontal carousel in normally scrolling document is not expanded as a page shell", () => {
@@ -357,6 +357,56 @@ test("rc.11 horizontal rail linearization unfolds visible slides, hides placehol
   assert.equal(card3.getAttribute("aria-hidden"), "true");
   assert.equal(card2.getAttribute("style"), null, "placeholder had no inline style before capture");
   assert.equal(inner1.getAttribute("style"), null);
+  dom.window.close();
+});
+
+test("rc.17 horizontally overflowing data table is not linearized as a card carousel", () => {
+  const dom = new JSDOM(`<html><body>
+    <div id="rail" style="overflow-x:auto">
+      <table id="table" style="display:grid;grid-template-columns:326px 180px 125px">
+        <thead><tr id="hrow"><th id="branch">Branch</th><th id="updated">Updated</th><th id="status">Check status</th></tr></thead>
+        <tbody><tr id="brow"><td>main</td><td>3 days ago</td><td>2 / 3</td></tr></tbody>
+      </table>
+    </div></body></html>`, { pretendToBeVisual: true });
+  const win = dom.window, doc = win.document;
+  const rail = doc.getElementById("rail");
+  const table = doc.getElementById("table");
+  const hrow = doc.getElementById("hrow");
+  const branch = doc.getElementById("branch");
+  const updated = doc.getElementById("updated");
+  const status = doc.getElementById("status");
+  setMetrics(win, { innerWidth: 900, innerHeight: 900 });
+  setMetrics(doc.documentElement, { clientWidth: 900, scrollWidth: 900, clientHeight: 900, scrollHeight: 5000 });
+  setMetrics(doc.body, { clientWidth: 900, scrollWidth: 900, clientHeight: 900, scrollHeight: 5000 });
+  doc.documentElement.getBoundingClientRect = () => box(0, 0, 900, 5000);
+  doc.body.getBoundingClientRect = () => box(0, 0, 900, 5000);
+  rail.getBoundingClientRect = () => box(0, 0, 612, 283);
+  setMetrics(rail, { clientWidth: 612, clientHeight: 283, scrollWidth: 853, scrollHeight: 283 });
+  table.getBoundingClientRect = () => box(0, 0, 853, 283);
+  hrow.getBoundingClientRect = () => box(0, 0, 853, 38);
+  branch.getBoundingClientRect = () => box(0, 0, 326, 38);
+  updated.getBoundingClientRect = () => box(326, 0, 180, 38);
+  status.getBoundingClientRect = () => box(506, 0, 125, 38);
+  mockStyle(win, (node) => {
+    if (node === rail) {
+      return { display: "block", visibility: "visible", opacity: "1", position: "static", overflowX: "auto", overflowY: "auto", overflow: "auto" };
+    }
+    if (node === table || node === hrow) {
+      return { display: "grid", visibility: "visible", opacity: "1", position: "static", overflowX: "visible", overflowY: "visible", gridTemplateColumns: "326px 180px 125px", columnGap: "normal" };
+    }
+    return { display: "flex", visibility: "visible", opacity: "1", position: "static", overflowX: "visible", overflowY: "visible" };
+  });
+  const originalHrow = hrow.getAttribute("style");
+  const originalRail = rail.getAttribute("style");
+  const exp = linearizeHorizontalRailsForCapture(doc);
+  try {
+    assert.equal(exp.count, 0, "table overflow wrapper must not be unfolded as a carousel");
+    assert.equal(hrow.getAttribute("style"), originalHrow, "table header row style is untouched");
+    assert.equal(rail.getAttribute("style"), originalRail, "table wrapper style is untouched");
+    assert.equal(table.style.getPropertyValue("grid-template-columns"), "326px 180px 125px");
+  } finally {
+    exp.restore();
+  }
   dom.window.close();
 });
 

@@ -781,12 +781,18 @@ export function linearizeHorizontalRailsForCapture(document: Document): Horizont
     return Boolean(style) && style!.display !== "none" && style!.visibility !== "hidden" &&
       Number.parseFloat(style!.opacity || "1") !== 0;
   };
+  const isTableStructure = (element: Element): boolean =>
+    element.matches("table,thead,tbody,tfoot,tr,th,td,[role='table'],[role='grid'],[role='rowgroup'],[role='row'],[role='columnheader'],[role='cell'],[role='gridcell']");
   const isHorizontalScroller = (element: Element): boolean => {
     const style = computed(element);
     if (!style || style.display === "none" || style.visibility === "hidden" ||
       Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed") return false;
     if (element.matches(OWN_UI) || element.closest(OWN_UI) ||
       element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
+    // A horizontally overflowing data table is not a card carousel: rewriting its internal
+    // grid rows into responsive card columns stacks header cells and breaks alignment.
+    if (isTableStructure(element) || element.closest("table,[role='table'],[role='grid']") ||
+      element.querySelector("table,[role='table'],[role='grid']")) return false;
     const overflowX = style.overflowX || style.overflow || "";
     if (!/(auto|scroll|overlay)/.test(overflowX)) return false;
     const width = element.clientWidth || 0;
@@ -798,6 +804,7 @@ export function linearizeHorizontalRailsForCapture(document: Document): Horizont
   const findCardTrack = (rail: Element, railWidth: number): Element | null => {
     const candidates = [rail, ...Array.from(rail.querySelectorAll("*")).slice(0, 120)];
     for (const candidate of candidates) {
+      if (isTableStructure(candidate)) continue;
       if (candidate.children.length < 2 || candidate.children.length > 80) continue;
       const style = computed(candidate);
       if (!style) continue;

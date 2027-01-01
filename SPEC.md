@@ -574,3 +574,9 @@ W16 口径说明（v4 §10.4.10 已指出两种口径并存）：§3.5 反证表
 - **链接**：安全支持 `mailto:`/`tel:`（`normalizeLinkActionUri` + Kotlin scheme 分支校验，拒绝 userinfo/fragment/控制符/注入形式）；可见性纳入可见 aria-hidden 跑马灯文本，不再丢弃 `pointer-events:none` 可见链接，保留 `aria-disabled` 跳过；同页锚点忽略 query，零尺寸 `<a id>` 目标合法。
 - **未纳入**：§8 F.1–F.3、§6.2/6.3 契约扩展、§6.4 页码开关、§9.2/9.3 策略项、§7.4 native `droppedFragments` 统计、§9.4 structured 入口双保险、`pdf_blitzkrieg_qc.py` 接入发版抽检；理由为需扩展 Contract/原生实现或超出零回归边界。
 - **版本与测试**：版本同步 `0.4.0-rc.16` / `versionCode=56`；TAP **396/396**；JVM Core **142**（1 skip）/Bridge 43/App 8；脚本 602,253 B / SHA-256 `83b7bbe1…d75d6`，APK 20,595,602 B / SHA-256 `36ac9a98…fe211`。
+
+### 10.14 `v0.4.0-rc.17`：GitHub 分支表表头错位修复
+
+- **根因**：`linearizeHorizontalRailsForCapture` 把横向溢出的数据表滚动容器（`display:grid` 表格 + subgrid 行）误判为卡片轮播，重写 `thead tr` 的 `grid-template-columns`，表头单元格被折成多行并与数据列错位。
+- **修复**：横向滚动轨道识别排除 `table/thead/tbody/tfoot/tr/th/td` 与 `role=table/grid/rowgroup/row/columnheader/cell/gridcell`，`findCardTrack` 同步跳过表结构节点；普通轮播线性化不变。
+- **验证**：真实 Chromium 900px 视口 GitHub branches 页面复验表头与数据列对齐；新增 JS 回归 1 项；TAP **397/397**；JVM Core 142（1 skip）/Bridge 43/App 8；脚本 602,684 B / SHA-256 `91a8ca8c…9c2cb5f`，APK 20,595,726 B / SHA-256 `88d883b7…ca1a8ef`；版本 `0.4.0-rc.17` / `versionCode=57`。

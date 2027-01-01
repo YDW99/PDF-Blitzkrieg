@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.4.0-rc.16
+// @version      0.4.0-rc.17
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -2016,10 +2016,12 @@
       const style = computed(element);
       return Boolean(style) && style.display !== "none" && style.visibility !== "hidden" && Number.parseFloat(style.opacity || "1") !== 0;
     };
+    const isTableStructure = (element) => element.matches("table,thead,tbody,tfoot,tr,th,td,[role='table'],[role='grid'],[role='rowgroup'],[role='row'],[role='columnheader'],[role='cell'],[role='gridcell']");
     const isHorizontalScroller = (element) => {
       const style = computed(element);
       if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed") return false;
       if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
+      if (isTableStructure(element) || element.closest("table,[role='table'],[role='grid']") || element.querySelector("table,[role='table'],[role='grid']")) return false;
       const overflowX = style.overflowX || style.overflow || "";
       if (!/(auto|scroll|overlay)/.test(overflowX)) return false;
       const width = element.clientWidth || 0;
@@ -2031,6 +2033,7 @@
     const findCardTrack = (rail, railWidth) => {
       const candidates = [rail, ...Array.from(rail.querySelectorAll("*")).slice(0, 120)];
       for (const candidate of candidates) {
+        if (isTableStructure(candidate)) continue;
         if (candidate.children.length < 2 || candidate.children.length > 80) continue;
         const style = computed(candidate);
         if (!style) continue;
@@ -11061,7 +11064,7 @@ ${JSON.stringify(l.fragments)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.4.0-rc.16";
+  var SCRIPT_VERSION = "0.4.0-rc.17";
   var MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
   var THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY = "thoroughScrollContainerExpansion";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
@@ -12190,7 +12193,7 @@ ${JSON.stringify(l.fragments)}`;
         case "TRUSTED_SURFACE_UNAVAILABLE":
           return "\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u53D7\u4FE1\u4EFB\u6805\u683C\u622A\u56FE\u9762\uFF0C\u4E0D\u80FD\u627F\u8BFA U_ref \u89C6\u89C9\u539F\u6837\uFF1A\u8BF7\u5728\u6269\u5C55/\u8C03\u8BD5\u534F\u8BAE\u5165\u53E3\u4F7F\u7528\uFF0C\u6216\u663E\u5F0F\u6539\u9009\u8BED\u4E49\u6A21\u5F0F";
         case "UNSUPPORTED_CONTRACT_VERSION":
-          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.16 \u53CA\u4EE5\u4E0A";
+          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.17 \u53CA\u4EE5\u4E0A";
         default:
           return `\u751F\u6210\u5931\u8D25\uFF1A${code.slice(0, 90)}`;
       }

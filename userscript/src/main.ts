@@ -24,7 +24,7 @@ import {
   validatePrintOptions,
 } from "./print-options";
 
-export const SCRIPT_VERSION = "0.4.0-rc.16";
+export const SCRIPT_VERSION = "0.4.0-rc.17";
 export const MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
 /** Persistent menu toggle for thorough in-place scroll-panel expansion. */
 export const THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY = "thoroughScrollContainerExpansion";
@@ -1160,7 +1160,7 @@ export class Workflow {
       case "MODE_PROMPT_INVALID": return "模式选择输入无效，已停止生成，请重新发起并选择 1/2/3";
       case "MODE_LIMITATIONS_NOT_SHOWN": return "语义模式限制说明未能展示，已停止生成（不会在未说明限制时静默选语义）";
       case "TRUSTED_SURFACE_UNAVAILABLE": return "当前入口没有受信任栅格截图面，不能承诺 U_ref 视觉原样：请在扩展/调试协议入口使用，或显式改选语义模式";
-      case "UNSUPPORTED_CONTRACT_VERSION": return "App 只支持 Contract v4，请升级 App 与油猴脚本到 v0.4.0-rc.16 及以上";
+      case "UNSUPPORTED_CONTRACT_VERSION": return "App 只支持 Contract v4，请升级 App 与油猴脚本到 v0.4.0-rc.17 及以上";
       default: return `生成失败：${code.slice(0, 90)}`;
     }
   }

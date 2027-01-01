@@ -372,6 +372,14 @@ App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖�
 - **验证**：`npm run typecheck` PASS；`npm test` TAP **396/396**（新增 `v040-rc16-fixes.test.mjs` 5 项）；Gradle `:core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL：Core **142**（1 skip ADR-001）/ Bridge 43 / App 8；新增 Kotlin 回归 2 项（`DirectLinkValidationTest#mailtoAndTelLinkActionsAreAcceptedWhileInjectedFormsAreRejected`、`StructuredPagePreparerTest#normalSlicesKeepOneConstantWidthScaleAndLeftEdge`）。
 - **本机构建产物**：APK **20,595,602 B**，SHA-256 `36ac9a980fa495df51f9af0af83c6b73275e52eee9a520531a8a812dfe1fe211`，debug 证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`；脚本 **602,253 B**，SHA-256 `83b7bbe161f5307bb660d42e912693f3de5616ad56d3a5a9d5f81c6d449d75d6`，git blob `7719cafe6bdb3aa3ecebde3dfbc6d5c4043ca952`，与 APK 内 `res/raw` 逐字节一致。
 
+### 1.28 `v0.4.0-rc.17`：GitHub 分支表表头错位修复
+
+- **版本**：App `0.4.0-rc.17`（versionCode 57）、桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.17`、脚本 `@version 0.4.0-rc.17` / `SCRIPT_VERSION=0.4.0-rc.17`；Contract 仍为 v4。
+- **根因**：GitHub 分支页使用 `table { display:grid }` + `thead/tbody/tr { grid-template-columns:subgrid }`，窄视口/content 列宽不足时 `.TableOverflowWrapper` 横向溢出；结构化采集的 `linearizeHorizontalRailsForCapture` 把该横向滚动容器误判为卡片轮播轨道，将 `thead tr` 重写为 `repeat(auto-fit, minmax(300px,1fr))` 网格，导致表头单元格折成多行、列与数据行错位、表格高度异常。
+- **修复**：`visual.ts` 的横向滚动轨道识别新增表结构护栏：横向滚动容器及其祖先/内部若命中 `table/thead/tbody/tfoot/tr/th/td` 或 `role=table/grid/rowgroup/row/columnheader/cell/gridcell`，直接跳过；`findCardTrack` 候选轨道同步排除表结构节点。普通卡片轮播行为保持不变。
+- **验证**：真实 Chromium 在 `https://github.com/YDW99/PDF-Blitzkrieg/branches` 900px 视口（表格容器 `clientWidth=612, scrollWidth=853` 触发溢出）下复验：修复前 `Branch/Updated` 同行、`Pull request` 折到下一行；修复后 `Branch/Updated/Check status` 同为 y=294.5，第二张表同为 y=425.5，表头单元格与数据列对齐。新增 JS 回归 1 项；`npm run typecheck` PASS；`npm test` TAP **397/397**；Gradle `:core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL：Core 142（1 skip）/ Bridge 43 / App 8。
+- **本机构建产物**：APK **20,595,726 B**，SHA-256 `88d883b7cc542e903771a6c270078e7e940d3752f4db615b0ad0011ccca1a8ef`，debug 证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`；脚本 **602,684 B**，SHA-256 `91a8ca8cadb0a20b7c87344da3394cb867004da85fc0cf274e3eeb6909c2cb5f`，git blob `34a6dba7c5d01b9ad9b6a6b68eb3643cd5f52c76`，与 APK 内 `res/raw` 逐字节一致。
+
 ### 2. 最新候选实测与快照证据（rc.13 + PR #7 审查修复 @ `cc22af8`，如实区分“已执行/未重跑”）
 
 | 验收层 | 实测结果 | 证据位置 |
