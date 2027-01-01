@@ -323,14 +323,31 @@ App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖�
   - QA 预览（verifier QA 脚本，A4 595×842、24pt 边距）：CSS Zen Garden #110 共 2 页；第 1 页 993×1316 @ s=0.55086（正文 5.51pt，35 个链接注释），第 2 页 712（10 个链接注释）；45 个注释全部为合法 URI、0 字符重叠、嵌入字形 `matrix[0]=1.0`；相对 Chromium 993×1316 视口像素 MAE 3.16（px>32 占 2.84%）；移动端 393px 预览 790×1316 + 790×712、45 annots、0 overlap；
   - **未执行（rc.13）**：完整 `clean_build`、官方 `verify_release`、`benchmark`（rc.13）、安装树门禁、OSV/STR 重扫、真机 `instrumentation`；`G1/G2/G5` 仍 `NOT_RUN`。
 
-### 2. 最新候选实测与快照证据（rc.13 @ `b25bf6b`，如实区分“已执行/未重跑”）
+### 1.24 PR #7 全量审查修复（P1-1/P1-2/P2-3..P2-8/P3-9，提交 `cc22af8`，版本保持 `0.4.0-rc.13`）
+
+- **范围**：按全量审查报告修复 P1-1/P1-2/P2-3/P2-4/P2-5/P2-6/P2-7/P2-8/P3-9 共 9 项；沿用既有语言/框架/目录结构，未做重构。
+- **P1-1**：`contract-v4.ts` 新增 `normalizeHttpUrl`（按 URL 组件分别编码；合法 `%HH` 保留、坏 `%` 转 `%25`；控制/空格/凭据/超 8192 拒绝），`safeSourceUrl` 与 `structured.ts` 的 `toNativeUri` 均改用它；修复原 `URI_ALLOWED_CHARS` 含 `[]` 导致 Android `java.net.URI` 拒收的问题。
+- **P1-2**：`raster-capture.ts` 转换 fixed/sticky 前 `scrollTo(0,0)` 并记录/扣除转换滚动；`structured.ts` 在进入采集前滚到顶部，`finally` 恢复初始滚动。
+- **P2-3**：`OutputStore.commit` 仅在 URI 解析成功后置 finished 并注销/释放 permit；解析失败时关闭流、删除已重命名 PDF、注销任务、释放 permit 后重抛。
+- **P2-4**：续页克隆对跨折线 wrapper 递归定位完全位于折线下的后代路径裁剪可见内容；无安全路径时写 `CONTINUATION_UNSUPPORTED` loss；嵌套裁剪丢失跨折线叶子记 `SCROLL_PANEL_OVERFLOW_DROPPED`。
+- **P2-5**：滚动面板筛选重写为单次扫描；跳过的超溢面板一律写 `SCROLL_PANEL_OVERFLOW_DROPPED` loss（含 height<100、6×+400px 上限、无子元素、文本过短），保留 6×+400px 上限为有意产品边界、不静默丢弃。
+- **P2-6**：`PreparedPage` 的 `double` 文本装饰先按 `max(thickness,0.9px)` 计算总高，再绘制上下两条分离线段（各 1/3 总高）。
+- **P2-7**：删除图片 fallback 等待计时器的 `unref()`（JS 测试与 `structured.ts`），Node 22 下旧 6 项 `cancelledByParent` 不再出现。
+- **P2-8**：viewport-sequence 逐帧收集 fixed 层文本与 h1–h6 标题（记录帧滚动偏移），分页组装时映射进对应页本地坐标并计入 `underlaySourceStats`。
+- **P3-9**：`classifyFontFamily` 按 CSS fallback 顺序逐项判定（generic 映射、mono/serif/sans 关键词、未知 webfont 跳过，默认 sans-serif）。
+- **测试与版本**：版本保持 `0.4.0-rc.13` / `versionCode=53`（未 bump）；新增 `userscript/test/v040-round10-review-fixes.test.mjs`（8 项）、`core/.../UrlNormalizationFixtureTest.kt`（2 项）、`app/.../OutputStoreTransactionTest.kt`（2 项）；`app` 新增 test-only `org.robolectric:robolectric:4.14.1`（与 core 同版本）并更新 `app/gradle.lockfile`。
+- **真实结果（本机 Node 22.24.0 / JDK 17 / Gradle 8.11.1）**：`npm run build`、`npm run typecheck` exit 0；`npm test` TAP **383/383**（0 fail / 0 skipped / 0 cancelled）；`gradle :core:testDebugUnitTest :app:testDebugUnitTest :bridge:testDebugUnitTest` BUILD SUCCESSFUL：Core 139（1 skip ADR-001）/ Bridge 43 / App 8。
+- **脚本指纹**：**584,633 B**，SHA-256 **`1f3fa90470cfd9380b016911977fa6cb47422d3dc637c56eef878c1d1d2a72a3`**，git blob `d1d7d35bec9e855acb1476ffe0e355f98e8e7262`（`dist`==`raw`）。
+- **未重跑**：`clean_build`/`verify_release`/`benchmark`/安装树门禁/OSV-STR 与真机 instrumentation（`verifier/runs` 最新 425、benchmark 最新 rc.12、profile `paths` 仍 423/424）；发布前须以 ≥426 新编号整套重跑。
+
+### 2. 最新候选实测与快照证据（rc.13 + PR #7 审查修复 @ `cc22af8`，如实区分“已执行/未重跑”）
 
 | 验收层 | 实测结果 | 证据位置 |
 |---|---|---|
 | 版本同步 | App `versionName=0.4.0-rc.13` / `versionCode=53`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.13`；脚本 `@version 0.4.0-rc.13`；`v040-crop-width-rc5.test.mjs` 版本对齐测试 | `app/build.gradle.kts`、`JobStore.kt`、`userscript/src/meta.js` |
-| TS / TAP | `tsc --noEmit` PASS；rc.13 快照记录 TAP **375/375**；本环境 Node 22.24.0 干净克隆复跑 **369 pass / 0 fail / 6 cancelled**（`v040-round4-fixes.test.mjs`，待复核） | 本次复跑；无 `verifier/runs` 新编号 |
-| 油猴脚本 | **574,340 B**，SHA-256 **`c575ce77a8bbc2ebbcb0551c55c3183cfb79a580d9abb3388191d1fe458be425`**，git blob `d9c9bcc9004b73b2b80fb6e45a194782bd605bd7`；`dist`==`raw` 逐字节一致 | `sha256sum` / `git hash-object` / `cmp` |
-| JVM 构建 | rc.13 快照记录增量 Gradle BUILD SUCCESSFUL；Core 135（skip 1 ADR-001）/ Bridge 43 / App 6 | `verifier/releases/v0.4.0-rc.1.json` `unitTests`（无 rc.13 XML 留痕于本仓库） |
+| TS / TAP | `tsc --noEmit` PASS；PR #7 审查修复后本机 Node 22.24.0 复跑 TAP **383/383**（0 fail / 0 skipped / 0 cancelled） | 本次复跑；无 `verifier/runs` 新编号 |
+| 油猴脚本 | **584,633 B**，SHA-256 **`1f3fa90470cfd9380b016911977fa6cb47422d3dc637c56eef878c1d1d2a72a3`**，git blob `d1d7d35bec9e855acb1476ffe0e355f98e8e7262`；`dist`==`raw` 逐字节一致 | `sha256sum` / `git hash-object` / `cmp` |
+| JVM 构建 | 本机增量 Gradle BUILD SUCCESSFUL；Core 139（skip 1 ADR-001）/ Bridge 43 / App 8（新增 4 项审查回归） | 本次实测 XML；`verifier/releases/v0.4.0-rc.1.json` `unitTests` |
 | APK / 证书 / badging | **20,723,271 B**，SHA-256 `96aa8170…1a837`；证书 `b2e7505f…19d93ea`（与 rc.12/rc.9 不同，需先卸载旧 debug 包）；`versionCode='53' versionName='0.4.0-rc.13'` | `verifier/releases/v0.4.0-rc.1.json` (`apk`) |
 | QA 预览（CSS Zen Garden #110） | 2 页；第 1 页 993×1316 @ s=0.55086、35 annots；第 2 页 712、10 annots；45 annots 全部合法 URI、0 字符重叠、`matrix[0]=1.0`；像素 MAE 3.16（px>32 2.84%）；移动端 393px 预览 790×1316 + 790×712、45 annots、0 overlap | `verifier/releases/v0.4.0-rc.1.json` `containerRebuildNote`；仓库根预览 PDF |
 | clean_build / verify_release | **rc.13 未重跑**；`verifier/runs` 最新仍为 rc.10 的 `423`/`424`（`localOk=true`、113 输入；verify_release 8/9 PASS、唯一 `protected_117` `changed=0, missing=52`、device `NOT_RUN`、`result="FAIL"`） | `verifier/runs/423-v040-*`、`424-v040-*` |

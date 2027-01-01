@@ -1,6 +1,6 @@
 License: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)
 
-> **版本说明（v0.4.0-rc.13，2027-01-01）**：包内 App `0.4.0-rc.13`（versionCode 53）与油猴脚本 `0.4.0-rc.13`（Contract 仅 v4，桥 `contractVersions=[4]`；rc.13 新增可选 `fontFamily`/`textDecorationStyle`/`strokeStyle` 字段，缺省兼容旧行为）。`v0.4.0-rc.13` 快照 APK 证书 SHA-256 为 `b2e7505f…19d93ea`（与 rc.12、rc.9 均不同，安装前需先卸载旧 debug 包）。最新已发布 prerelease 仍为 `v0.4.0-rc.9`；`rc.10`–`rc.13` 均为本地候选未发布。下方 v0.4.0-rc.1 支持矩阵增量与 v0.3.4 历史矩阵原文保留（“当前”均指对应历史批次；rc.13 仅扩展上述可选字段与渲染，不改变支持边界）。
+> **版本说明（v0.4.0-rc.13 + PR #7 审查修复 `cc22af8`，2027-01-01）**：当前候选含 PR #7 全量审查 9 项修复（URL 归一化、fixed 层滚动/逐帧归属、OutputStore 事务回滚、续页与滚动面板 loss 账本、double 装饰、字体 fallback 分类）；支持边界不变，版本仍为 `0.4.0-rc.13`（versionCode 53），最新已发布 prerelease 仍为 `v0.4.0-rc.9`，`rc.10`–`rc.13` 未发布。原版本说明（2027-01-01）：包内 App `0.4.0-rc.13`（versionCode 53）与油猴脚本 `0.4.0-rc.13`（Contract 仅 v4，桥 `contractVersions=[4]`；rc.13 新增可选 `fontFamily`/`textDecorationStyle`/`strokeStyle` 字段，缺省兼容旧行为）。`v0.4.0-rc.13` 快照 APK 证书 SHA-256 为 `b2e7505f…19d93ea`（与 rc.12、rc.9 均不同，安装前需先卸载旧 debug 包）。最新已发布 prerelease 仍为 `v0.4.0-rc.9`；`rc.10`–`rc.13` 均为本地候选未发布。下方 v0.4.0-rc.1 支持矩阵增量与 v0.3.4 历史矩阵原文保留（“当前”均指对应历史批次；rc.13 仅扩展上述可选字段与渲染，不改变支持边界）。
 
 # 支持矩阵与本地网络访问（LNA）
 

@@ -541,3 +541,13 @@ W16 口径说明（v4 §10.4.10 已指出两种口径并存）：§3.5 反证表
 - **APK**：**20,723,271 B**，SHA-256 `96aa8170…1a837`，证书 `b2e7505f…19d93ea`（与 rc.12/rc.9 不同，需先卸载旧 debug 包）；badging `versionCode='53' versionName='0.4.0-rc.13'`。
 - **benchmark**：最新结果文件为 rc.12（`version=0.4.0-rc.12`，9/9、4/4、4/4、`W2_GO`、A7 `mad255=0.0`，非原始证据包重跑）；rc.13 未重跑。
 - **准出结论不变**：G1/G2/G5/instrumentation 仍 `NOT_RUN`，`protected_117` 仍 `missing=52`，**证据不足，暂不能准出/关单**；最新已发布 prerelease 仍为 `v0.4.0-rc.9`。
+
+
+### 10.10 PR #7 全量审查修复批次实测（2027-01-01，`feat/v0.4.0` 提交 `cc22af8`，版本保持 `0.4.0-rc.13`）
+
+- **范围**：修复审查报告 9 项（P1-1、P1-2、P2-3、P2-4、P2-5、P2-6、P2-7、P2-8、P3-9），详见 README §1.24。
+- **协议/行为变更**：`normalizeHttpUrl` 成为 sourceUrl/link URI 唯一归一化入口（拒绝控制字符/空格/凭据/超 8192，坏 `%` 转 `%25`）；新增 loss code `CONTINUATION_UNSUPPORTED`；超溢面板跳过统一记 `SCROLL_PANEL_OVERFLOW_DROPPED`（保留 6×+400px 续页上限为有意产品边界）；`double` 装饰总高下限 0.9px 并绘两条分离线段；viewport-sequence fixed 文本/标题按帧归属分页。
+- **测试**：新增 `v040-round10-review-fixes.test.mjs` 8 项、`UrlNormalizationFixtureTest.kt` 2 项、`OutputStoreTransactionTest.kt` 2 项；`app` 新增 test-only Robolectric 4.14.1 依赖并更新 `app/gradle.lockfile`；profile `requiredTestCases` 追加 6 个新用例。
+- **实测**：`npm run build`/`typecheck` exit 0，`npm test` TAP **383/383**（0 fail / 0 skipped / 0 cancelled）；Gradle `:core:testDebugUnitTest :app:testDebugUnitTest :bridge:testDebugUnitTest` BUILD SUCCESSFUL，Core 139（1 skip ADR-001）/ Bridge 43 / App 8。
+- **脚本**：**584,633 B**，SHA-256 **`1f3fa90470cfd9380b016911977fa6cb47422d3dc637c56eef878c1d1d2a72a3`**，git blob `d1d7d35bec9e855acb1476ffe0e355f98e8e7262`（`dist`==`raw`）。
+- **未重跑**：`clean_build`/`verify_release`/`benchmark`/安装树门禁/OSV-STR；`verifier/runs` 最新仍 425，benchmark 最新仍 rc.12；**G1/G2/G5/instrumentation 仍 `NOT_RUN`、`protected_117` 仍 `missing=52`，证据不足暂不能准出**；发布前须用 ≥426 新编号整套重跑。
