@@ -1,11 +1,12 @@
-# STATE — PDF-Blitzkrieg v0.4.0-rc.13 接手/交接记录
+# STATE — PDF-Blitzkrieg v0.4.0-rc.14 接手/交接记录
 
 - 当前分支：`feat/v0.4.0`，代码 head `cc22af8`（PR #7 全量审查修复，2027-01-01；其后为文档/profile 同步提交）；PR #7（`feat/v0.4.0` → `main`）仍 open / 未合并。
 - 远端状态：`main` 仍为 v0.3.34 基线 `3146d21`。最新已发布 prerelease 仍为 `v0.4.0-rc.9`（2026-12-31，prerelease id `505858605`，分发仓 `scriptCommit` `eb29ab36…`）。`rc.10`、`rc.11`、`rc.12`、`rc.13` 均为本地候选，**未打 tag、未建 Release、未同步分发仓**。
 
 ## 当前候选（rc.13）
 
-- 版本：App `versionName=0.4.0-rc.13` / `versionCode=53`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.13`；脚本 `@version 0.4.0-rc.13`；Contract 仅 v4。
+- 版本：App `versionName=0.4.0-rc.14` / `versionCode=54`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.14`；脚本 `@version 0.4.0-rc.14`；Contract 仅 v4。
+- rc.14：新增菜单开关「滚动容器彻底展开」（`thoroughScrollContainerExpansion`，默认关闭=rc.13 续页；开启=rc.12 原地展开内部滚动面板释放全部溢出文字并还原），新增 JS 回归 4 项（TAP 387/387）。
 - 脚本：`userscript/dist/Blitzkrieg-Extractor.user.js`（= `app/src/main/res/raw/blitzkrieg_extractor_user.js`，逐字节一致）**584,633 B**，SHA-256 `1f3fa90470cfd9380b016911977fa6cb47422d3dc637c56eef878c1d1d2a72a3`，git blob `d1d7d35bec9e855acb1476ffe0e355f98e8e7262`。
 - APK（rc.13 快照记录，移动端工作区构建，未上传）：**20,723,271 B**，SHA-256 `96aa8170…1a837`，debug 证书 `b2e7505f…19d93ea`（与 rc.12、rc.9 均不同；安装需先卸载旧 debug 包）；badging `versionCode='53' versionName='0.4.0-rc.13'`。
 - Contract v4 新增可选字段（rc.13）：`Text.fontFamily`（`""`/`serif`/`sans-serif`/`monospace`）、`Text.textDecorationStyle`（`""`/`solid`/`dotted`/`dashed`/`double`）、`Rect.strokeStyle`（同前）。

@@ -551,3 +551,8 @@ W16 口径说明（v4 §10.4.10 已指出两种口径并存）：§3.5 反证表
 - **实测**：`npm run build`/`typecheck` exit 0，`npm test` TAP **383/383**（0 fail / 0 skipped / 0 cancelled）；Gradle `:core:testDebugUnitTest :app:testDebugUnitTest :bridge:testDebugUnitTest` BUILD SUCCESSFUL，Core 139（1 skip ADR-001）/ Bridge 43 / App 8。
 - **脚本**：**584,633 B**，SHA-256 **`1f3fa90470cfd9380b016911977fa6cb47422d3dc637c56eef878c1d1d2a72a3`**，git blob `d1d7d35bec9e855acb1476ffe0e355f98e8e7262`（`dist`==`raw`）。
 - **未重跑**：`clean_build`/`verify_release`/`benchmark`/安装树门禁/OSV-STR；`verifier/runs` 最新仍 425，benchmark 最新仍 rc.12；**G1/G2/G5/instrumentation 仍 `NOT_RUN`、`protected_117` 仍 `missing=52`，证据不足暂不能准出**；发布前须用 ≥426 新编号整套重跑。
+
+### 10.11 `v0.4.0-rc.14` 滚动容器彻底展开开关
+
+- 用户选项 `thoroughScrollContainerExpansion`（默认 false）：false=rc.13 续页；true=rc.12 原地展开内部滚动面板并释放全部溢出文字（DOM 采集后还原，warnings 记录数量）。
+- 版本四处同步 `0.4.0-rc.14` / `versionCode=54`；新增 JS 回归 4 项，TAP 387/387；JVM Core 139（1 skip）/Bridge 43/App 8；本机构建 APK 与脚本见 README §1.25。

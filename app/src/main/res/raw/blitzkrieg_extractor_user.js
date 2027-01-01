@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.4.0-rc.13
+// @version      0.4.0-rc.14
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -2127,6 +2127,192 @@
           try {
             if (item.value === null) item.element.removeAttribute(item.name);
             else item.element.setAttribute(item.name, item.value);
+          } catch (e) {
+          }
+        }
+      }
+    };
+  }
+  function expandScrollablePanelsForCapture(document2) {
+    const view = document2.defaultView;
+    const body = document2.body;
+    const root = document2.documentElement;
+    if (!view || !body || !root) return { count: 0, restore() {
+    } };
+    const computed = (element) => {
+      try {
+        return view.getComputedStyle(element);
+      } catch (e) {
+        return null;
+      }
+    };
+    const rootStyle = computed(root);
+    const bodyStyle = computed(body);
+    if (!rootStyle || !bodyStyle) return { count: 0, restore() {
+    } };
+    const clipped = (style) => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
+    if (clipped(rootStyle) || clipped(bodyStyle)) return { count: 0, restore() {
+    } };
+    const saved = [];
+    const remembered = /* @__PURE__ */ new Set();
+    const remember = (element) => {
+      if (!(element instanceof view.HTMLElement)) return null;
+      const html = element;
+      if (!remembered.has(html)) {
+        remembered.add(html);
+        saved.push({
+          element: html,
+          style: html.getAttribute("style"),
+          scrollTop: typeof html.scrollTop === "number" ? html.scrollTop : 0,
+          scrollLeft: typeof html.scrollLeft === "number" ? html.scrollLeft : 0
+        });
+      }
+      return html;
+    };
+    const setImportant = (element, properties) => {
+      const html = remember(element);
+      if (!html || !html.style) return;
+      for (const [name, value] of Object.entries(properties)) html.style.setProperty(name, value, "important");
+    };
+    const isFixed = (element) => {
+      let current = element;
+      while (current && current !== body) {
+        const style = computed(current);
+        if (style && style.position === "fixed") return true;
+        current = current.parentElement;
+      }
+      return false;
+    };
+    const candidates = Array.from(body.querySelectorAll("*")).filter((element) => {
+      const tag = element.tagName.toUpperCase();
+      if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO"].includes(tag)) return false;
+      if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
+      if (element.getAttribute(EXPAND_ATTR) !== null) return false;
+      const style = computed(element);
+      if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed" || isFixed(element)) return false;
+      const overflowY = style.overflowY || style.overflow || "";
+      if (!/(auto|scroll|overlay)/.test(overflowY)) return false;
+      const width = element.clientWidth || 0;
+      const height = element.clientHeight || 0;
+      const scrollHeight = element.scrollHeight || 0;
+      if (width < 160 || height < 100) return false;
+      if (!(scrollHeight > height + 60 && scrollHeight >= height * 1.12 && scrollHeight <= height * 6 + 400)) return false;
+      let text = "";
+      try {
+        text = (element.innerText || element.textContent || "").trim();
+      } catch (e) {
+        text = (element.textContent || "").trim();
+      }
+      return text.length >= 80;
+    });
+    const processed = [];
+    let count = 0;
+    for (const panel of candidates) {
+      if (processed.some((done) => done.contains(panel) || panel.contains(done))) continue;
+      const panelStyle = computed(panel);
+      if (!panelStyle) continue;
+      const panelRect = panel.getBoundingClientRect();
+      const viewScrollY = view.scrollY || 0;
+      const oldTop = panelRect.top + viewScrollY;
+      const oldBottom = panelRect.bottom + viewScrollY;
+      const oldHeight = panel.clientHeight || 0;
+      const targetHeight = Math.max(oldHeight, panel.scrollHeight || 0);
+      const delta = targetHeight - oldHeight;
+      if (delta < 20) continue;
+      const others = Array.from(body.querySelectorAll("*")).filter((other) => {
+        if (other === panel || other === body || other === root || panel.contains(other) || other.contains(panel)) return false;
+        const tag = other.tagName.toUpperCase();
+        if (["SCRIPT", "STYLE", "NOSCRIPT", "HTML", "HEAD"].includes(tag)) return false;
+        if (other.matches(OWN_UI) || other.closest(OWN_UI)) return false;
+        const style = computed(other);
+        if (!style || style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0 || style.position !== "absolute" || isFixed(other)) return false;
+        const rect = other.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return false;
+        const hOverlap = Math.min(rect.right, panelRect.right) - Math.max(rect.left, panelRect.left);
+        return hOverlap > 0.5;
+      });
+      const backdrop = [];
+      const shifted = [];
+      for (const other of others) {
+        const rect = other.getBoundingClientRect();
+        const top = rect.top + viewScrollY;
+        const style = computed(other);
+        if (!style) continue;
+        const containsPanel = rect.left <= panelRect.left + 24 && rect.right >= panelRect.right - 24 && top <= oldTop + 48 && rect.bottom + viewScrollY >= oldBottom - 24;
+        let hasText = false;
+        try {
+          hasText = (other.innerText || "").trim().length > 0;
+        } catch (e) {
+          hasText = (other.textContent || "").trim().length > 0;
+        }
+        const background = style.backgroundImage && style.backgroundImage !== "none" || Boolean(androidColorOrNull(style.backgroundColor));
+        if (containsPanel && !hasText && background) {
+          backdrop.push(other);
+          continue;
+        }
+        if (top >= oldBottom - 90 && !hasText) {
+          shifted.push(other);
+          continue;
+        }
+        if (top >= oldBottom - 90) shifted.push(other);
+      }
+      try {
+        setImportant(panel, {
+          height: `${targetHeight}px`,
+          "max-height": "none",
+          overflow: "visible",
+          "overflow-x": "visible",
+          "overflow-y": "visible"
+        });
+        const htmlPanel = remember(panel);
+        if (htmlPanel) htmlPanel.scrollTop = 0;
+        for (const shell of backdrop) {
+          const style = computed(shell);
+          const rect = shell.getBoundingClientRect();
+          if (!style) continue;
+          const properties = { height: `${rect.height + delta}px` };
+          if ((style.backgroundImage || "").includes("url(")) properties["background-size"] = "100% 100%";
+          setImportant(shell, properties);
+        }
+        for (const item of shifted) {
+          if (shifted.some((other) => other !== item && other.contains(item))) continue;
+          if (backdrop.some((shell) => shell.contains(item))) continue;
+          const style = computed(item);
+          if (!style) continue;
+          const topValue = Number.parseFloat(style.top);
+          if (Number.isFinite(topValue)) {
+            setImportant(item, { top: `${topValue + delta}px` });
+            continue;
+          }
+          const bottomValue = Number.parseFloat(style.bottom);
+          if (Number.isFinite(bottomValue)) {
+            setImportant(item, { bottom: `${bottomValue - delta}px` });
+            continue;
+          }
+          setImportant(item, { transform: `translateY(${delta}px)` });
+        }
+        processed.push(panel);
+        count++;
+      } catch (e) {
+      }
+    }
+    void body.getBoundingClientRect();
+    let restored = false;
+    return {
+      count,
+      restore: () => {
+        if (restored) return;
+        restored = true;
+        for (let index = saved.length - 1; index >= 0; index--) {
+          const item = saved[index];
+          try {
+            if (item.style === null) item.element.removeAttribute("style");
+            else item.element.setAttribute("style", item.style);
+          } catch (e) {
+          }
+          try {
+            item.element.scrollTop = item.scrollTop;
+            item.element.scrollLeft = item.scrollLeft;
           } catch (e) {
           }
         }
@@ -6838,12 +7024,19 @@ ${JSON.stringify(items)}`;
       return await withExpandedPage(document2, async (expanded) => {
         const railExpansion = expanded ? { count: 0, restore() {
         } } : linearizeHorizontalRailsForCapture(document2);
-        const panelContinuation = appendScrollPanelContinuationsForCapture(document2);
+        const thoroughExpansion = options.thoroughScrollContainerExpansion === true ? expandScrollablePanelsForCapture(document2) : null;
+        const panelContinuation = thoroughExpansion ? { count: 0, forcedBreaks: [], losses: [], restore() {
+        } } : appendScrollPanelContinuationsForCapture(document2);
         try {
           const width = capturePageWidth(document2);
-          return await captureStructuredDocumentExpanded(document2, options, expanded, width, fontPreload, panelContinuation.forcedBreaks, panelContinuation.losses);
+          const result = await captureStructuredDocumentExpanded(document2, options, expanded, width, fontPreload, panelContinuation.forcedBreaks, panelContinuation.losses);
+          if (thoroughExpansion && thoroughExpansion.count > 0) {
+            result.warnings.push(`\u5DF2\u6309\u8BBE\u7F6E\u5F7B\u5E95\u5C55\u5F00 ${thoroughExpansion.count} \u4E2A\u5185\u90E8\u6EDA\u52A8\u5BB9\u5668\uFF08\u539F\u5730\u5C55\u5F00\u5230\u5B8C\u6574\u5185\u5BB9\u9AD8\u5EA6\uFF0C\u5E95\u90E8\u7EDD\u5BF9\u5B9A\u4F4D\u88C5\u9970\u6309\u4F4D\u79FB\u4E0B\u79FB\u3001\u80CC\u666F\u58F3\u540C\u6B65\u62C9\u9AD8\uFF1B\u91C7\u96C6\u540E\u5DF2\u8FD8\u539F DOM\uFF09`);
+          }
+          return result;
         } finally {
           panelContinuation.restore();
+          thoroughExpansion == null ? void 0 : thoroughExpansion.restore();
           railExpansion.restore();
         }
       });
@@ -10722,8 +10915,9 @@ ${JSON.stringify(l.fragments)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.4.0-rc.13";
+  var SCRIPT_VERSION = "0.4.0-rc.14";
   var MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
+  var THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY = "thoroughScrollContainerExpansion";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
   var STYLE_ID = "pdf-blitzkrieg-style";
   var IMAGE_CONCURRENCY = 4;
@@ -10732,6 +10926,9 @@ ${JSON.stringify(l.fragments)}`;
   var IMAGE_BUDGET_MS = 9e4;
   var TOTAL_BUDGET_MS = 8 * 6e4;
   var menusRegistered = false;
+  function thoroughScrollContainerExpansionEnabled() {
+    return readValue(THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY, false) === true;
+  }
   function layoutMode() {
     const saved = readValue("layoutMode", "structured");
     return saved === "article" || saved === "visual-complete" ? saved : "structured";
@@ -11178,6 +11375,11 @@ ${JSON.stringify(l.fragments)}`;
           alert("\u5DF2\u9009\u62E9\u5C55\u5F00\u5168\u90E8\u9759\u6001\u6298\u53E0\u5165\u53E3\uFF08\u4EC5\u9650\u9759\u6001\u89C4\u5219\uFF0C\u4E0D\u6267\u884C\u7F51\u9875\u811A\u672C\u4EA4\u4E92\uFF09");
         } else alert("\u8F93\u5165\u65E0\u6548\uFF0C\u672A\u4FEE\u6539\u53EF\u89C1\u6001\u7B56\u7565");
       });
+      GM_registerMenuCommand("\u6EDA\u52A8\u5BB9\u5668\u5F7B\u5E95\u5C55\u5F00\uFF1A\u5F00\u5173\uFF08\u9ED8\u8BA4\u5173\u95ED\uFF0C\u70B9\u51FB\u5207\u6362\uFF09", () => {
+        const next = !thoroughScrollContainerExpansionEnabled();
+        writeValue(THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY, next);
+        alert(next ? "\u5DF2\u5F00\u542F\u201C\u5F7B\u5E95\u5C55\u5F00\u9875\u9762\u4E2D\u7684\u6EDA\u52A8\u5BB9\u5668\u201D\uFF1A\u8BED\u4E49\u6A21\u5F0F\u751F\u6210 PDF \u65F6\uFF0C\u9047\u5230\u5185\u90E8 overflow:auto/scroll \u6EDA\u52A8\u9762\u677F\u4F1A\u539F\u5730\u5C55\u5F00\u5230\u5B8C\u6574\u5185\u5BB9\u9AD8\u5EA6\uFF08scrollHeight\uFF09\uFF0C\u540C\u6B65\u62C9\u9AD8\u80CC\u666F\u58F3\u5E76\u6309\u4F4D\u79FB\u4E0B\u63A8\u5E95\u90E8\u7EDD\u5BF9\u5B9A\u4F4D\u88C5\u9970/\u9875\u811A\uFF0C\u653E\u51FA\u5F53\u524D\u88AB\u88C1\u526A\u7684\u5168\u90E8\u6EA2\u51FA\u6587\u5B57\uFF1B\u4EE3\u4EF7\u662F\u9875\u9762\u603B\u9AD8\u589E\u5927\u3001\u53EF\u80FD\u89E6\u53D1\u6574\u9875\u7B49\u6BD4\u7F29\u5C0F\u53CA\u80CC\u666F\u62C9\u4F38\uFF08rc.12 \u884C\u4E3A\uFF09\uFF0C\u91C7\u96C6\u7ED3\u675F\u540E\u6062\u590D\u539F\u7F51\u9875 DOM\u3002" : "\u5DF2\u5173\u95ED\u201C\u5F7B\u5E95\u5C55\u5F00\u9875\u9762\u4E2D\u7684\u6EDA\u52A8\u5BB9\u5668\u201D\uFF1A\u6062\u590D\u9ED8\u8BA4 rc.13 \u884C\u4E3A\u2014\u2014\u7B2C 1 \u9875\u4FDD\u6301\u5F53\u524D\u5C4F\u5E55\u53EF\u89C1\u5E03\u5C40\u4E0D\u53D8\uFF0C\u9690\u85CF\u7684\u6EDA\u52A8\u5185\u5BB9\u4EE5\u7EED\u9875\u514B\u9686\u8FFD\u52A0\u5230\u5206\u9875\u70B9\u4E4B\u540E\uFF0C\u4E0D\u62C9\u4F38\u80CC\u666F\u3001\u4E0D\u79FB\u4F4D\u5730\u6807\u3002");
+      });
       GM_registerMenuCommand("\u5E7F\u8272\u57DF\uFF0FICC \u8272\u5F69\u7B56\u7565\u8BF4\u660E", () => {
         alert("\u9ED8\u8BA4\u8272\u5F69\u7B56\u7565\uFF08Q7\uFF09\uFF1A\u7EDF\u4E00\u6309 sRGB \u8F93\u51FA\uFF08\u63A2\u9488 6/6 \u53E3\u5F84\uFF09\uFF0C\u68C0\u6D4B\u5230 display-p3/rec2020 \u65F6\u63D0\u793A\u5E76\u5728 losses \u4E2D\u843D L2 \u5BBD\u8272\u57DF\u8D26\u672C\uFF08WIDE_GAMUT_L2\uFF09\u3002\n\n\u5E7F\u8272\u57DF/ICC \u6355\u83B7\u5165\u53E3\u5F53\u524D\u672A\u5F00\u653E\uFF1A\u6309 Q7 \u62CD\u677F\uFF0C\u5FC5\u987B\u7B49\u76EE\u6807\u771F\u673A\u4E0E\u76EE\u6807\u9605\u8BFB\u5668\u9A8C\u8BC1\u901A\u8FC7\uFF08\u5F53\u524D\u8BBE\u5907\u77E9\u9635\u4E3A NOT_RUN\uFF09\u540E\u624D\u5F00\u653E\uFF0C\u672C\u83DC\u5355\u4E0D\u4F1A\u9759\u9ED8\u542F\u7528\u672A\u7ECF\u8BC1\u5B9E\u7684\u80FD\u529B\u3002");
       });
@@ -11373,6 +11575,7 @@ ${JSON.stringify(l.fragments)}`;
             const ratio = geometry.contentRatio;
             const envelopeStrategy = readValue("envelopeStrategy", "document") === "viewport-sequence" ? "viewport-sequence" : "document";
             const interactionState = readValue("interactionState", "visible") === "expand-all" ? "expand-all" : "visible";
+            const thoroughScrollContainerExpansion = thoroughScrollContainerExpansionEnabled();
             let activeRiskRecord = {
               riskFeatures: [],
               promptShown: false,
@@ -11493,6 +11696,7 @@ ${JSON.stringify(l.fragments)}`;
                 contentRatio: ratio,
                 envelopeStrategy,
                 interactionState,
+                thoroughScrollContainerExpansion,
                 riskRecord: activeRiskRecord
               });
               if (!structured.contract.pages.length) throw new Error("EMPTY_PAGE");
@@ -11840,7 +12044,7 @@ ${JSON.stringify(l.fragments)}`;
         case "TRUSTED_SURFACE_UNAVAILABLE":
           return "\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u53D7\u4FE1\u4EFB\u6805\u683C\u622A\u56FE\u9762\uFF0C\u4E0D\u80FD\u627F\u8BFA U_ref \u89C6\u89C9\u539F\u6837\uFF1A\u8BF7\u5728\u6269\u5C55/\u8C03\u8BD5\u534F\u8BAE\u5165\u53E3\u4F7F\u7528\uFF0C\u6216\u663E\u5F0F\u6539\u9009\u8BED\u4E49\u6A21\u5F0F";
         case "UNSUPPORTED_CONTRACT_VERSION":
-          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.13 \u53CA\u4EE5\u4E0A";
+          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.14 \u53CA\u4EE5\u4E0A";
         default:
           return `\u751F\u6210\u5931\u8D25\uFF1A${code.slice(0, 90)}`;
       }

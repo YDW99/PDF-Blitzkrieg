@@ -8,6 +8,7 @@ import {
   capturePageWidth,
   contentClipBox,
   appendScrollPanelContinuationsForCapture,
+  expandScrollablePanelsForCapture,
   visibleAriaHiddenTickerText,
   detectAriaHiddenContentTrap,
   expandClosedDetailsForCapture,
@@ -3187,12 +3188,23 @@ export async function captureStructuredDocument(document: Document, options: Cap
     // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
     return await withExpandedPage(document, async (expanded) => {
       const railExpansion = expanded ? { count: 0, restore() {} } : linearizeHorizontalRailsForCapture(document);
-      const panelContinuation = appendScrollPanelContinuationsForCapture(document);
+      // v0.4.0-rc.14 toggle: thorough in-place expansion (rc.12) vs screen-faithful continuation pages (rc.13 default).
+      const thoroughExpansion = options.thoroughScrollContainerExpansion === true
+        ? expandScrollablePanelsForCapture(document)
+        : null;
+      const panelContinuation = thoroughExpansion
+        ? { count: 0, forcedBreaks: [] as number[], losses: [] as LossItem[], restore() {} }
+        : appendScrollPanelContinuationsForCapture(document);
       try {
         const width = capturePageWidth(document);
-        return await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload, panelContinuation.forcedBreaks, panelContinuation.losses);
+        const result = await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload, panelContinuation.forcedBreaks, panelContinuation.losses);
+        if (thoroughExpansion && thoroughExpansion.count > 0) {
+          result.warnings.push(`已按设置彻底展开 ${thoroughExpansion.count} 个内部滚动容器（原地展开到完整内容高度，底部绝对定位装饰按位移下移、背景壳同步拉高；采集后已还原 DOM）`);
+        }
+        return result;
       } finally {
         panelContinuation.restore();
+        thoroughExpansion?.restore();
         railExpansion.restore();
       }
     });

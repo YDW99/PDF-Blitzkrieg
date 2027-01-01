@@ -8,8 +8,8 @@ android {
         applicationId = "dev.pdfblitzkrieg"
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
-        versionName = "0.4.0-rc.13"
+        versionCode = 54
+        versionName = "0.4.0-rc.14"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
