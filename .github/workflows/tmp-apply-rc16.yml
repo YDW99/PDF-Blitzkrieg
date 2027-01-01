@@ -1,0 +1,28 @@
+name: tmp-apply-rc16
+on:
+  push:
+    branches: [feat/v0.4.0]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'TMP_APPLY_RC16')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply rc.16 patch and rebuild userscript
+        run: |
+          curl -fsSL 'https://aka.doubaocdn.com/s/APYhb1k7CZ' | gzip -dc > /tmp/rc16.patch
+          git apply --binary /tmp/rc16.patch
+          cd userscript && npm ci && npm run build
+          cp dist/Blitzkrieg-Extractor.user.js ../app/src/main/res/raw/blitzkrieg_extractor_user.js
+          cd ..
+          git rm -q .github/workflows/tmp-apply-rc16.yml
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'fix(v0.4.0): resolve rc.15 residual defects (rc.16)'
+          git push origin HEAD:feat/v0.4.0
