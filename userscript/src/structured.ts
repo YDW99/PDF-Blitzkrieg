@@ -22,7 +22,7 @@ import {
   visibleTextParent,
   withExpandedPage,
 } from "./visual";
-import type { CaptureOptions, ElementClipBox, VisualSlice } from "./visual";
+import type { CaptureOptions, ElementClipBox, ScrollPanelContinuation, ScrollablePanelExpansion, VisualSlice } from "./visual";
 import {
   DEFAULT_H_CAP, DEFAULT_P_CAP, applyCssTextTransform, buildDefaultEnvelope,
   cleanSingleLine, finalizeLosses, fingerprintText, normalizeFontGlyphs, normalizeHttpUrl, normalizeLinkActionUri, safeSourceUrl,
@@ -42,7 +42,12 @@ const MAX_TOTAL_IMAGE_CHARS = 44 * 1024 * 1024;
 const MAX_STRUCTURED_LINKS = 10_000;
 export const MAX_STRUCTURED_LINKS_PER_PAGE = 1_000;
 const MAX_STRUCTURED_FRAGMENTS = 30_000;
+// Final per-link fragment hard cap matches Kotlin Contract.kt (64) and is enforced after merge.
 const MAX_LINK_FRAGMENTS_PER_LINK = 64;
+// OP-1.6: pre-merge raw fragment cap widened 8x so overlapping/near-duplicate blocks are not
+// truncated before mergeOverlapping gets a chance to union them. The merged result is still
+// sliced to MAX_LINK_FRAGMENTS_PER_LINK (64), so the native 64-fragment rejection can never fire.
+const MAX_RAW_LINK_FRAGMENTS_PER_LINK = MAX_LINK_FRAGMENTS_PER_LINK * 8;
 const MAX_STRUCTURED_DESTINATIONS = 5_000;
 export const MAX_STRUCTURED_DESTINATIONS_PER_PAGE = 500;
 const MAX_LINK_URI_CHARS = 8_192;
@@ -230,7 +235,10 @@ function evaluateSliceCandidate(top: number, rawEnd: number, isFinal: boolean, a
   const minFillPen = r < cfg.minFill ? (cfg.minFill - r) * 26 : 0;
   const tinyPen = isFinal && h < cfg.tinySlice && top > 0 ? 0.8 : 0;
   const pagePen = isFinal ? 0.3 : 1.0;
-  const forced = !isFinal && (sc.cuts || textCut || !cfg.sortedSet.has(end));
+  // OP-1.2: a candidate end that is not itself a sorted text boundary is a normal DP position
+  // (e.g. an ideal-height grid edge), not a forced split. Only a protected soft span or a crossed
+  // text line forces the cut; forcing every non-sorted end manufactured blank-page tails.
+  const forced = !isFinal && (sc.cuts || textCut);
   return { end, cost: textPenalty + softPenalty + under + over + minFillPen + tinyPen + pagePen + breakPenalty, forced };
 }
 
@@ -597,6 +605,12 @@ export interface StructuredLinkPages {
   truncated: boolean;
   /** Unique captured links that produced at least one emitted fragment (comment #18). */
   placedCount: number;
+  /**
+   * OP-1.6: input links not placed because of a global/per-page budget (remaining anchors after
+   * the global link cap break, plus links blocked by fragment/page budget). Used by the main flow
+   * to emit an exact-count summary LINK_SKIPPED; never double-counts placed links.
+   */
+  droppedByBudgetCount: number;
 }
 
 /**
@@ -868,16 +882,22 @@ export function layoutStructuredLinks(
     }
     return result;
   };
-  if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0, placedCount: 0 };
+  if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0, placedCount: 0, droppedByBudgetCount: 0 };
   let truncated = false;
   let linkCount = 0;
   let fragmentCount = 0;
   let placedCount = 0;
+  let droppedByBudgetCount = 0;
   const seenKeys = slices.map(() => new Set<string>());
   for (let li = 0; li < captured.length; li++) {
     if ((li & 63) === 0) check();
     const link = captured[li];
-    if (linkCount >= MAX_STRUCTURED_LINKS) { truncated = true; break; }
+    if (linkCount >= MAX_STRUCTURED_LINKS) {
+      truncated = true;
+      // OP-1.6: remaining input links were never visited due to the global link cap.
+      droppedByBudgetCount += captured.length - li;
+      break;
+    }
     const fragments = slices.map(() => [] as SourceRect[]);
     for (const fragment of link.fragments) {
       if (![fragment.x, fragment.y, fragment.width, fragment.height].every(Number.isFinite) || fragment.width <= 0 || fragment.height <= 0) continue;
@@ -889,7 +909,9 @@ export function layoutStructuredLinks(
         const bottom = Math.min(slice.top + slice.height, fragment.y + fragment.height);
         // Drop sub-pixel boundary slivers created by slicing; native also enforces pt thresholds.
         if (right - left < 1 || bottom - top < 1) continue;
-        if (fragments[index].length >= MAX_LINK_FRAGMENTS_PER_LINK || fragmentCount >= MAX_STRUCTURED_FRAGMENTS) {
+        // OP-1.6: only the per-link raw cap applies here. The global fragment budget is checked
+        // after merge/dedup and only incremented for fragments actually pushed.
+        if (fragments[index].length >= MAX_RAW_LINK_FRAGMENTS_PER_LINK) {
           truncated = true;
           continue;
         }
@@ -897,25 +919,38 @@ export function layoutStructuredLinks(
           x: rounded(left), y: rounded(top - slice.top),
           width: rounded(right - left), height: rounded(bottom - top),
         });
-        fragmentCount++;
       }
     }
     let linkPlaced = false;
+    let budgetBlocked = false;
     fragments.forEach((rawItems, index) => {
       if (!rawItems.length) return;
       const merged = mergeOverlapping(rawItems);
       if (merged.length > MAX_LINK_FRAGMENTS_PER_LINK) truncated = true;
       const items = merged.slice(0, MAX_LINK_FRAGMENTS_PER_LINK);
       if (!items.length) return;
-      if (linkCount >= MAX_STRUCTURED_LINKS || links[index].length >= MAX_STRUCTURED_LINKS_PER_PAGE) { truncated = true; return; }
+      if (linkCount >= MAX_STRUCTURED_LINKS || links[index].length >= MAX_STRUCTURED_LINKS_PER_PAGE) {
+        truncated = true;
+        budgetBlocked = true;
+        return;
+      }
       const key = `${JSON.stringify(link.action)}\n${JSON.stringify(items)}`;
       if (seenKeys[index].has(key)) return;
+      // OP-1.6: global fragment budget is enforced only for the deduped, final fragment set that
+      // is actually pushed; duplicate/overlapping fragments no longer consume the budget.
+      if (fragmentCount + items.length > MAX_STRUCTURED_FRAGMENTS) {
+        truncated = true;
+        budgetBlocked = true;
+        return;
+      }
       seenKeys[index].add(key);
       links[index].push({ fragments: items, action: link.action, description: link.description });
       linkPlaced = true;
       linkCount++;
+      fragmentCount += items.length;
     });
     if (linkPlaced) placedCount++;
+    else if (budgetBlocked) droppedByBudgetCount++;
   }
 
   let placedDestinations = 0;
@@ -942,7 +977,7 @@ export function layoutStructuredLinks(
     links[index] = links[index].filter(link => link.action.type !== "goto" || keptDestinationIds.has(link.action.destination));
     if (links[index].length !== before) truncated = true;
   }
-  return { links, destinations, truncated, placedCount };
+  return { links, destinations, truncated, placedCount, droppedByBudgetCount };
 }
 
 interface CollectedLinks {
@@ -1013,8 +1048,32 @@ export function collectStructuredLinks(
   };
   let fragments = 0;
   const documentUrl = new URL(document.location?.href || document.baseURI);
+  // OP-1.5: lazy id->element map inside continuation clones. The clones keep their original ids
+  // (cloneNode(true) does not strip them), so getElementById returns the off-screen original; for
+  // semantic capture we resolve to the clone's geometry. Scan capped at 50,000 nodes.
+  let continuationIdMap: Map<string, Element> | null = null;
+  const getContinuationIdMap = (): Map<string, Element> => {
+    if (continuationIdMap) return continuationIdMap;
+    const map = new Map<string, Element>();
+    if (options.preferContinuationTargets) {
+      let scanned = 0;
+      const clones = document.querySelectorAll('[data-pdf-blitzkrieg-continuation="1"]');
+      for (const clone of Array.from(clones)) {
+        if (scanned >= 50_000) break;
+        const nodes: Element[] = [clone, ...Array.from(clone.querySelectorAll("[id]"))];
+        for (const node of nodes) {
+          if (scanned++ >= 50_000) break;
+          const id = node.id;
+          if (id && !map.has(id)) map.set(id, node);
+        }
+      }
+    }
+    continuationIdMap = map;
+    return map;
+  };
   const anchors = Array.from(document.querySelectorAll("a[href]"));
-  for (const item of anchors) {
+  for (let ai = 0; ai < anchors.length; ai++) {
+    const item = anchors[ai];
     checkpoint(options);
     const anchor = item as HTMLAnchorElement;
     if (options.omitElements?.has(anchor)) { noteSkip("anchor omitted with overlapping fixed overlay", anchor); continue; }
@@ -1025,7 +1084,15 @@ export function collectStructuredLinks(
     // pointer-events:none only changes web hit-testing; the printed link glyphs are still visible,
     // so the PDF annotation must stay clickable. Explicit aria-disabled is still respected.
     if (anchor.getAttribute("aria-disabled") === "true") { noteSkip("anchor aria-disabled", anchor); continue; }
-    if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) { truncated = true; break; }
+    if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) {
+      truncated = true;
+      // OP-1.6: in the semantic ledger, every unvisited anchor past the collection budget is
+      // accounted once (detail cap collapses to O(1) overflow count), so placed+skipped covers all.
+      if (options.semanticLinkLedger) {
+        for (let ri = ai + 1; ri < anchors.length; ri++) noteSkip("link collection budget reached", anchors[ri]);
+      }
+      break;
+    }
     try {
       const raw = anchor.getAttribute("href")?.trim() || "";
       // Internal spaces are legal in HTML href values (e.g. Google Maps links such as
@@ -1043,15 +1110,24 @@ export function collectStructuredLinks(
       const url = new URL(raw, document.baseURI);
       let action: StructuredAction;
       // Same-document fragments may omit the page's query string (e.g. ?utm_source=…): compare
-      // origin + pathname (or a raw "#fragment" href), otherwise the link becomes an external URI
-      // that reloads the website instead of jumping inside the PDF.
+      // origin + pathname. In semantic mode the raw "#" short-circuit is removed so a <base> that
+      // points elsewhere makes "#sec" resolve to an external URI (p_link_base); legacy mode keeps
+      // the raw fragment shortcut for backwards compatibility.
       const sameDocumentTarget = url.hash.length > 1 && (
-        raw.startsWith("#") || (url.origin === documentUrl.origin && url.pathname === documentUrl.pathname)
+        options.semanticLinkLedger
+          ? (url.origin === documentUrl.origin && url.pathname === documentUrl.pathname)
+          : (raw.startsWith("#") || (url.origin === documentUrl.origin && url.pathname === documentUrl.pathname))
       );
       if (sameDocumentTarget) {
         let id: string;
         try { id = decodeURIComponent(url.hash.slice(1)); } catch { noteSkip("malformed fragment percent-encoding", anchor); continue; }
-        const target = document.getElementById(id) || Array.from(document.getElementsByName(id))[0];
+        let target: Element | null = document.getElementById(id) || Array.from(document.getElementsByName(id))[0];
+        // OP-1.5: semantic capture prefers a continuation clone carrying the same id when one exists,
+        // so the destination y matches the continuation page instead of the off-screen original panel.
+        if (options.preferContinuationTargets) {
+          const cloned = getContinuationIdMap().get(id);
+          if (cloned) target = cloned;
+        }
         // Empty <a id="fn1"></a> markers have a zero-area box but a valid y coordinate; only a
         // missing target or non-finite destination is rejected (final bounds are filtered later).
         if (!target) { noteSkip("internal link target missing", anchor); continue; }
@@ -3274,14 +3350,18 @@ export async function captureStructuredDocument(document: Document, options: Cap
     // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
     return await withExpandedPage(document, async (expanded) => {
       const railExpansion = expanded ? { count: 0, restore() {} } : linearizeHorizontalRailsForCapture(document);
-      // Toggle: thorough in-place panel expansion vs screen-faithful continuation pages.
-      const thoroughExpansion = options.thoroughScrollContainerExpansion === true
-        ? expandScrollablePanelsForCapture(document)
-        : null;
-      const panelContinuation = thoroughExpansion
-        ? { count: 0, forcedBreaks: [] as number[], losses: [] as LossItem[], restore() {} }
-        : appendScrollPanelContinuationsForCapture(document);
+      // OP-1.5: create both expansions inside the try so a throw still runs every restore in finally.
+      let thoroughExpansion: ScrollablePanelExpansion | null = null;
+      let panelContinuation: ScrollPanelContinuation | null = null;
       try {
+        // Toggle: thorough in-place panel expansion vs screen-faithful continuation pages.
+        thoroughExpansion = options.thoroughScrollContainerExpansion === true
+          ? expandScrollablePanelsForCapture(document)
+          : null;
+        // OP-1.5: always run continuation append. Panels expanded in place are set to overflow-y:visible
+        // and are skipped by append's own filter, so the two paths do not double-expand; panels that fail
+        // in-place expansion (e.g. short text) still get ledger entries or continuation pages.
+        panelContinuation = appendScrollPanelContinuationsForCapture(document);
         const width = capturePageWidth(document);
         const result = await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload, panelContinuation.forcedBreaks, panelContinuation.losses);
         if (thoroughExpansion && thoroughExpansion.count > 0) {
@@ -3289,7 +3369,7 @@ export async function captureStructuredDocument(document: Document, options: Cap
         }
         return result;
       } finally {
-        panelContinuation.restore();
+        panelContinuation?.restore();
         thoroughExpansion?.restore();
         railExpansion.restore();
       }
@@ -3318,6 +3398,16 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   let measuredHeight = expanded
     ? Math.max(document.documentElement.scrollHeight, bodyRect.bottom + view.scrollY)
     : Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY);
+  // OP-1.5: continuation clones are position:absolute and may not expand body.scrollHeight, so
+  // always fold their document-space bottom into the measured height even when body already reports
+  // a non-zero value. Scope to the dedicated continuation attribute; ordinary absolute layers are
+  // intentionally not absorbed.
+  for (const clone of document.querySelectorAll('[data-pdf-blitzkrieg-continuation="1"]')) {
+    const cr = (clone as Element).getBoundingClientRect();
+    if (cr.width > 0 || cr.height > 0) {
+      measuredHeight = Math.max(measuredHeight, cr.bottom + view.scrollY);
+    }
+  }
   if (!(measuredHeight >= 1)) {
     measuredHeight = Math.max(document.documentElement.scrollHeight || 0, document.documentElement.getBoundingClientRect().height || 0);
   }
@@ -5073,6 +5163,24 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // at the constant width scale, so a slice taller than this would either shrink that page or clip.
   // Keep a 0.5px bottom margin for Float32 conversions and pt/CSS rounding.
   const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.5) * 1000) / 1000);
+  // OP-1.7: keep visible table rows atomic so a cell/row never splits across a slice boundary.
+  // Scan up to 10,000 <tr>, collect at most 5,000, accept heights 10px .. 60% of the ideal slice
+  // height, and drop hidden rows, OWN_UI chrome, fixed-position rows and omitted overlays.
+  const tableRowKeepSpans: Array<{ top: number; bottom: number; atomic?: boolean }> = [];
+  const trCandidates = Array.from(document.body.querySelectorAll("tr")).slice(0, 10_000);
+  for (const el of trCandidates) {
+    if (tableRowKeepSpans.length >= 5_000) break;
+    if (options.omitElements?.has(el) || el.matches(OWN_UI) || el.closest(OWN_UI)) continue;
+    if (isInFixedTree(el, view)) continue;
+    const rowStyle = view.getComputedStyle(el);
+    if (!rowStyle || rowStyle.display === "none" || rowStyle.visibility === "hidden" || Number.parseFloat(rowStyle.opacity || "1") === 0) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.height < 10 || rect.height > sliceIdealHeight * 0.6) continue;
+    const top = Math.max(0, Math.min(plannedSourceHeight, rect.top + view.scrollY));
+    const bottom = Math.max(0, Math.min(plannedSourceHeight, rect.bottom + view.scrollY));
+    if (bottom - top < 10) continue;
+    tableRowKeepSpans.push({ top: rounded(top), bottom: rounded(bottom), atomic: true });
+  }
   const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter(b => b > 0 && b < plannedSourceHeight), pCap, keepSpans, {
     hardCapHeight: sliceIdealHeight,
     ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
@@ -5080,6 +5188,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     softSpans: [
       ...cardKeepSpans.filter(span => span.top < plannedSourceHeight),
       ...paragraphKeepSpans.filter(span => span.top < plannedSourceHeight && span.bottom - span.top <= sliceIdealHeight * 1.5).map(span => ({ ...span, atomic: true })),
+      ...tableRowKeepSpans.filter(span => span.top < plannedSourceHeight),
       ...formData.items
         .map(item => ({ top: Math.max(0, Math.min(plannedSourceHeight, item.docY)), bottom: Math.max(0, Math.min(plannedSourceHeight, item.docY + item.heightCss)), atomic: true as const }))
         .filter(span => span.bottom - span.top >= 6),
@@ -5124,7 +5233,21 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (link.action.type === "goto" && !inBoundsDestIds.has(link.action.destination)) outOfRangeGotos.push(link);
     else keptCapturedLinks.push(link);
   }
-  const linkLayout = layoutStructuredLinks(keptCapturedLinks, inBoundsDestinations, plan.slices, width, options);
+  // OP-1.6: native StructuredLink fragments must be >=2pt wide and >=3pt tall. In semantic mode
+  // pre-filter sub-threshold links before layout. They remain in keptCapturedLinks so the
+  // eligibleLinks denominator stays based on original candidates; each is recorded as a
+  // non-empty-bbox LINK_SKIPPED loss below.
+  const ptScale = (options.contentWidth && options.contentWidth > 0 ? options.contentWidth : 499) / Math.max(1, width);
+  const ptSkippedLinks: CapturedDocumentLink[] = [];
+  const layoutInput: CapturedDocumentLink[] = [];
+  for (const link of keptCapturedLinks) {
+    const passesPt = !options.semanticLinkLedger || link.fragments.some(
+      f => f.width * ptScale >= 2 && f.height * ptScale >= 3,
+    );
+    if (passesPt) layoutInput.push(link);
+    else ptSkippedLinks.push(link);
+  }
+  const linkLayout = layoutStructuredLinks(layoutInput, inBoundsDestinations, plan.slices, width, options);
   if (truncatedText || laidOut.truncated) warnings.push("可见元素过多或坐标不受支持，结构化内容已按安全上限截断");
   const totalSkippedLinks = collectedLinks.skipped + outOfRangeGotos.length;
   if (totalSkippedLinks) warnings.push(`${totalSkippedLinks} 个无效、不可见、不安全或目标超出捕获范围的链接已跳过`);
@@ -5181,6 +5304,29 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       reason: `Summary entry: ${rest.length} additional goto links omitted because targets lie outside final captured height`,
     });
   }
+  for (const link of ptSkippedLinks.slice(0, 2_000)) {
+    pushLoss({
+      code: "LINK_SKIPPED", count: 1, bbox: link.fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+      mechanism: "M12", severity: "warn",
+      reason: `Link fragment below native pt minimum (>=2pt wide, >=3pt tall; ptScale=${ptScale.toFixed(3)}); omitted before layout`,
+    });
+  }
+  if (ptSkippedLinks.length > 2_000) {
+    const rest = ptSkippedLinks.slice(2_000);
+    pushLoss({
+      code: "LINK_SKIPPED", count: rest.length, bbox: rest[0].fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+      mechanism: "M12", severity: "warn",
+      reason: `Summary entry: ${rest.length} additional links omitted because every fragment is below native pt minimum`,
+    });
+  }
+  if (linkLayout.droppedByBudgetCount > 0) {
+    pushLoss({
+      code: "LINK_SKIPPED", count: linkLayout.droppedByBudgetCount,
+      bbox: { x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, Math.round(Math.min(height, finalHeight))) },
+      mechanism: "M12", severity: "warn",
+      reason: `${linkLayout.droppedByBudgetCount} links could not be placed due to structured link/fragment/page budget (counted once)`,
+    });
+  }
   if (collectedLinks.truncated || linkLayout.truncated) {
     pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M12", reason: "Link/destination budget or cross-slice link layout limit reached" });
   }
@@ -5197,10 +5343,16 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   }
 
   const docHeadings: LayoutHeading[] = [];
-  for (const hEl of Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).slice(0, 2_000)) {
+  // OP-1.4: scan up to 20,000 heading nodes and filter visibility per node; only visible headings
+  // consume the 2,000-entry quota (hidden headings no longer crowd it). Prefer innerText (rendered
+  // visible text) and fall back to textContent when innerText is empty.
+  for (const hEl of Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).slice(0, 20_000)) {
+    if (docHeadings.length >= 2_000) break;
     const r = hEl.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0 || !visibleTextParent(hEl, view, { ignoreAriaHidden })) continue;
-    const text = cleanSingleLine(hEl.textContent || "", 300, "");
+    const inner = (hEl as HTMLElement).innerText || "";
+    const rawText = inner.trim() ? inner : (hEl.textContent || "");
+    const text = cleanSingleLine(rawText, 300, "");
     if (text) docHeadings.push({ level: Number(hEl.tagName[1]), text, y: Math.max(0, r.top + view.scrollY) });
   }
 
@@ -5245,6 +5397,40 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   let outOfBoundsFormFields = 0;
   // #84: unified half-open page ownership [slice.top, nextSlice.top) for every docY (no 0.5px overlap).
   const ownerSliceIndex = (docY: number): number => ownerSliceIndexInSlices(plan.slices, docY);
+  // OP-1.8: collect visible single-select geometry once (document coordinates) and match an
+  // emitted dropdown field to its owning <select> by x/y within 1.5px. Dropdowns are collected
+  // without a parallel element, so this recovers the owner for static-option-text mutual
+  // exclusion. Buckets are keyed by rounded y (±2 rows to absorb 1.5px rounding); each select is
+  // consumed once, giving linear-ish matching instead of an O(D²) full scan per dropdown.
+  const selectGeometry: Array<{ el: HTMLSelectElement; x: number; y: number; consumed: boolean }> = [];
+  for (const sel of Array.from(document.querySelectorAll("select"))) {
+    if (sel.multiple || sel.disabled || sel.closest(OWN_UI)) continue;
+    const r = sel.getBoundingClientRect();
+    if (r.width < 6 || r.height < 6) continue;
+    selectGeometry.push({ el: sel, x: r.left + view.scrollX, y: r.top + view.scrollY, consumed: false });
+  }
+  const selectByYBucket = new Map<number, Array<{ el: HTMLSelectElement; x: number; y: number; consumed: boolean }>>();
+  for (const s of selectGeometry) {
+    const key = Math.round(s.y);
+    const bucket = selectByYBucket.get(key) ?? [];
+    bucket.push(s);
+    selectByYBucket.set(key, bucket);
+  }
+  const matchSelectOwner = (tx: number, ty: number): HTMLSelectElement | null => {
+    const base = Math.round(ty);
+    for (let k = base - 2; k <= base + 2; k++) {
+      const bucket = selectByYBucket.get(k);
+      if (!bucket) continue;
+      for (const s of bucket) {
+        if (s.consumed) continue;
+        if (Math.abs(s.y - ty) <= 1.5 && Math.abs(s.x - tx) <= 1.5) {
+          s.consumed = true;
+          return s.el;
+        }
+      }
+    }
+    return null;
+  };
   const pageBlocks = laidOut.pages.map((rawElements, index) => {
     const slice = plan.slices[index];
     const sliceTop = slice.top, sliceH = slice.height;
@@ -5256,6 +5442,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     }
     const candidateForms: LayoutFormField[] = [];
     const candidateFormEls: Array<HTMLElement | null> = [];
+    // OP-1.8: document-space top-left of each candidate (parallel to candidateForms), used to recover
+    // the owning <select> for dropdowns which are collected without a parallel element.
+    const candidateFormDoc: Array<{ x: number; y: number } | null> = [];
     const namesInSlice = new Set<string>();
     for (let itemIdx = 0; itemIdx < formData.items.length; itemIdx++) {
       const item = formData.items[itemIdx];
@@ -5281,6 +5470,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       const fw = Math.min(Math.max(0.5, width - fx), Math.max(0.5, rounded(ix1 - ix0)));
       candidateForms.push({ ...item.field, name: fname, rect: { x: rounded(fx), y: rounded(localY), width: rounded(fw), height: rounded(localH) } });
       candidateFormEls.push(formData.itemElements[itemIdx] || null);
+      candidateFormDoc.push({ x: rawX, y: item.docY });
     }
     const pageHeadings: LayoutHeading[] = [];
     for (const h of candidateHeadings) {
@@ -5297,16 +5487,27 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       extrasBudgetLeft -= entryBytes;
       pageForms.push(candidateForms[ci]);
       const el = candidateFormEls[ci];
+      let ownerEl: Element | null = el;
+      let fieldValue = "";
       // #147 mutual exclusion removes static text only when it duplicates the emitted field's
       // value. An empty text field/textarea has an empty native /AP; its static text is the
       // placeholder (e.g. Font Awesome "Search 65,928 icons..."), which must remain visible.
       if (el) {
         const tagName = el.tagName;
-        const fieldValue = tagName === "INPUT" || tagName === "TEXTAREA"
+        fieldValue = tagName === "INPUT" || tagName === "TEXTAREA"
           ? ((el as HTMLInputElement | HTMLTextAreaElement).value || "")
           : tagName === "SELECT" ? ((el as HTMLSelectElement).value || "") : "";
-        if (fieldValue.trim()) emittedFieldEls.add(el);
       }
+      // OP-1.8: dropdowns are collected without a parallel element, so recover the owning
+      // <select> by document x/y proximity and prefer the exported field value (candidateForms[].value
+      // is the selected option value) over the live DOM value. Only a non-empty value marks the
+      // owner as emitted; the static option text then drops via the existing mutual-exclusion pass.
+      if (!ownerEl && candidateForms[ci].fieldType === "dropdown") {
+        const coords = candidateFormDoc[ci];
+        if (coords) ownerEl = matchSelectOwner(coords.x, coords.y);
+        if (!fieldValue) fieldValue = candidateForms[ci].value || "";
+      }
+      if (ownerEl && fieldValue.trim()) emittedFieldEls.add(ownerEl);
     }
     // #147: mutual exclusion — static control value text is omitted only when this control's field
     // was actually emitted on this page; dropped fields retain their static text on the page.
@@ -5349,6 +5550,40 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   if (budgetDroppedForms > 0 || budgetDroppedHeadings > 0) {
     warnings.push(`表单/标题 JSON 超出结构化请求预算，已按确定顺序裁剪省略（表单字段 ${budgetDroppedForms} 项、标题 ${budgetDroppedHeadings} 项，PAGE_BUDGET_REACHED，attestation 非 PASS）`);
   }
+
+  // OP-1.3: count zero-element layout pages BEFORE finalizeLosses so each blank slice enters the
+  // loss ledger and attStatus can gate on emptyPages. Per-page detail cap bounds entries; the
+  // remainder is one count-conserving BLANK_PAGE summary with a non-empty document bbox.
+  const BLANK_PAGE_DETAIL_CAP = 2_000;
+  let blankPageDetailCount = 0;
+  const blankPageOverflow: number[] = [];
+  for (let i = 0; i < pageBlocks.length; i++) {
+    const block = pageBlocks[i].blocks[0];
+    if (block.type !== "layout" || block.elements.length !== 0) continue;
+    const slice = plan.slices[i];
+    if (blankPageDetailCount < BLANK_PAGE_DETAIL_CAP) {
+      blankPageDetailCount++;
+      pushLoss({
+        code: "BLANK_PAGE", count: 1,
+        bbox: { x: 0, y: Math.max(0, rounded(slice.top)), width: Math.max(1, rounded(width)), height: Math.max(0.5, rounded(slice.height)) },
+        mechanism: "M6", severity: "warn", sliceIndex: i,
+        reason: "Planned slice contains no display-list elements (blank PDF page)",
+      });
+    } else {
+      blankPageOverflow.push(i);
+    }
+  }
+  const emptyPages = blankPageDetailCount + blankPageOverflow.length;
+  if (blankPageOverflow.length > 0) {
+    const firstOverflow = plan.slices[blankPageOverflow[0]];
+    pushLoss({
+      code: "BLANK_PAGE", count: blankPageOverflow.length,
+      bbox: { x: 0, y: Math.max(0, rounded(firstOverflow.top)), width: Math.max(1, rounded(width)), height: Math.max(0.5, rounded(firstOverflow.height)) },
+      mechanism: "M6", severity: "warn",
+      reason: `Summary: ${blankPageOverflow.length} additional planned slices contain no display-list elements (blank PDF page); per-page BLANK_PAGE detail cap reached`,
+    });
+  }
+
   const finalLosses = finalizeLosses(losses);
   const coverageRatio = height > 0 ? Math.min(1, finalHeight / height) : 1;
   const envelope = buildDefaultEnvelope({
@@ -5367,8 +5602,9 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // Comment #18: numerator is unique captured links actually emitted by linkLayout (after page/total
   // caps and destination closure), not pre-layout kept links and not per-page duplicate entries.
   const linkCoverage = eligibleLinks > 0 ? Math.min(1, linkLayout.placedCount / eligibleLinks) : null;
-  const emptyPages = pageBlocks.reduce((n, pg) => n + (pg.blocks[0].type === "layout" && pg.blocks[0].elements.length === 0 ? 1 : 0), 0);
-  const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 ? "PASS" : "PARTIAL";
+  // OP-1.3: emptyPages was computed before finalizeLosses and already emitted BLANK_PAGE losses.
+  // Gate PASS on it as a double insurance even though finalLosses would already be non-empty.
+  const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 && emptyPages === 0 ? "PASS" : "PARTIAL";
 
   return {
     contract: {

@@ -167,7 +167,12 @@ export function cleanSingleLine(value: string, maxLen = 500, fallback = "unspeci
     .replace(/[\u0000-\u001F\u007F\r\n]+/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
-  const result = (cleaned || fallback).slice(0, maxLen).trim();
+  // OP-1.1: slice() counts UTF-16 code units; a cut right after a high surrogate leaves a lone
+  // \uD800-\uDBFF lead, which downstream PDF/JSON consumers reject as an unpaired surrogate.
+  // Back off one code unit before trimming so the returned string is always valid UTF-16.
+  let sliced = (cleaned || fallback).slice(0, maxLen);
+  if (/[\uD800-\uDBFF]$/.test(sliced)) sliced = sliced.slice(0, -1);
+  const result = sliced.trim();
   return result || fallback;
 }
 

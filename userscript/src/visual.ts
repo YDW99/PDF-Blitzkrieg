@@ -74,6 +74,10 @@ export interface CaptureOptions {
   contextElement?: Element;
   /** Internal (#114): optional anchor predicate filter (anchors failing the predicate are neither collected nor counted as skipped). */
   linkFilter?: (anchor: HTMLAnchorElement) => boolean;
+  /** Internal (OP-1.6): semantic link ledger enabled; rewrites anchor URL resolution and budgets skipped anchors. */
+  semanticLinkLedger?: boolean;
+  /** Internal (OP-1.5): prefer continuation-clone targets by id when resolving in-document destinations. */
+  preferContinuationTargets?: boolean;
 }
 
 export interface VisualTextRun {

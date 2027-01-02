@@ -1,6 +1,6 @@
 License: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)
 
-> **版本说明（v0.4.0-rc.17，2027-01-01）**：当前候选为 App `0.4.0-rc.17`（versionCode 57）与油猴脚本 `0.4.0-rc.17`（Contract 仅 v4，桥 `contractVersions=[4]`）。在 rc.13 可选字段与渲染扩展之上，rc.14 新增菜单开关 `thoroughScrollContainerExpansion`（默认关闭，开启后语义模式原地展开内部滚动面板并还原 DOM）；rc.15 修复 BODY 滚动壳、复杂背景纯色底层、连字、空值 placeholder 与 href 空格；rc.16 落地残余缺陷有效方案并安全支持受限 `mailto:`/`tel:` 链接；rc.17 修复横向溢出表格被误当轮播重排的问题。支持边界不变；最新已发布 prerelease 仍为 `v0.4.0-rc.9`，`rc.10`–`rc.17` 为本地候选未发布。下方 v0.4.0-rc.1 支持矩阵增量与 v0.3.4 历史矩阵原文保留（“当前”均指对应历史批次；rc.13 仅扩展上述可选字段与渲染，不改变支持边界）。
+> **版本说明（v0.4.0-rc.18，2027-01-02）**：当前候选为 App `0.4.0-rc.18`（versionCode 58）与油猴脚本 `0.4.0-rc.18`（Contract 仅 v4，桥 `contractVersions=[4]`）。在 rc.13 可选字段与渲染扩展之上，rc.14 新增菜单开关 `thoroughScrollContainerExpansion`（默认关闭，开启后语义模式原地展开内部滚动面板并还原 DOM）；rc.15 修复 BODY 滚动壳、复杂背景纯色底层、连字、空值 placeholder 与 href 空格；rc.16 落地残余缺陷有效方案并安全支持受限 `mailto:`/`tel:` 链接；rc.17 修复横向溢出表格被误当轮播重排；rc.18 按语义保真报告落地 OP-1.1~1.8（空白页 `BLANK_PAGE` 记账、标题可见过滤、续页账本、链接 pt 阈值/`<base>`/预算分母、`<tr>` 原子保护、下拉静态文本互斥等）。支持边界不变；最新已发布 prerelease 仍为 `v0.4.0-rc.9`，`rc.10`–`rc.18` 为本地候选未发布。下方 v0.4.0-rc.1 支持矩阵增量与 v0.3.4 历史矩阵原文保留（“当前”均指对应历史批次；rc.13 仅扩展上述可选字段与渲染，不改变支持边界）。
 
 # 支持矩阵与本地网络访问（LNA）
 

@@ -4,19 +4,19 @@
 脚本把网页拆解为有顺序的文本行、图片/图标/伪元素盒、链接热区与装饰，交给本机 Android 桥接服务；
 App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖云服务。
 
-- 当前候选版本（预发布 `v0.4.0-rc.17`，**未合并 `main`**）：**App `0.4.0-rc.17`（versionCode 57） / 油猴脚本 `@version 0.4.0-rc.17`（`SCRIPT_VERSION` 与桥 `EXPECTED_SCRIPT_VERSION` 同步为 `0.4.0-rc.17`） / Contract 仅 v4（`supportedVersions=[4]`）**；远端 `main` 当前仍是 v0.3.34 基线（`3146d21`）。
+- 当前候选版本（预发布 `v0.4.0-rc.18`，**未合并 `main`**）：**App `0.4.0-rc.18`（versionCode 58） / 油猴脚本 `@version 0.4.0-rc.18`（`SCRIPT_VERSION` 与桥 `EXPECTED_SCRIPT_VERSION` 同步为 `0.4.0-rc.18`） / Contract 仅 v4（`supportedVersions=[4]`）**；远端 `main` 当前仍是 v0.3.34 基线（`3146d21`）。
 - 源码仓库（公开，本仓库）：`YDW99/PDF-Blitzkrieg`
 - 公开分发仓库（脚本 + 固定提交链接）：`YDW99/PDF-Blitzkrieg-Userscript`
 - 许可证：代码 **MPL-2.0**，文档 **CC-BY-4.0**（见下文「许可证与合规」）
 
 ---
 
-## 预发布范围、实测证据与固定结论（v0.4.0-rc.1 起持续累积，当前候选 v0.4.0-rc.17）
+## 预发布范围、实测证据与固定结论（v0.4.0-rc.1 起持续累积，当前候选 v0.4.0-rc.18）
 
-> **当前分支状态：`v0.4.0-rc.17` 候选（`feat/v0.4.0`）与首轮发布快照的区别（重要，务必区分）**
-> - **`v0.4.0-rc.17` 当前候选（`feat/v0.4.0` head `e51ed83`，仅推分支；未打 tag/未发 prerelease/未同步分发仓）**：GitHub branches 表头错位修复（见 §1.28）；包含 rc.14 滚动容器彻底展开开关、rc.15 五份 PDF 保真度报告修复、rc.16 残余缺陷有效方案。`versionCode=57`；脚本 602,684 B / SHA-256 `91a8ca8c…9c2cb5f`；APK 20,595,726 B / SHA-256 `88d883b7…ca1a8ef` / 证书 `f4454d9c…92ba`（与 rc.16 相同，可从 rc.16 覆盖安装）。
-> - **`v0.4.0-rc.10`–`v0.4.0-rc.16` 迭代快照（本地候选，未发布）**：rc.11（versionCode 51，`5d3b6e2`）Apple iPhone Duo 长页语义保真与纯绝对定位页；rc.12（versionCode 52，`4a3bef1`）CSS Zen Garden #110 滚动面板展开；rc.13（versionCode 53，`b25bf6b`）CSS Zen Garden #110 保真与 `overflow:auto` 续页及 PR #7 审查修复（`cc22af8`）；rc.14（versionCode 54）滚动容器彻底展开开关；rc.15（versionCode 55，`7c7e4d3`）五份 PDF 保真度报告修复；rc.16（versionCode 56，`4ed85ad`）rc.15 残余缺陷报告有效方案。详见 §1.20–§1.27。
-> - **发布状态**：最新已发布 prerelease 仍为 `v0.4.0-rc.9`（2026-12-31）；`rc.10`–`rc.17` 均为本地候选，未创建 tag/Release、未同步分发仓；`verifier/runs` 最新编号仍为 rc.10 的 `423`–`425`，rc.17 发布前须用新编号（≥426）整套重跑。
+> **当前分支状态：`v0.4.0-rc.18` 候选（`feat/v0.4.0`）与首轮发布快照的区别（重要，务必区分）**
+> - **`v0.4.0-rc.18` 当前候选（`feat/v0.4.0`，代码 head 见 §1.29 与 `STATE.md`，仅推分支；未打 tag/未发 prerelease/未同步分发仓）**：按《语义保真优化报告》落地 OP-1.1~1.8（见 §1.29）；`versionCode=58`；脚本 611,031 B / SHA-256 `90b3a112…b3930`；APK 20,597,594 B / SHA-256 `accabd35…e46451` / 证书 `f4454d9c…92ba`（与 rc.16 起相同，可从 rc.16+ 覆盖安装；仅 v2 签名，minSdk 26 可安装）。
+> - **`v0.4.0-rc.10`–`v0.4.0-rc.17` 迭代快照（本地候选，未发布）**：rc.11（versionCode 51，`5d3b6e2`）Apple iPhone Duo 长页语义保真与纯绝对定位页；rc.12（52，`4a3bef1`）CSS Zen Garden #110 滚动面板展开；rc.13（53，`b25bf6b`）#110 保真与 `overflow:auto` 续页及 PR #7 审查修复（`cc22af8`）；rc.14（54）滚动容器彻底展开开关；rc.15（55，`7c7e4d3`）五份 PDF 保真度报告修复；rc.16（56，`4ed85ad`）残余缺陷有效方案；rc.17（57，`e51ed83`）GitHub branches 表头错位修复。详见 §1.20–§1.28。
+> - **发布状态**：最新已发布 prerelease 仍为 `v0.4.0-rc.9`（2026-12-31）；`rc.10`–`rc.18` 均为本地候选，未创建 tag/Release、未同步分发仓；`verifier/runs` 最新编号仍为 rc.10 的 `423`–`425`，rc.18 发布前须用新编号（≥426）整套重跑。
 > - **首轮已发布 `rc.1` 快照（原样保留）**：tag `v0.4.0-rc.1`（commit `8845f989`）、GitHub prerelease（release id `502092547`，脚本 SHA-256 `d0167b91…`、debug APK SHA-256 `0d417159…`、证书 `b75d14c0…`）以及分发仓旧 `S1` 提交（`64a5a67dfe4d3b0694df6940833560c70a0ef2d2`）本身未改写（分发仓 `main` 最新 HEAD 已因 `rc.3` 同步前移，历史提交均可回溯）。
 > - **上一轮已发布 `rc.2` 审查修复预发布快照（原样保留未动）**：首轮审查修复实施 **54 条 CodeRabbit + SonarCloud 处置**，对应脚本 SHA-256 `99b7e19917b84bfc64c0fab49941bb9b8923da73ad68a2f52eb8b14817b69063`（**439,195 B**）。已发布 `v0.4.0-rc.2` tag（对象 `c0edbee6…` 指向 `5aeffa33`）与 GitHub prerelease（release id `503124733`，资产 APK `20,548,014 B` / SHA `27a8fadacb06ea0b3e8d925b778764b70da3cd7108595c6b5b40822a605a6755`）以及分发仓 `scriptCommit` `999df0a485b657fb9648845c627c6236718c2087`（当时 README 提交 `7036791c1cb1cad3769269f9df1186de6cdcd0f0`）**全部保持上一轮发布字节，未移动/未重发/未覆盖**（这些历史提交仍可回溯，当前分发仓 `main` 已前移指向 `rc.3`）。
 > - **本轮已发布 `rc.3` 审查修复预发布快照（经用户明确授权发布并同步分发仓，PR #7 仍不合并）**：GitHub 预发布 tag **`v0.4.0-rc.3`**（annotated tag，钉在本分支含第八轮修复代码 `a6e5516e05519dad950a9a85822987d7ef8311f6` 与发布文档回填的发布提交，完整 SHA 见 Release `target_commitish` 与 PR #7 正文）与 Release `https://github.com/YDW99/PDF-Blitzkrieg/releases/tag/v0.4.0-rc.3`；资产 `PDF-Blitzkrieg-v0.4.0-rc.3-debug.apk` **20,562,642 B**、SHA-256 `f9dff3261e8e23f6259e318c7008b5ceaa5136b2a79b28640c996b670a3331cf`（与下方实测本地干净构建 APK 同字节上传并回读核验）。分发仓已两次提交同步：Commit 1 脚本固定提交 `scriptCommit` **`26857cb49683f5fa5e463a42a46e85a7119f3840`**（脚本 **489,564 B**、SHA-256 `00bf62a2e5276290bfb43c10a035b59db9084efd13d2f8692ac92491c3f09325`、Git blob `e717c98e8eea86322ada7594db6ce63bb5dabb54`，与 `rc.3` APK 内嵌脚本逐字节一致），Commit 2 README 固定指向 `S1`（提交 **`f1a83a2770a425005e7aade705ea8f26f50cfa3f`**，分发仓 `main` HEAD）。`rc.1`/`rc.2` tag 与资产、`main` 分支全部未动。
@@ -380,28 +380,43 @@ App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖�
 - **验证**：真实 Chromium 在 `https://github.com/YDW99/PDF-Blitzkrieg/branches` 900px 视口（表格容器 `clientWidth=612, scrollWidth=853` 触发溢出）下复验：修复前 `Branch/Updated` 同行、`Pull request` 折到下一行；修复后 `Branch/Updated/Check status` 同为 y=294.5，第二张表同为 y=425.5，表头单元格与数据列对齐。新增 JS 回归 1 项；`npm run typecheck` PASS；`npm test` TAP **397/397**；Gradle `:core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL：Core 142（1 skip）/ Bridge 43 / App 8。
 - **本机构建产物**：APK **20,595,726 B**，SHA-256 `88d883b7cc542e903771a6c270078e7e940d3752f4db615b0ad0011ccca1a8ef`，debug 证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`；脚本 **602,684 B**，SHA-256 `91a8ca8cadb0a20b7c87344da3394cb867004da85fc0cf274e3eeb6909c2cb5f`，git blob `34a6dba7c5d01b9ad9b6a6b68eb3643cd5f52c76`，与 APK 内 `res/raw` 逐字节一致。
 
-### 2. 最新候选实测与快照证据（rc.17，如实区分“已执行/未重跑”）
+### 1.29 语义保真优化报告 OP-1.1~1.8 落地（v0.4.0-rc.18，2027-01-02）
+
+本轮按《语义保真优化报告》与《PDF_Blitzkrieg_进度恢复指南_精简版_2027-01-02》逐项落地 OP-1.1~1.8，版本升 `0.4.0-rc.18`（versionCode 58）。核心改动：
+
+- **OP-1.1 代理对安全截断**：按码点边界截断，避免把 emoji/扩展平面字符切成孤立代理项（surrogate 残片）。
+- **OP-1.2 移除错误的 `sortedSet` 排除（与 OP-1.3/1.7 捆绑）**：旧逻辑把含空白页/跨行的元素整体排除出排序，会把问题页洗成假 PASS；已删除该排除，保留真实问题进入账本。
+- **OP-1.3 空白页提前记账**：空白页在采集阶段即记 `BLANK_PAGE`（M6、warn 级别、恒带正宽高 bbox、明细上限 2000、计数守恒）；`attStatus` 改为 `finalLosses.length===0 && textBboxCrossings===0 && emptyPages===0 ? "PASS":"PARTIAL"`。空白页本体仍生成（实质达标依赖 OP-2.2），本轮不删页。
+- **OP-1.4 标题先可见过滤再限 2000 且用 `innerText`**：避免不可见标题占位挤占上限、避免 `textContent` 带入隐藏噪声。
+- **OP-1.5 滚动面板续页账本/恢复/克隆测量**：续页克隆与恢复更稳健，面板测量以真实可见内容为准。
+- **OP-1.6 链接账本与 pt 阈值对齐、`<base>` 修正、预算分母修正**：链接面积/字号阈值与 PDF pt 口径一致；`<base href>` 参与相对链接解析；链接预算分母按真实可用面积计算。
+- **OP-1.7 `<tr>` 原子软保护**：表格行不被跨页拆散，无法安全拆分时记 loss 而非硬切。
+- **OP-1.8 下拉静态文本互斥**：静态展示文本与可编辑 `value` 口径互斥，不改动表单 value 语义。
+
+**已知残留（如实披露）**：空白页本体仍输出（OP-2.2 待做）；滚动续页在个别面板可能重复一行（OP-2.3）；`visual.ts` 短高差面板静默洞未处理；原生 `validateAttestation` 目前仅硬拦 `textBboxCrossings>0`，不独立拒绝 `blankPages>0` 或非空 `finalLosses`，原生加固留待后续。本轮无新增测试（TAP 仍 397/397，仅版本串与既有断言同步）；JVM Core 142（1 skip RobolectricPdfSpike）/Bridge 43/App 8。
+
+### 2. 最新候选实测与快照证据（rc.18，如实区分“已执行/未重跑”）
 
 | 验收层 | 实测结果 | 证据位置 |
 |---|---|---|
-| 版本同步 | App `versionName=0.4.0-rc.17` / `versionCode=57`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.17`；脚本 `@version 0.4.0-rc.17`；`v040-crop-width-rc5.test.mjs` 版本对齐测试 | `app/build.gradle.kts`、`JobStore.kt`、`userscript/src/meta.js` |
-| TS / TAP | `tsc --noEmit` PASS；本机 Node 22.24.0 复跑 TAP **397/397**（0 fail / 0 cancelled，含 rc.14–rc.17 新增回归） | 本次复跑；无 `verifier/runs` 新编号 |
-| 油猴脚本 | **602,684 B**，SHA-256 **`91a8ca8cadb0a20b7c87344da3394cb867004da85fc0cf274e3eeb6909c2cb5f`**，git blob `34a6dba7c5d01b9ad9b6a6b68eb3643cd5f52c76`；`dist`==`raw`==APK 内嵌逐字节一致 | `sha256sum` / `git hash-object` / `cmp` |
+| 版本同步 | App `versionName=0.4.0-rc.18` / `versionCode=58`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.18`；脚本 `@version`/`SCRIPT_VERSION` 同步；`package.json`、Gradle 与既有版本断言一致 | `app/build.gradle.kts`、`JobStore.kt`、`userscript/src/meta.js`、`userscript/package.json`、`userscript/src/` 测试断言 |
+| TS / TAP | `tsc --noEmit` PASS；本机 Node 22.24.0 复跑 TAP **397/397**（0 fail / 0 cancelled；本轮无新增用例，仅版本串与既有断言同步，rc.14–rc.17 回归保留） | 本次复跑；无 `verifier/runs` 新编号 |
+| 油猴脚本 | **611,031 B**，SHA-256 **`90b3a112c81df2dbd0873a850831ace019421af578186f51016e2cd8d00b3930`**，git blob `803ca5b97a5f056c84e4446096462853434df249`；`dist`==`raw`==APK 内嵌逐字节一致 | `sha256sum` / `git hash-object` / `cmp` |
 | JVM 构建 | 本机 Gradle BUILD SUCCESSFUL；Core **142**（skip 1 ADR-001）/ Bridge **43** / App **8** | 本次实测 XML；`verifier/releases/v0.4.0-rc.1.json` `unitTests` |
-| APK / 证书 / badging | **20,595,726 B**，SHA-256 `88d883b7cc542e903771a6c270078e7e940d3752f4db615b0ad0011ccca1a8ef`；证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`（与 rc.16 相同，可从 rc.16 覆盖安装）；`versionCode='57' versionName='0.4.0-rc.17'` | `verifier/releases/v0.4.0-rc.1.json` (`apk`) |
-| 真实 Chromium 复验（rc.17） | GitHub branches 页 900px 视口（`clientWidth=612, scrollWidth=853`）：第 1 张表 `Branch/Updated/Check status` 均为 y=294.5，第 2 张表均为 y=425.5，表头与数据列对齐 | 本地 Chromium 复验；`userscript/test/v040-crop-width-rc5.test.mjs` |
+| APK / 证书 / badging | **20,597,594 B**，SHA-256 `accabd35d0d56c94c31de3677ade2d9392b4fb47cfc4718a49b3550b2e4e6451`；证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`（与 rc.16 起相同，可从 rc.16+ 覆盖安装）；`versionCode='58' versionName='0.4.0-rc.18'`，minSdk 26/targetSdk 35；仅 v2 签名（v1/v3 关闭，minSdk 26 下可安装，非回归） | `verifier/releases/v0.4.0-rc.1.json` (`apk`)；`aapt2`/`apksigner` |
+| 真实 Chromium 复验（rc.18） | **本轮未重跑**（无新浏览器探针/无真实站点复采）；rc.17 的 GitHub branches 900px 复验（表头 y=294.5/425.5 对齐）作为历史证据保留，不冒充 rc.18 实测 | 本地 Chromium（rc.17 历史） |
 | QA 预览（CSS Zen Garden #110，历史 rc.13） | 2 页；第 1 页 993×1316 @ s=0.55086、35 annots；第 2 页 712、10 annots；45 annots 全部合法 URI、0 字符重叠、`matrix[0]=1.0`；像素 MAE 3.16（px>32 2.84%）；移动端 393px 预览 790×1316 + 790×712、45 annots、0 overlap | `verifier/releases/v0.4.0-rc.1.json` `containerRebuildNote`；仓库根预览 PDF |
-| clean_build / verify_release | **rc.17 未重跑**；`verifier/runs` 最新仍为 rc.10 的 `423`/`424`（`localOk=true`、113 输入；verify_release 8/9 PASS、唯一 `protected_117` `changed=0, missing=52`、device `NOT_RUN`、`result="FAIL"`） | `verifier/runs/423-v040-*`、`424-v040-*` |
-| 安装树门禁 / 安全供应链 | rc.17 未重跑；rc.10 快照记录：安装树门禁 exit 0（69 包）、OSV `cleanRuntime=true`/0 runtime finding、4 条 `ws@8.23.1` 开发依赖公告致 `cleanExecutableScopes=false`、STR 15 pass + 5 na + 2 fail、metadata 65 条披露 | `verifier/runs/425-v040-*`、`cve-scan.json`、`security-audit.json`（rc.10） |
-| benchmark-v2 | 最新结果文件为 rc.12（`version=0.4.0-rc.12`，`generatedAt=2026-12-31T22:25:48Z`，样本 9/9、负面 4/4、模式面 4/4、`W2_GO`、`cdpSessionRebuilds=0`、A6 `0.5657708628005658`、A7 `mad255=0.0`，非原始证据包重跑）；rc.13–rc.17 未重跑、无新编号 | `benchmark/v040/results/benchmark-v2.json` |
-| 发布状态 | 最新已发布 prerelease 仍为 `v0.4.0-rc.9`（2026-12-31）；`rc.10`–`rc.17` 未打 tag、未建 Release、未同步分发仓 | GitHub Releases / 分发仓 |
+| clean_build / verify_release | **rc.18 未重跑**；`verifier/runs` 最新仍为 rc.10 的 `423`/`424`（`localOk=true`、113 输入；verify_release 8/9 PASS、唯一 `protected_117` `changed=0, missing=52`、device `NOT_RUN`、`result="FAIL"`） | `verifier/runs/423-v040-*`、`424-v040-*` |
+| 安装树门禁 / 安全供应链 | rc.18 未重跑；rc.10 快照记录：安装树门禁 exit 0（69 包）、OSV `cleanRuntime=true`/0 runtime finding、4 条 `ws@8.23.1` 开发依赖公告致 `cleanExecutableScopes=false`、STR 15 pass + 5 na + 2 fail、metadata 65 条披露 | `verifier/runs/425-v040-*`、`cve-scan.json`、`security-audit.json`（rc.10） |
+| benchmark-v2 | 最新结果文件为 rc.12（`version=0.4.0-rc.12`，`generatedAt=2026-12-31T22:25:48Z`，样本 9/9、负面 4/4、模式面 4/4、`W2_GO`、`cdpSessionRebuilds=0`、A6 `0.5657708628005658`、A7 `mad255=0.0`，非原始证据包重跑）；rc.13–rc.18 未重跑、无新编号 | `benchmark/v040/results/benchmark-v2.json` |
+| 发布状态 | 最新已发布 prerelease 仍为 `v0.4.0-rc.9`（2026-12-31）；`rc.10`–`rc.18` 未打 tag、未建 Release、未同步分发仓 | GitHub Releases / 分发仓 |
 
 ### 3. 关于官方验证器 `missing=52` 的精确事实（不改冻结工具、不伪造文件）
 
 - `verifier/releases/evidence-baseline.json` 列出 **655** 个历史路径。逐一与 `git ls-files` 取交集实测：**603 项是 git 跟踪的历史文件**，本机磁盘上全部存在且 **603/603 大小与 SHA-256 与基线完全一致（`changed=0`）**；`117-v016-portal-contract.json` 哈希与无末尾换行检查也通过。
 - 其余 **52 项从未进入 git 历史**（在 `git rev-list --all --objects` 中命中数为 **0**，`git ls-files` 不含它们）：15 个是被 `.gitignore` 忽略的 `benchmark/results/**/*.pdf`，37 个是早期 `verifier/runs/` 截图/PDF/日志。它们是原作者机器上的本地产物，历史 `351` 的 `baselineMissing=0` 是在仍保留那些本地产物的机器上跑出的；在任何 fresh git clone 中这 52 个文件都不存在（`missing=52`）。
 - 我们**没有修改** `verifier/tool/verify_release.py`、`clean_build.py`、`verify_artifact.py`、`v1..v6`、`evidence-baseline.json` 或历史 `v0.3.*.json`（这些冻结文件与历史 profile 的 `git diff` 全部为 **0**），也**不伪造**这 52 个文件的假字节。本轮（第八轮）只修改审查涉及的源码/测试（`MainActivity.kt`/`BridgeForegroundService.kt`/`PairingPolicy.kt`/`PairingAndShareTest.kt`、`structured.ts`/`raster-capture.ts` 及测试）、活跃基准工具与测试（`bench_common.py`、`run_benchmark_v2.py`、`test_bench_helpers.py`）、`test_tool.py` 与新增 `verify_node_modules_install.py`、重生成 bundle 与重导 parity、真实 OSV 重扫结果、文档/profile 与新增 `387`–`390` 留痕（`fingerprint.py`/`export_runtime_gavs.py`/`cve_scan.py`/`security_audit.py` 逻辑本轮未改）。官方 `verify_release.py` 原样跑会在 `protected_117` 如实输出 `FAIL`（`result="FAIL"`），连同 `G1/G2/G5/instrumentation NOT_RUN` 指向 **“证据不足，暂不能准出/关单”**。
-- 运行留痕演进（全部新编号追加，旧记录不覆盖）：历史 `352`–`386` 全部原样保留（含第五轮 `378`–`380`、第六轮 `381`–`383`、第七轮 `384`–`386`）。本轮第八轮修复新跑 benchmark **`387-v040-run-benchmark-v2`**、干净构建 **`388-v040`**、官方 `verify_release.py` **`389-v040`** 与显式 npm 安装树门禁 **`390-v040-verify-node-modules-install`**。 随后用户授权的 `rc.3` 发布绑定了 `01c5f29`（不新增 run 编号）。本轮（第 9 轮语义改进）新跑 **`391`**（benchmark）、**`392`**（干净构建）、**`393`**（官方验收）、**`394`**（安装树门禁），活跃 profile 已更新绑定 `392`/`393`（本地新构建未上传 Release，`rc.3` tag/资产与分发仓仍未动）。 本轮（④⑤ 真机反馈修复）新跑 **`395`**（benchmark）、**`396`**（干净构建）、**`397`**（官方验收）、**`398`**（安装树门禁），活跃 profile 已更新绑定 `396`/`397`（113 个输入，本地新构建仍未上传 Release，`rc.3` tag/资产与分发仓继续未动）。活跃 profile 绑定 `388`/`389`（本地干净构建 APK SHA `f9dff3261e8e23f6259e318c7008b5ceaa5136b2a79b28640c996b670a3331cf`，**未上传 Release**）；`v0.4.0-rc.1`/`v0.4.0-rc.2` tag、prerelease 资产与分发仓全部未动。`364`/`365` 浏览器 E2E 仍为源码 `28317d6` 的历史凭证（本轮未重跑）。回填只改文档/profile，跑后复核 `collect_build_inputs` 与 `inputManifest` **112 文件完全一致**。后续 rc.6（`403`–`406`）、rc.7（`408`/`410`–`412`，`407`/`409` 环境失败留痕保留）、rc.8（`413`–`416`）与 rc.9（`417` benchmark、`418` 工具通道中断的 userscript 部分日志、`419` clean_build、`420` verify_release、`421` 安装树门禁）均以新编号追加、旧留痕原样保留；rc.9 活跃 profile 绑定 `419`/`420`。 rc.10（`422` benchmark、`423` clean_build、`424` verify_release、`425` 安装树门禁）同样使用新编号追加、旧留痕原样保留；rc.10 活跃 profile 绑定 `423`/`424`。 rc.11–rc.17（`b5b1e04`/`ab440f2`/`5d3b6e2`/`4a3bef1`/`b25bf6b`/rc.14/`7c7e4d3`/`4ed85ad`/`e51ed83`）未新增 `verifier/runs` 编号留痕；`benchmark-v2.json` 在 rc.11/rc.12 更新（现为 `0.4.0-rc.12`）；rc.17 发布前须用新编号（≥426）整套重跑 benchmark / clean_build / verify_release / 安装树门禁。
+- 运行留痕演进（全部新编号追加，旧记录不覆盖）：历史 `352`–`386` 全部原样保留（含第五轮 `378`–`380`、第六轮 `381`–`383`、第七轮 `384`–`386`）。本轮第八轮修复新跑 benchmark **`387-v040-run-benchmark-v2`**、干净构建 **`388-v040`**、官方 `verify_release.py` **`389-v040`** 与显式 npm 安装树门禁 **`390-v040-verify-node-modules-install`**。 随后用户授权的 `rc.3` 发布绑定了 `01c5f29`（不新增 run 编号）。本轮（第 9 轮语义改进）新跑 **`391`**（benchmark）、**`392`**（干净构建）、**`393`**（官方验收）、**`394`**（安装树门禁），活跃 profile 已更新绑定 `392`/`393`（本地新构建未上传 Release，`rc.3` tag/资产与分发仓仍未动）。 本轮（④⑤ 真机反馈修复）新跑 **`395`**（benchmark）、**`396`**（干净构建）、**`397`**（官方验收）、**`398`**（安装树门禁），活跃 profile 已更新绑定 `396`/`397`（113 个输入，本地新构建仍未上传 Release，`rc.3` tag/资产与分发仓继续未动）。活跃 profile 绑定 `388`/`389`（本地干净构建 APK SHA `f9dff3261e8e23f6259e318c7008b5ceaa5136b2a79b28640c996b670a3331cf`，**未上传 Release**）；`v0.4.0-rc.1`/`v0.4.0-rc.2` tag、prerelease 资产与分发仓全部未动。`364`/`365` 浏览器 E2E 仍为源码 `28317d6` 的历史凭证（本轮未重跑）。回填只改文档/profile，跑后复核 `collect_build_inputs` 与 `inputManifest` **112 文件完全一致**。后续 rc.6（`403`–`406`）、rc.7（`408`/`410`–`412`，`407`/`409` 环境失败留痕保留）、rc.8（`413`–`416`）与 rc.9（`417` benchmark、`418` 工具通道中断的 userscript 部分日志、`419` clean_build、`420` verify_release、`421` 安装树门禁）均以新编号追加、旧留痕原样保留；rc.9 活跃 profile 绑定 `419`/`420`。 rc.10（`422` benchmark、`423` clean_build、`424` verify_release、`425` 安装树门禁）同样使用新编号追加、旧留痕原样保留；rc.10 活跃 profile 绑定 `423`/`424`。 rc.11–rc.18（`b5b1e04`/`ab440f2`/`5d3b6e2`/`4a3bef1`/`b25bf6b`/rc.14/`7c7e4d3`/`4ed85ad`/`e51ed83`/rc.18 代码提交）未新增 `verifier/runs` 编号留痕；`benchmark-v2.json` 在 rc.11/rc.12 更新（现为 `0.4.0-rc.12`）；rc.18 发布前须用新编号（≥426）整套重跑 benchmark / clean_build / verify_release / 安装树门禁。
 
 ### 4. 与 v0.3.34 的关系
 

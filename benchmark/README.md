@@ -1,4 +1,4 @@
-> **版本说明（v0.4.0-rc.17，2027-01-01）**：当前候选为 App `0.4.0-rc.17`（versionCode 57）与油猴脚本 `0.4.0-rc.17`（远端 `main` 仍为 0.3.34，最新已发布 prerelease 为 `v0.4.0-rc.9`）。本文档正文主体写于 v0.3.5，作为架构与流程基线保留；`benchmark/v040/results/benchmark-v2.json` 最新结果仍为 `0.4.0-rc.12`（rc.13–rc.17 未重跑 benchmark），本文旧版本号、旧哈希、旧 profile 与旧证书均属历史记录。
+> **版本说明（v0.4.0-rc.18，2027-01-02）**：当前候选为 App `0.4.0-rc.18`（versionCode 58）与油猴脚本 `0.4.0-rc.18`（远端 `main` 仍为 0.3.34，最新已发布 prerelease 为 `v0.4.0-rc.9`）。本文档正文主体写于 v0.3.5，作为架构与流程基线保留；`benchmark/v040/results/benchmark-v2.json` 最新结果仍为 `0.4.0-rc.12`（rc.13–rc.18 未重跑 benchmark），本文旧版本号、旧哈希、旧 profile 与旧证书均属历史记录。
 
 # 四路 Benchmark Harness（含严格矩阵验收与独立 PDF 审计）
 

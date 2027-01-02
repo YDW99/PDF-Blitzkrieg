@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PDF Blitzkrieg Extractor
 // @namespace    dev.pdfblitzkrieg
-// @version      0.4.0-rc.17
+// @version      0.4.0-rc.18
 // @description  Preserve independent text, images, icons and decorations in browser order, then generate PDF through the local Android bridge.
 // @match        *://*/*
 // @noframes
@@ -403,7 +403,9 @@
   var MAX_PAGE_PT = 13999.5;
   function cleanSingleLine(value, maxLen = 500, fallback = "unspecified") {
     const cleaned = String(value || "").replace(/[\u0000-\u001F\u007F\r\n]+/g, " ").replace(/\s{2,}/g, " ").trim();
-    const result = (cleaned || fallback).slice(0, maxLen).trim();
+    let sliced = (cleaned || fallback).slice(0, maxLen);
+    if (/[\uD800-\uDBFF]$/.test(sliced)) sliced = sliced.slice(0, -1);
+    const result = sliced.trim();
     return result || fallback;
   }
   function normalizeFontGlyphs(value) {
@@ -4316,6 +4318,7 @@
   var MAX_STRUCTURED_LINKS_PER_PAGE = 1e3;
   var MAX_STRUCTURED_FRAGMENTS = 3e4;
   var MAX_LINK_FRAGMENTS_PER_LINK = 64;
+  var MAX_RAW_LINK_FRAGMENTS_PER_LINK = MAX_LINK_FRAGMENTS_PER_LINK * 8;
   var MAX_STRUCTURED_DESTINATIONS = 5e3;
   var MAX_STRUCTURED_DESTINATIONS_PER_PAGE = 500;
   var MAX_STRUCTURED_TEXT_LINE_CHARS = 2e3;
@@ -4419,7 +4422,7 @@
     const minFillPen = r < cfg.minFill ? (cfg.minFill - r) * 26 : 0;
     const tinyPen = isFinal && h < cfg.tinySlice && top > 0 ? 0.8 : 0;
     const pagePen = isFinal ? 0.3 : 1;
-    const forced = !isFinal && (sc.cuts || textCut || !cfg.sortedSet.has(end));
+    const forced = !isFinal && (sc.cuts || textCut);
     return { end, cost: textPenalty + softPenalty + under + over + minFillPen + tinyPen + pagePen + breakPenalty, forced };
   }
   function collectPoolCandidates(top, cfg) {
@@ -4878,17 +4881,19 @@
       }
       return result;
     };
-    if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0, placedCount: 0 };
+    if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0, placedCount: 0, droppedByBudgetCount: 0 };
     let truncated = false;
     let linkCount = 0;
     let fragmentCount = 0;
     let placedCount = 0;
+    let droppedByBudgetCount = 0;
     const seenKeys = slices.map(() => /* @__PURE__ */ new Set());
     for (let li = 0; li < captured.length; li++) {
       if ((li & 63) === 0) check();
       const link = captured[li];
       if (linkCount >= MAX_STRUCTURED_LINKS) {
         truncated = true;
+        droppedByBudgetCount += captured.length - li;
         break;
       }
       const fragments = slices.map(() => []);
@@ -4901,7 +4906,7 @@
           const top = Math.max(slice.top, fragment.y);
           const bottom = Math.min(slice.top + slice.height, fragment.y + fragment.height);
           if (right - left < 1 || bottom - top < 1) continue;
-          if (fragments[index].length >= MAX_LINK_FRAGMENTS_PER_LINK || fragmentCount >= MAX_STRUCTURED_FRAGMENTS) {
+          if (fragments[index].length >= MAX_RAW_LINK_FRAGMENTS_PER_LINK) {
             truncated = true;
             continue;
           }
@@ -4911,10 +4916,10 @@
             width: rounded2(right - left),
             height: rounded2(bottom - top)
           });
-          fragmentCount++;
         }
       }
       let linkPlaced = false;
+      let budgetBlocked = false;
       fragments.forEach((rawItems, index) => {
         if (!rawItems.length) return;
         const merged = mergeOverlapping(rawItems);
@@ -4923,17 +4928,25 @@
         if (!items.length) return;
         if (linkCount >= MAX_STRUCTURED_LINKS || links[index].length >= MAX_STRUCTURED_LINKS_PER_PAGE) {
           truncated = true;
+          budgetBlocked = true;
           return;
         }
         const key = `${JSON.stringify(link.action)}
 ${JSON.stringify(items)}`;
         if (seenKeys[index].has(key)) return;
+        if (fragmentCount + items.length > MAX_STRUCTURED_FRAGMENTS) {
+          truncated = true;
+          budgetBlocked = true;
+          return;
+        }
         seenKeys[index].add(key);
         links[index].push({ fragments: items, action: link.action, description: link.description });
         linkPlaced = true;
         linkCount++;
+        fragmentCount += items.length;
       });
       if (linkPlaced) placedCount++;
+      else if (budgetBlocked) droppedByBudgetCount++;
     }
     let placedDestinations = 0;
     const seenDestinationIds = /* @__PURE__ */ new Set();
@@ -4966,7 +4979,7 @@ ${JSON.stringify(items)}`;
       links[index] = links[index].filter((link) => link.action.type !== "goto" || keptDestinationIds.has(link.action.destination));
       if (links[index].length !== before) truncated = true;
     }
-    return { links, destinations, truncated, placedCount };
+    return { links, destinations, truncated, placedCount, droppedByBudgetCount };
   }
   function toNativeUri(url) {
     return normalizeLinkActionUri(url);
@@ -5005,8 +5018,29 @@ ${JSON.stringify(items)}`;
     };
     let fragments = 0;
     const documentUrl = new URL(((_a = document2.location) == null ? void 0 : _a.href) || document2.baseURI);
+    let continuationIdMap = null;
+    const getContinuationIdMap = () => {
+      if (continuationIdMap) return continuationIdMap;
+      const map = /* @__PURE__ */ new Map();
+      if (options.preferContinuationTargets) {
+        let scanned = 0;
+        const clones = document2.querySelectorAll('[data-pdf-blitzkrieg-continuation="1"]');
+        for (const clone of Array.from(clones)) {
+          if (scanned >= 5e4) break;
+          const nodes = [clone, ...Array.from(clone.querySelectorAll("[id]"))];
+          for (const node of nodes) {
+            if (scanned++ >= 5e4) break;
+            const id = node.id;
+            if (id && !map.has(id)) map.set(id, node);
+          }
+        }
+      }
+      continuationIdMap = map;
+      return map;
+    };
     const anchors = Array.from(document2.querySelectorAll("a[href]"));
-    for (const item of anchors) {
+    for (let ai = 0; ai < anchors.length; ai++) {
+      const item = anchors[ai];
       checkpoint2(options);
       const anchor = item;
       if ((_b = options.omitElements) == null ? void 0 : _b.has(anchor)) {
@@ -5025,6 +5059,9 @@ ${JSON.stringify(items)}`;
       }
       if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) {
         truncated = true;
+        if (options.semanticLinkLedger) {
+          for (let ri = ai + 1; ri < anchors.length; ri++) noteSkip("link collection budget reached", anchors[ri]);
+        }
         break;
       }
       try {
@@ -5038,7 +5075,7 @@ ${JSON.stringify(items)}`;
         }
         const url = new URL(raw, document2.baseURI);
         let action;
-        const sameDocumentTarget = url.hash.length > 1 && (raw.startsWith("#") || url.origin === documentUrl.origin && url.pathname === documentUrl.pathname);
+        const sameDocumentTarget = url.hash.length > 1 && (options.semanticLinkLedger ? url.origin === documentUrl.origin && url.pathname === documentUrl.pathname : raw.startsWith("#") || url.origin === documentUrl.origin && url.pathname === documentUrl.pathname);
         if (sameDocumentTarget) {
           let id;
           try {
@@ -5047,7 +5084,11 @@ ${JSON.stringify(items)}`;
             noteSkip("malformed fragment percent-encoding", anchor);
             continue;
           }
-          const target = document2.getElementById(id) || Array.from(document2.getElementsByName(id))[0];
+          let target = document2.getElementById(id) || Array.from(document2.getElementsByName(id))[0];
+          if (options.preferContinuationTargets) {
+            const cloned = getContinuationIdMap().get(id);
+            if (cloned) target = cloned;
+          }
           if (!target) {
             noteSkip("internal link target missing", anchor);
             continue;
@@ -7143,10 +7184,11 @@ ${JSON.stringify(items)}`;
       return await withExpandedPage(document2, async (expanded) => {
         const railExpansion = expanded ? { count: 0, restore() {
         } } : linearizeHorizontalRailsForCapture(document2);
-        const thoroughExpansion = options.thoroughScrollContainerExpansion === true ? expandScrollablePanelsForCapture(document2) : null;
-        const panelContinuation = thoroughExpansion ? { count: 0, forcedBreaks: [], losses: [], restore() {
-        } } : appendScrollPanelContinuationsForCapture(document2);
+        let thoroughExpansion = null;
+        let panelContinuation = null;
         try {
+          thoroughExpansion = options.thoroughScrollContainerExpansion === true ? expandScrollablePanelsForCapture(document2) : null;
+          panelContinuation = appendScrollPanelContinuationsForCapture(document2);
           const width = capturePageWidth(document2);
           const result = await captureStructuredDocumentExpanded(document2, options, expanded, width, fontPreload, panelContinuation.forcedBreaks, panelContinuation.losses);
           if (thoroughExpansion && thoroughExpansion.count > 0) {
@@ -7154,7 +7196,7 @@ ${JSON.stringify(items)}`;
           }
           return result;
         } finally {
-          panelContinuation.restore();
+          panelContinuation == null ? void 0 : panelContinuation.restore();
           thoroughExpansion == null ? void 0 : thoroughExpansion.restore();
           railExpansion.restore();
         }
@@ -7171,13 +7213,19 @@ ${JSON.stringify(items)}`;
     }
   }
   async function captureStructuredDocumentExpanded(document2, options = {}, expanded = false, width = capturePageWidth(document2), fontPreload = null, forcedBreaks = [], continuationLosses = []) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d, _e, _f, _g;
     const view = document2.defaultView;
     if (!view || !document2.body) throw new Error("EMPTY_PAGE");
     checkpoint2(options);
     revealAnimatedContent(document2);
     const bodyRect = document2.body.getBoundingClientRect();
     let measuredHeight = expanded ? Math.max(document2.documentElement.scrollHeight, bodyRect.bottom + view.scrollY) : Math.max(document2.body.scrollHeight, bodyRect.bottom + view.scrollY);
+    for (const clone of document2.querySelectorAll('[data-pdf-blitzkrieg-continuation="1"]')) {
+      const cr = clone.getBoundingClientRect();
+      if (cr.width > 0 || cr.height > 0) {
+        measuredHeight = Math.max(measuredHeight, cr.bottom + view.scrollY);
+      }
+    }
     if (!(measuredHeight >= 1)) {
       measuredHeight = Math.max(document2.documentElement.scrollHeight || 0, document2.documentElement.getBoundingClientRect().height || 0);
     }
@@ -8913,12 +8961,28 @@ ${JSON.stringify(items)}`;
     const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages))) : DEFAULT_P_CAP;
     const plannedSourceHeight = Math.min(height, hCap);
     const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.5) * 1e3) / 1e3);
+    const tableRowKeepSpans = [];
+    const trCandidates = Array.from(document2.body.querySelectorAll("tr")).slice(0, 1e4);
+    for (const el of trCandidates) {
+      if (tableRowKeepSpans.length >= 5e3) break;
+      if (((_f = options.omitElements) == null ? void 0 : _f.has(el)) || el.matches(OWN_UI2) || el.closest(OWN_UI2)) continue;
+      if (isInFixedTree(el, view)) continue;
+      const rowStyle = view.getComputedStyle(el);
+      if (!rowStyle || rowStyle.display === "none" || rowStyle.visibility === "hidden" || Number.parseFloat(rowStyle.opacity || "1") === 0) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.height < 10 || rect.height > sliceIdealHeight * 0.6) continue;
+      const top = Math.max(0, Math.min(plannedSourceHeight, rect.top + view.scrollY));
+      const bottom = Math.max(0, Math.min(plannedSourceHeight, rect.bottom + view.scrollY));
+      if (bottom - top < 10) continue;
+      tableRowKeepSpans.push({ top: rounded2(top), bottom: rounded2(bottom), atomic: true });
+    }
     const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter((b) => b > 0 && b < plannedSourceHeight), pCap, keepSpans, __spreadProps(__spreadValues(__spreadValues({
       hardCapHeight: sliceIdealHeight
     }, options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}), forcedBreaks.length ? { forcedBreaks } : {}), {
       softSpans: [
         ...cardKeepSpans.filter((span) => span.top < plannedSourceHeight),
         ...paragraphKeepSpans.filter((span) => span.top < plannedSourceHeight && span.bottom - span.top <= sliceIdealHeight * 1.5).map((span) => __spreadProps(__spreadValues({}, span), { atomic: true })),
+        ...tableRowKeepSpans.filter((span) => span.top < plannedSourceHeight),
         ...formData.items.map((item) => ({ top: Math.max(0, Math.min(plannedSourceHeight, item.docY)), bottom: Math.max(0, Math.min(plannedSourceHeight, item.docY + item.heightCss)), atomic: true })).filter((span) => span.bottom - span.top >= 6)
       ]
     }));
@@ -8959,7 +9023,17 @@ ${JSON.stringify(items)}`;
       if (link.action.type === "goto" && !inBoundsDestIds.has(link.action.destination)) outOfRangeGotos.push(link);
       else keptCapturedLinks.push(link);
     }
-    const linkLayout = layoutStructuredLinks(keptCapturedLinks, inBoundsDestinations, plan.slices, width, options);
+    const ptScale = (options.contentWidth && options.contentWidth > 0 ? options.contentWidth : 499) / Math.max(1, width);
+    const ptSkippedLinks = [];
+    const layoutInput = [];
+    for (const link of keptCapturedLinks) {
+      const passesPt = !options.semanticLinkLedger || link.fragments.some(
+        (f) => f.width * ptScale >= 2 && f.height * ptScale >= 3
+      );
+      if (passesPt) layoutInput.push(link);
+      else ptSkippedLinks.push(link);
+    }
+    const linkLayout = layoutStructuredLinks(layoutInput, inBoundsDestinations, plan.slices, width, options);
     if (truncatedText || laidOut.truncated) warnings.push("\u53EF\u89C1\u5143\u7D20\u8FC7\u591A\u6216\u5750\u6807\u4E0D\u53D7\u652F\u6301\uFF0C\u7ED3\u6784\u5316\u5185\u5BB9\u5DF2\u6309\u5B89\u5168\u4E0A\u9650\u622A\u65AD");
     const totalSkippedLinks = collectedLinks.skipped + outOfRangeGotos.length;
     if (totalSkippedLinks) warnings.push(`${totalSkippedLinks} \u4E2A\u65E0\u6548\u3001\u4E0D\u53EF\u89C1\u3001\u4E0D\u5B89\u5168\u6216\u76EE\u6807\u8D85\u51FA\u6355\u83B7\u8303\u56F4\u7684\u94FE\u63A5\u5DF2\u8DF3\u8FC7`);
@@ -9026,6 +9100,37 @@ ${JSON.stringify(items)}`;
         reason: `Summary entry: ${rest.length} additional goto links omitted because targets lie outside final captured height`
       });
     }
+    for (const link of ptSkippedLinks.slice(0, 2e3)) {
+      pushLoss({
+        code: "LINK_SKIPPED",
+        count: 1,
+        bbox: link.fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+        mechanism: "M12",
+        severity: "warn",
+        reason: `Link fragment below native pt minimum (>=2pt wide, >=3pt tall; ptScale=${ptScale.toFixed(3)}); omitted before layout`
+      });
+    }
+    if (ptSkippedLinks.length > 2e3) {
+      const rest = ptSkippedLinks.slice(2e3);
+      pushLoss({
+        code: "LINK_SKIPPED",
+        count: rest.length,
+        bbox: rest[0].fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+        mechanism: "M12",
+        severity: "warn",
+        reason: `Summary entry: ${rest.length} additional links omitted because every fragment is below native pt minimum`
+      });
+    }
+    if (linkLayout.droppedByBudgetCount > 0) {
+      pushLoss({
+        code: "LINK_SKIPPED",
+        count: linkLayout.droppedByBudgetCount,
+        bbox: { x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, Math.round(Math.min(height, finalHeight))) },
+        mechanism: "M12",
+        severity: "warn",
+        reason: `${linkLayout.droppedByBudgetCount} links could not be placed due to structured link/fragment/page budget (counted once)`
+      });
+    }
     if (collectedLinks.truncated || linkLayout.truncated) {
       pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M12", reason: "Link/destination budget or cross-slice link layout limit reached" });
     }
@@ -9044,10 +9149,13 @@ ${JSON.stringify(items)}`;
       warnings.push(`\u53EF\u89C1\u8868\u5355\u63A7\u4EF6\u8D85\u51FA 2,000 \u9879\u6536\u96C6\u914D\u989D\uFF0C\u5DF2\u7701\u7565 ${formData.quotaOmittedControls} \u9879\uFF08PAGE_BUDGET_REACHED\uFF09`);
     }
     const docHeadings = [];
-    for (const hEl of Array.from(document2.querySelectorAll("h1,h2,h3,h4,h5,h6")).slice(0, 2e3)) {
+    for (const hEl of Array.from(document2.querySelectorAll("h1,h2,h3,h4,h5,h6")).slice(0, 2e4)) {
+      if (docHeadings.length >= 2e3) break;
       const r = hEl.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0 || !visibleTextParent(hEl, view, { ignoreAriaHidden })) continue;
-      const text = cleanSingleLine(hEl.textContent || "", 300, "");
+      const inner = hEl.innerText || "";
+      const rawText = inner.trim() ? inner : hEl.textContent || "";
+      const text = cleanSingleLine(rawText, 300, "");
       if (text) docHeadings.push({ level: Number(hEl.tagName[1]), text, y: Math.max(0, r.top + view.scrollY) });
     }
     let textBboxCrossings = 0;
@@ -9085,6 +9193,35 @@ ${JSON.stringify(items)}`;
     let budgetDroppedHeadings = 0;
     let outOfBoundsFormFields = 0;
     const ownerSliceIndex = (docY) => ownerSliceIndexInSlices(plan.slices, docY);
+    const selectGeometry = [];
+    for (const sel of Array.from(document2.querySelectorAll("select"))) {
+      if (sel.multiple || sel.disabled || sel.closest(OWN_UI2)) continue;
+      const r = sel.getBoundingClientRect();
+      if (r.width < 6 || r.height < 6) continue;
+      selectGeometry.push({ el: sel, x: r.left + view.scrollX, y: r.top + view.scrollY, consumed: false });
+    }
+    const selectByYBucket = /* @__PURE__ */ new Map();
+    for (const s of selectGeometry) {
+      const key = Math.round(s.y);
+      const bucket = (_g = selectByYBucket.get(key)) != null ? _g : [];
+      bucket.push(s);
+      selectByYBucket.set(key, bucket);
+    }
+    const matchSelectOwner = (tx, ty) => {
+      const base = Math.round(ty);
+      for (let k = base - 2; k <= base + 2; k++) {
+        const bucket = selectByYBucket.get(k);
+        if (!bucket) continue;
+        for (const s of bucket) {
+          if (s.consumed) continue;
+          if (Math.abs(s.y - ty) <= 1.5 && Math.abs(s.x - tx) <= 1.5) {
+            s.consumed = true;
+            return s.el;
+          }
+        }
+      }
+      return null;
+    };
     const pageBlocks = laidOut.pages.map((rawElements, index) => {
       const slice = plan.slices[index];
       const sliceTop = slice.top, sliceH = slice.height;
@@ -9099,6 +9236,7 @@ ${JSON.stringify(items)}`;
       }
       const candidateForms = [];
       const candidateFormEls = [];
+      const candidateFormDoc = [];
       const namesInSlice = /* @__PURE__ */ new Set();
       for (let itemIdx = 0; itemIdx < formData.items.length; itemIdx++) {
         const item = formData.items[itemIdx];
@@ -9127,6 +9265,7 @@ ${JSON.stringify(items)}`;
         const fw = Math.min(Math.max(0.5, width - fx), Math.max(0.5, rounded2(ix1 - ix0)));
         candidateForms.push(__spreadProps(__spreadValues({}, item.field), { name: fname, rect: { x: rounded2(fx), y: rounded2(localY), width: rounded2(fw), height: rounded2(localH) } }));
         candidateFormEls.push(formData.itemElements[itemIdx] || null);
+        candidateFormDoc.push({ x: rawX, y: item.docY });
       }
       const pageHeadings = [];
       for (const h of candidateHeadings) {
@@ -9149,11 +9288,18 @@ ${JSON.stringify(items)}`;
         extrasBudgetLeft -= entryBytes;
         pageForms.push(candidateForms[ci]);
         const el = candidateFormEls[ci];
+        let ownerEl = el;
+        let fieldValue = "";
         if (el) {
           const tagName = el.tagName;
-          const fieldValue = tagName === "INPUT" || tagName === "TEXTAREA" ? el.value || "" : tagName === "SELECT" ? el.value || "" : "";
-          if (fieldValue.trim()) emittedFieldEls.add(el);
+          fieldValue = tagName === "INPUT" || tagName === "TEXTAREA" ? el.value || "" : tagName === "SELECT" ? el.value || "" : "";
         }
+        if (!ownerEl && candidateForms[ci].fieldType === "dropdown") {
+          const coords = candidateFormDoc[ci];
+          if (coords) ownerEl = matchSelectOwner(coords.x, coords.y);
+          if (!fieldValue) fieldValue = candidateForms[ci].value || "";
+        }
+        if (ownerEl && fieldValue.trim()) emittedFieldEls.add(ownerEl);
       }
       const cleanElements = [];
       for (const rawEl of rawElements) {
@@ -9211,6 +9357,40 @@ ${JSON.stringify(items)}`;
     if (budgetDroppedForms > 0 || budgetDroppedHeadings > 0) {
       warnings.push(`\u8868\u5355/\u6807\u9898 JSON \u8D85\u51FA\u7ED3\u6784\u5316\u8BF7\u6C42\u9884\u7B97\uFF0C\u5DF2\u6309\u786E\u5B9A\u987A\u5E8F\u88C1\u526A\u7701\u7565\uFF08\u8868\u5355\u5B57\u6BB5 ${budgetDroppedForms} \u9879\u3001\u6807\u9898 ${budgetDroppedHeadings} \u9879\uFF0CPAGE_BUDGET_REACHED\uFF0Cattestation \u975E PASS\uFF09`);
     }
+    const BLANK_PAGE_DETAIL_CAP = 2e3;
+    let blankPageDetailCount = 0;
+    const blankPageOverflow = [];
+    for (let i = 0; i < pageBlocks.length; i++) {
+      const block = pageBlocks[i].blocks[0];
+      if (block.type !== "layout" || block.elements.length !== 0) continue;
+      const slice = plan.slices[i];
+      if (blankPageDetailCount < BLANK_PAGE_DETAIL_CAP) {
+        blankPageDetailCount++;
+        pushLoss({
+          code: "BLANK_PAGE",
+          count: 1,
+          bbox: { x: 0, y: Math.max(0, rounded2(slice.top)), width: Math.max(1, rounded2(width)), height: Math.max(0.5, rounded2(slice.height)) },
+          mechanism: "M6",
+          severity: "warn",
+          sliceIndex: i,
+          reason: "Planned slice contains no display-list elements (blank PDF page)"
+        });
+      } else {
+        blankPageOverflow.push(i);
+      }
+    }
+    const emptyPages = blankPageDetailCount + blankPageOverflow.length;
+    if (blankPageOverflow.length > 0) {
+      const firstOverflow = plan.slices[blankPageOverflow[0]];
+      pushLoss({
+        code: "BLANK_PAGE",
+        count: blankPageOverflow.length,
+        bbox: { x: 0, y: Math.max(0, rounded2(firstOverflow.top)), width: Math.max(1, rounded2(width)), height: Math.max(0.5, rounded2(firstOverflow.height)) },
+        mechanism: "M6",
+        severity: "warn",
+        reason: `Summary: ${blankPageOverflow.length} additional planned slices contain no display-list elements (blank PDF page); per-page BLANK_PAGE detail cap reached`
+      });
+    }
     const finalLosses = finalizeLosses(losses);
     const coverageRatio = height > 0 ? Math.min(1, finalHeight / height) : 1;
     const envelope = buildDefaultEnvelope({
@@ -9228,8 +9408,7 @@ ${JSON.stringify(items)}`;
     });
     const eligibleLinks = keptCapturedLinks.length + totalSkippedLinks;
     const linkCoverage = eligibleLinks > 0 ? Math.min(1, linkLayout.placedCount / eligibleLinks) : null;
-    const emptyPages = pageBlocks.reduce((n, pg) => n + (pg.blocks[0].type === "layout" && pg.blocks[0].elements.length === 0 ? 1 : 0), 0);
-    const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 ? "PASS" : "PARTIAL";
+    const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 && emptyPages === 0 ? "PASS" : "PARTIAL";
     return {
       contract: {
         contract: "pdf-blitzkrieg/page-content",
@@ -11064,7 +11243,7 @@ ${JSON.stringify(l.fragments)}`;
   }
 
   // src/main.ts
-  var SCRIPT_VERSION = "0.4.0-rc.17";
+  var SCRIPT_VERSION = "0.4.0-rc.18";
   var MODE_PROMPT_OPT_OUT_KEY = "modePromptOptOut";
   var THOROUGH_SCROLL_CONTAINER_EXPANSION_KEY = "thoroughScrollContainerExpansion";
   var BUTTON_ID = "pdf-blitzkrieg-generate";
@@ -11846,6 +12025,11 @@ ${JSON.stringify(l.fragments)}`;
                 envelopeStrategy,
                 interactionState,
                 thoroughScrollContainerExpansion,
+                // OP-1.5/1.6: semantic ledger and continuation-target resolution are enabled only on
+                // the semantic capture path; contentWidth drives the native pt minimum filter.
+                contentWidth: geometry.contentWidth,
+                semanticLinkLedger: true,
+                preferContinuationTargets: true,
                 riskRecord: activeRiskRecord
               });
               if (!structured.contract.pages.length) throw new Error("EMPTY_PAGE");
@@ -12193,7 +12377,7 @@ ${JSON.stringify(l.fragments)}`;
         case "TRUSTED_SURFACE_UNAVAILABLE":
           return "\u5F53\u524D\u5165\u53E3\u6CA1\u6709\u53D7\u4FE1\u4EFB\u6805\u683C\u622A\u56FE\u9762\uFF0C\u4E0D\u80FD\u627F\u8BFA U_ref \u89C6\u89C9\u539F\u6837\uFF1A\u8BF7\u5728\u6269\u5C55/\u8C03\u8BD5\u534F\u8BAE\u5165\u53E3\u4F7F\u7528\uFF0C\u6216\u663E\u5F0F\u6539\u9009\u8BED\u4E49\u6A21\u5F0F";
         case "UNSUPPORTED_CONTRACT_VERSION":
-          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.17 \u53CA\u4EE5\u4E0A";
+          return "App \u53EA\u652F\u6301 Contract v4\uFF0C\u8BF7\u5347\u7EA7 App \u4E0E\u6CB9\u7334\u811A\u672C\u5230 v0.4.0-rc.18 \u53CA\u4EE5\u4E0A";
         default:
           return `\u751F\u6210\u5931\u8D25\uFF1A${code.slice(0, 90)}`;
       }
