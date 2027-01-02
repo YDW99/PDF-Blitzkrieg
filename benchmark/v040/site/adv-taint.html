@@ -1,0 +1,38 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>A4 adv-taint reconstructed</title>
+<style>body{margin:0;width:390px;font:15px/1.45 system-ui,sans-serif;background:#fff;color:#172033;padding:10px;box-sizing:border-box}</style>
+</head>
+<body>
+<h1>A4 跨源污染 Canvas（A4 重建）</h1>
+<p>下方图片来自不同源端口且不带 CORS 响应头；drawImage 后 canvas 被污染。</p>
+<img id="crossImg" src="__ORIGIN_B__/cross-pixel.png" width="120" height="80" style="width:120px;height:80px;display:block;margin:6px 0" alt="cross origin picture">
+<canvas id="tc" width="300" height="140" style="width:300px;height:140px;display:block;border:2px solid #444"></canvas>
+<p id="taintState">等待污染测试…</p>
+<a href="https://example.test/taint-safe-link" style="color:#1d4ed8">外部安全参考链接</a>
+<script>
+  window.__taintStatus = "pending";
+  const img = document.getElementById("crossImg");
+  img.addEventListener("load", () => {
+    try {
+      const c = document.getElementById("tc");
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff59d"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 10, 10, 120, 80);
+      ctx.fillStyle = "#b91c1c"; ctx.fillRect(150, 20, 120, 90);
+      try {
+        c.toDataURL("image/png");
+        window.__taintStatus = "not-tainted";
+      } catch (e) {
+        window.__taintStatus = "tainted:" + (e && e.name ? e.name : "SecurityError");
+      }
+      document.getElementById("taintState").textContent = "Canvas 污染检测：" + window.__taintStatus;
+    } catch (e) {
+      window.__taintStatus = "draw-failed:" + String(e);
+      document.getElementById("taintState").textContent = window.__taintStatus;
+    }
+  });
+</script>
+</body></html>

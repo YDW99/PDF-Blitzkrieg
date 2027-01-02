@@ -7,9 +7,13 @@ import {
   boundariesOf,
   capturePageWidth,
   contentClipBox,
+  appendScrollPanelContinuationsForCapture,
+  expandScrollablePanelsForCapture,
   visibleAriaHiddenTickerText,
   detectAriaHiddenContentTrap,
+  expandClosedDetailsForCapture,
   isHorizontalClipShell,
+  linearizeHorizontalRailsForCapture,
   rasterizeIndependentElement,
   textNodeLines,
   visibleAncestorClipBox,
@@ -18,7 +22,12 @@ import {
   visibleTextParent,
   withExpandedPage,
 } from "./visual";
-import type { CaptureOptions, VisualSlice } from "./visual";
+import type { CaptureOptions, ElementClipBox, ScrollPanelContinuation, ScrollablePanelExpansion, VisualSlice } from "./visual";
+import {
+  DEFAULT_H_CAP, DEFAULT_P_CAP, applyCssTextTransform, buildDefaultEnvelope,
+  cleanSingleLine, finalizeLosses, fingerprintText, normalizeFontGlyphs, normalizeHttpUrl, normalizeLinkActionUri, safeSourceUrl,
+} from "./contract-v4";
+import type { LayoutFormField, LayoutHeading, LossItem } from "./contract-v4";
 
 export { detectAriaHiddenContentTrap, normalizedFallbackRootCss, visibleTextParent } from "./visual";
 
@@ -33,12 +42,17 @@ const MAX_TOTAL_IMAGE_CHARS = 44 * 1024 * 1024;
 const MAX_STRUCTURED_LINKS = 10_000;
 export const MAX_STRUCTURED_LINKS_PER_PAGE = 1_000;
 const MAX_STRUCTURED_FRAGMENTS = 30_000;
+// Final per-link fragment hard cap matches Kotlin Contract.kt (64) and is enforced after merge.
 const MAX_LINK_FRAGMENTS_PER_LINK = 64;
+// OP-1.6: pre-merge raw fragment cap widened 8x so overlapping/near-duplicate blocks are not
+// truncated before mergeOverlapping gets a chance to union them. The merged result is still
+// sliced to MAX_LINK_FRAGMENTS_PER_LINK (64), so the native 64-fragment rejection can never fire.
+const MAX_RAW_LINK_FRAGMENTS_PER_LINK = MAX_LINK_FRAGMENTS_PER_LINK * 8;
 const MAX_STRUCTURED_DESTINATIONS = 5_000;
 export const MAX_STRUCTURED_DESTINATIONS_PER_PAGE = 500;
 const MAX_LINK_URI_CHARS = 8_192;
 const MAX_STRUCTURED_TEXT_LINE_CHARS = 2_000;
-const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
 
 /**
  * Structured-mode pagination: never exceed the A4-ideal slice height, keep at least a
@@ -55,28 +69,360 @@ function truncateUtf16(value: string, max: number): string {
 }
 
 export interface SlicePlanOptions {
-  shouldCancel?: () => boolean;
+  shouldCancel?: () => void;
   /**
    * Preferred-keep (soft) spans: cards/tiles that should stay whole when a safe gap exists, but
-   * unlike text lines may be split when they are tall media cards (>= 42% of a page) and no other
-   * boundary fits. Keeping them out of the hard spans prevents half-empty pages before a board.
+   * unlike text lines may be split when even elastic stretch cannot keep them within page limits.
    */
   softSpans?: Array<{ top: number; bottom: number; atomic?: boolean }>;
+  /** Max normal elastic height above idealHeight (fraction; default 0.30 -> up to 1.30x ideal height). */
+  elasticOverflowRatio?: number;
+  /** Max elastic height allowed to complete a large card bottom on one page (default 0.45 -> 1.45x). */
+  cardElasticOverflowRatio?: number;
+  /** Soft target minimum page fill ratio for interior cuts (default 0.62; elastic balances trade-offs). */
+  minFillRatio?: number;
+  /** Exact slice boundaries (document y) that must terminate a page, e.g. clip + continuation split. */
+  forcedBreaks?: number[];
+  /**
+   * Hard slice-height ceiling (document px). When set, elastic overflow is disabled (every slice
+   * must fit a page at the constant width scale), a forced-break bonus may not exceed the cap,
+   * and any remaining over-cap slice is split before returning. Native `structuredTransform`
+   * then uses one width scale across every page instead of min(widthScale, heightScale) per slice.
+   */
+  hardCapHeight?: number;
 }
 
-/** Tall cards may be split when no safe boundary exists; shorter cards remain atomic. */
+/** Tall cards may still be split only when even aggressive elastic stretch cannot keep them whole. */
 const SPLITTABLE_SOFT_SPAN_RATIO = 0.42;
 
-/** Last-resort elastic page: prefer a clean boundary slightly past the page bottom (native renderer
- *  scales the whole slice down uniformly) over slicing through an atomic board/media card. */
-const ELASTIC_FALLBACK_OVERFLOW_RATIO = 0.14;
+/** Default normal elastic stretch (+40% height -> native uniform scale >= 1/1.4 of width scale). */
+export const DEFAULT_ELASTIC_OVERFLOW_RATIO = 0.40;
+/** Default extra elastic stretch for completing a large card bottom (+45% max). */
+export const DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO = 0.45;
+/** Hard ceiling on slice.height / idealHeight anywhere in elastic pagination. */
+export const MAX_ELASTIC_SLICE_RATIO = 1.45;
 
-/** Final slice may overflow one page by up to this fraction; native renderer shrinks it to fit. */
-const FINAL_SLICE_OVERFLOW_RATIO = 0.14;
+interface ElasticPlanConfig {
+  sourceHeight: number;
+  idealHeight: number;
+  limit: number;
+  sorted: number[];
+  sortedSet: Set<number>;
+  tinySlice: number;
+  normalCap: number;
+  maxCap: number;
+  minFill: number;
+  softTops: number[];
+  softEdges: number[];
+  forcedBreaks: number[];
+  softBottomRounds: Map<number, number>;
+  hardCapHeight: number | null;
+  check: () => void;
+  cutsTextLine: (c: number) => boolean;
+  softCutInfo: (c: number) => { cuts: boolean; hasShort: boolean; count: number };
+  countCutSpans: (c: number) => number;
+}
+
+interface ElasticEval {
+  end: number;
+  cost: number;
+  forced: boolean;
+}
+
+interface ElasticPlanNode {
+  pos: number;
+  cost: number;
+  prev: ElasticPlanNode | null;
+  forced: boolean;
+}
+
+function clampFinite(value: number | undefined, fallback: number, min: number, max: number): number {
+  const v = value === undefined || !Number.isFinite(value) ? fallback : value;
+  return Math.max(min, Math.min(max, v));
+}
+
+function buildMergedProtectedSpans(protectedSpans: Array<{ top: number; bottom: number }>, sourceHeight: number): Array<{ top: number; bottom: number }> {
+  const raw = protectedSpans
+    .filter(span => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top)
+    .map(span => ({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom) }))
+    .filter(span => span.bottom > span.top)
+    .sort((a, b) => a.top - b.top || a.bottom - b.bottom);
+  const merged: Array<{ top: number; bottom: number }> = [];
+  for (const span of raw) {
+    const last = merged[merged.length - 1];
+    if (last && span.top < last.bottom - 1e-6) last.bottom = Math.max(last.bottom, span.bottom);
+    else merged.push({ ...span });
+  }
+  return merged;
+}
+
+function lowerBoundNum(values: number[], target: number): number {
+  let lo = 0, hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (values[mid] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function createTextLineCutTester(merged: Array<{ top: number; bottom: number }>): (candidate: number) => boolean {
+  const mergedTops = merged.map(s => s.top);
+  return (candidate: number): boolean => {
+    if (!merged.length) return false;
+    const index = lowerBoundNum(mergedTops, candidate) - 1;
+    if (index < 0) return false;
+    const interval = merged[index];
+    return candidate > interval.top + 0.5 && candidate < interval.bottom - 0.5;
+  };
+}
+
+function createSoftCutEvaluator(softRaw: Array<{ top: number; bottom: number; atomic?: boolean }>, softTops: number[], idealHeight: number) {
+  return (candidate: number): { cuts: boolean; hasShort: boolean; count: number } => {
+    let idx = lowerBoundNum(softTops, candidate - 0.5) - 1;
+    let cuts = false, hasShort = false, count = 0, steps = 0;
+    while (idx >= 0 && steps < 64) {
+      const span = softRaw[idx];
+      if (span.bottom - 0.5 <= candidate) {
+        if (span.top + span.bottom < candidate - idealHeight) break;
+        idx--; steps++;
+        continue;
+      }
+      cuts = true;
+      count++;
+      if (span.atomic || span.bottom - span.top < idealHeight * SPLITTABLE_SOFT_SPAN_RATIO) hasShort = true;
+      idx--; steps++;
+    }
+    return { cuts, hasShort, count };
+  };
+}
+
+function capForSliceCut(top: number, end: number, cfg: ElasticPlanConfig): number {
+  let capH = cfg.idealHeight * cfg.normalCap;
+  const bottomSpanH = cfg.softBottomRounds.get(end);
+  if (bottomSpanH !== undefined && bottomSpanH >= cfg.idealHeight * 0.35 && end > top + cfg.idealHeight - 1) {
+    capH = cfg.idealHeight * cfg.maxCap;
+  }
+  if (cfg.hardCapHeight !== null) capH = Math.min(capH, cfg.hardCapHeight);
+  return Math.min(cfg.sourceHeight, top + capH);
+}
+
+function evaluateSliceCandidate(top: number, rawEnd: number, isFinal: boolean, allowTextCut: boolean, cfg: ElasticPlanConfig): ElasticEval | null {
+  const end = isFinal ? cfg.sourceHeight : Math.round(rawEnd);
+  const h = end - top;
+  if (h <= 0.5) return null;
+  if (isFinal ? end !== cfg.sourceHeight : end >= cfg.sourceHeight - 0.5) return null;
+  const nextBreak = cfg.forcedBreaks.find(breakY => breakY > top + 0.5);
+  if (nextBreak !== undefined && end > nextBreak + 0.5) return null;
+  const atForcedBreak = nextBreak !== undefined && Math.abs(end - nextBreak) <= 0.5;
+  let capAllowance = atForcedBreak ? Math.max(capForSliceCut(top, end, cfg) - top, cfg.idealHeight * 2.5) : capForSliceCut(top, end, cfg) - top;
+  if (cfg.hardCapHeight !== null) capAllowance = Math.min(capAllowance, cfg.hardCapHeight);
+  if (h > capAllowance + 1e-6) return null;
+  if (!isFinal && h < cfg.tinySlice) return null;
+  const breakPenalty = nextBreak !== undefined && !atForcedBreak ? 200 : 0;
+  const textCut = cfg.cutsTextLine(end);
+  let textPenalty = 0;
+  if (textCut) {
+    if (!allowTextCut || h > cfg.idealHeight + 0.5) return null;
+    textPenalty = 100_000 + cfg.countCutSpans(end) * 10_000;
+  }
+  const sc = cfg.softCutInfo(end);
+  const softPenalty = !isFinal && sc.cuts ? (sc.hasShort ? 600 * sc.count : 8 * sc.count) : 0;
+  const r = h / cfg.idealHeight;
+  if (!isFinal && r < 0.45 && !atForcedBreak) return null; // interior sliver pages (<45% fill) are rejected outright
+  const under = r < 1 ? (1 - r) * 4.6 : 0;
+  const over = r > 1 ? (r - 1) * (isFinal ? 2.8 : 2.6) : 0;
+  const minFillPen = r < cfg.minFill ? (cfg.minFill - r) * 26 : 0;
+  const tinyPen = isFinal && h < cfg.tinySlice && top > 0 ? 0.8 : 0;
+  const pagePen = isFinal ? 0.3 : 1.0;
+  // OP-1.2: a candidate end that is not itself a sorted text boundary is a normal DP position
+  // (e.g. an ideal-height grid edge), not a forced split. Only a protected soft span or a crossed
+  // text line forces the cut; forcing every non-sorted end manufactured blank-page tails.
+  const forced = !isFinal && (sc.cuts || textCut);
+  return { end, cost: textPenalty + softPenalty + under + over + minFillPen + tinyPen + pagePen + breakPenalty, forced };
+}
+
+function collectPoolCandidates(top: number, cfg: ElasticPlanConfig): number[] {
+  const pool = new Set<number>();
+  const maxInterior = cfg.sourceHeight - 0.5;
+  const add = (v: number) => { if (Number.isFinite(v) && v > top + 0.5 && v < maxInterior) pool.add(Math.round(v)); };
+  add(top + cfg.idealHeight);
+  add(top + cfg.idealHeight * cfg.normalCap);
+  add(top + cfg.idealHeight * cfg.minFill);
+  const nextForcedBreak = cfg.forcedBreaks.find(breakY => breakY > top + 0.5);
+  if (nextForcedBreak !== undefined) add(nextForcedBreak);
+  const hiY = Math.min(maxInterior, top + cfg.idealHeight * cfg.maxCap);
+  const loIdx = lowerBoundNum(cfg.sorted, top + cfg.tinySlice);
+  const hiIdx = lowerBoundNum(cfg.sorted, hiY);
+  if (hiIdx > loIdx) {
+    const idealIdx = lowerBoundNum(cfg.sorted, top + cfg.idealHeight);
+    for (let d = -12; d <= 12; d++) {
+      const idx = idealIdx + d;
+      if (idx >= loIdx && idx < hiIdx) pool.add(cfg.sorted[idx]);
+    }
+    const spanCount = hiIdx - loIdx;
+    for (let s = 0; s < 6; s++) {
+      const idx = loIdx + Math.min(spanCount - 1, Math.floor((spanCount * s) / 6));
+      pool.add(cfg.sorted[idx]);
+    }
+  }
+  // Keep card/module keep-span edges in the candidate pool even when densely packed text-line
+  // boundaries crowd them out of the ±12 sorted neighborhood (a skipped card/module boundary
+  // forces the DP to retreat to an earlier cut and leaves a large blank page tail).
+  const softLo = lowerBoundNum(cfg.softEdges, top + cfg.tinySlice);
+  const softHi = lowerBoundNum(cfg.softEdges, hiY);
+  const softCount = softHi - softLo;
+  if (softCount > 0) {
+    if (softCount <= 32) {
+      for (let idx = softLo; idx < softHi; idx++) pool.add(cfg.softEdges[idx]);
+    } else {
+      const softIdeal = lowerBoundNum(cfg.softEdges, top + cfg.idealHeight);
+      for (let d = -12; d <= 12; d++) {
+        const idx = softIdeal + d;
+        if (idx >= softLo && idx < softHi) pool.add(cfg.softEdges[idx]);
+      }
+      for (let s = 0; s < 4; s++) {
+        const idx = softLo + Math.min(softCount - 1, Math.floor((softCount * s) / 4));
+        pool.add(cfg.softEdges[idx]);
+      }
+    }
+  }
+  return Array.from(pool);
+}
+
+const BRANCH_LIMIT = 10;
+const MAX_FRONTIER = 48;
+
+function runLayeredElasticPlan(cfg: ElasticPlanConfig, allowTextCut: boolean): { chain: ElasticPlanNode[]; complete: boolean } {
+  const root: ElasticPlanNode = { pos: 0, cost: 0, prev: null, forced: false };
+  let layer = new Map<number, ElasticPlanNode>([[0, root]]);
+  let bestEnd: { cost: number; node: ElasticPlanNode } | null = null;
+  let lastNonEmpty: ElasticPlanNode[] = [root];
+
+  for (let page = 0; page < cfg.limit; page++) {
+    cfg.check();
+    const current = Array.from(layer.values());
+    const nextMap = new Map<number, ElasticPlanNode>();
+    let stateIdx = 0;
+    for (const node of current) {
+      if (stateIdx++ % 16 === 0) cfg.check();
+      const pool = collectPoolCandidates(node.pos, cfg);
+      const scored: ElasticEval[] = [];
+      for (const raw of pool) {
+        const ev = evaluateSliceCandidate(node.pos, raw, false, allowTextCut, cfg);
+        if (ev) scored.push(ev);
+      }
+      scored.sort((a, b) => (a.cost - b.cost) || (Math.abs(a.end - node.pos - cfg.idealHeight) - Math.abs(b.end - node.pos - cfg.idealHeight)));
+      const branch = scored.slice(0, BRANCH_LIMIT);
+      for (const cand of branch) {
+        const nextNode: ElasticPlanNode = { pos: cand.end, cost: node.cost + cand.cost, prev: node, forced: cand.forced };
+        const prev = nextMap.get(cand.end);
+        if (!prev || nextNode.cost < prev.cost) nextMap.set(cand.end, nextNode);
+      }
+      const fin = evaluateCandidateFinal(node.pos, cfg, allowTextCut);
+      if (fin && (!bestEnd || node.cost + fin.cost < bestEnd.cost)) {
+        bestEnd = { cost: node.cost + fin.cost, node };
+      }
+    }
+    const sortedNext = Array.from(nextMap.values()).sort((a, b) => (a.cost - b.cost) || (a.pos - b.pos));
+    const keep = sortedNext.slice(0, MAX_FRONTIER);
+    layer = new Map(keep.map(n => [n.pos, n] as [number, ElasticPlanNode]));
+    if (layer.size === 0) break;
+    lastNonEmpty = Array.from(layer.values());
+  }
+
+  if (bestEnd) {
+    return { chain: collectNodeChain(bestEnd.node), complete: true };
+  }
+  // Page-cap truncation: keep the frontier node that covers the most source height (lowest cost tie-break).
+  let bestNode = lastNonEmpty[0] || root;
+  for (const n of lastNonEmpty) {
+    if (n.pos > bestNode.pos + 0.01 || (Math.abs(n.pos - bestNode.pos) <= 0.01 && n.cost < bestNode.cost)) bestNode = n;
+  }
+  return { chain: collectNodeChain(bestNode), complete: false };
+}
+
+function evaluateCandidateFinal(top: number, cfg: ElasticPlanConfig, allowTextCut: boolean): ElasticEval | null {
+  return evaluateSliceCandidate(top, cfg.sourceHeight, true, allowTextCut, cfg);
+}
+
+function collectNodeChain(terminal: ElasticPlanNode): ElasticPlanNode[] {
+  const chain: ElasticPlanNode[] = [];
+  for (let cur: ElasticPlanNode | null = terminal; cur && cur.prev; cur = cur.prev) chain.push(cur);
+  chain.reverse();
+  return chain;
+}
+
+function chainToSlices(chain: ElasticPlanNode[], complete: boolean, sourceHeight: number): { slices: VisualSlice[]; flags: boolean[] } {
+  const slices: VisualSlice[] = [];
+  const flags: boolean[] = [];
+  let top = 0;
+  for (const node of chain) {
+    const end = Math.min(sourceHeight, node.pos);
+    if (end - top > 0.01) {
+      slices.push({ top, height: end - top });
+      flags.push(node.forced);
+      top = end;
+    }
+  }
+  if (complete && sourceHeight - top > 0.001) {
+    slices.push({ top, height: sourceHeight - top });
+    flags.push(false);
+    top = sourceHeight;
+  }
+  return { slices, flags };
+}
 
 /**
- * Protected spans are merged into disjoint intervals first so overlapping em-boxes cannot
- * mutually block every cut point. Interval membership queries use binary search O(log n).
+ * Splits any slice taller than [cap] at safe text-line bottoms (or the cap itself when no safe
+ * bottom exists). Keeps slice order/coverage intact; the last piece inherits the original
+ * forced flag so forcedCuts still points only at genuinely forced page boundaries.
+ */
+function splitSlicesToHardCap(
+  slices: VisualSlice[],
+  flags: boolean[],
+  cap: number,
+  safeBottoms: number[],
+  sourceHeight: number,
+): { slices: VisualSlice[]; flags: boolean[] } {
+  const out: VisualSlice[] = [];
+  const outFlags: boolean[] = [];
+  for (let i = 0; i < slices.length; i++) {
+    const start = slices[i].top;
+    const end = Math.min(sourceHeight, start + slices[i].height);
+    if (end - start <= cap + 1e-6) {
+      if (end - start > 0.001) { out.push({ top: start, height: end - start }); outFlags.push(Boolean(flags[i])); }
+      continue;
+    }
+    let cur = start;
+    let guard = 0;
+    while (end - cur > cap + 1e-6 && guard++ < 20_000) {
+      const target = cur + cap;
+      const lo = cur + Math.max(Math.min(1, cap), cap * 0.6);
+      let cut = target;
+      let idx = lowerBoundNum(safeBottoms, target + 1e-6) - 1;
+      while (idx >= 0 && safeBottoms[idx] > target + 1e-6) idx--;
+      if (idx >= 0 && safeBottoms[idx] >= lo) cut = safeBottoms[idx];
+      if (cut <= cur + 0.5 || cut > end) cut = Math.min(end, target);
+      if (cut <= cur + 0.5) break;
+      out.push({ top: cur, height: cut - cur });
+      outFlags.push(false);
+      cur = cut;
+    }
+    if (end - cur > 0.001) {
+      out.push({ top: cur, height: end - cur });
+      outFlags.push(Boolean(flags[i]));
+    }
+  }
+  return { slices: out, flags: outFlags };
+}
+
+/**
+ * Elastic structured pagination: DP over candidate cut positions restores aggressive elastic
+ * over-page height so cards/boards stay whole instead of being split into half-empty pages.
+ * Native `structuredTransform` scales any over-tall slice uniformly via min(widthScale, heightScale)
+ * and maps text, links, forms and outlines with the same transform.
+ * Pass 1 never cuts a protected text line; Pass 2 is an emergency fallback for unbreakable giant spans.
  */
 export function planStructuredSlices(
   sourceHeight: number,
@@ -85,297 +431,85 @@ export function planStructuredSlices(
   maxPages = MAX_STRUCTURED_PAGES,
   protectedSpans: Array<{ top: number; bottom: number }> = [],
   options: SlicePlanOptions = {},
-): { slices: VisualSlice[]; truncated: boolean; linesCut: number } {
-  if (!Number.isFinite(sourceHeight) || sourceHeight < 1) return { slices: [], truncated: false, linesCut: 0 };
+): { slices: VisualSlice[]; truncated: boolean; linesCut: number; forcedCuts: Array<{ sliceIndex: number; y: number }> } {
+  if (!Number.isFinite(sourceHeight) || sourceHeight < 1) return { slices: [], truncated: false, linesCut: 0, forcedCuts: [] };
   if (!Number.isFinite(idealHeight) || idealHeight <= 0) throw new Error("EMPTY_PAGE");
   const limit = Number.isFinite(maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(maxPages))) : MAX_STRUCTURED_PAGES;
-  const check = () => { if (options.shouldCancel?.()) throw new Error("CANCELLED"); };
+  const hardCap = options.hardCapHeight !== undefined && Number.isFinite(options.hardCapHeight) && options.hardCapHeight > 0
+    ? Math.max(1, Math.floor(options.hardCapHeight * 1000) / 1000)
+    : null;
+  const normalOver = hardCap !== null ? 0 : clampFinite(options.elasticOverflowRatio, DEFAULT_ELASTIC_OVERFLOW_RATIO, 0, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
+  const cardOver = hardCap !== null ? 0 : clampFinite(options.cardElasticOverflowRatio, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO, normalOver, DEFAULT_CARD_ELASTIC_OVERFLOW_RATIO);
+  const minFill = clampFinite(options.minFillRatio, 0.78, 0.3, 0.9);
+  const merged = buildMergedProtectedSpans(protectedSpans, sourceHeight);
   const rawSpans = protectedSpans
     .filter(span => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top)
     .map(span => ({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom) }))
-    .filter(span => span.bottom > span.top)
-    .sort((a, b) => a.top - b.top || a.bottom - b.bottom);
-  const merged: Array<{ top: number; bottom: number }> = [];
-  for (const span of rawSpans) {
-    const last = merged[merged.length - 1];
-    if (last && span.top <= last.bottom) last.bottom = Math.max(last.bottom, span.bottom);
-    else merged.push({ ...span });
-  }
+    .filter(span => span.bottom > span.top);
   const softRaw = (options.softSpans ?? [])
     .filter(span => Number.isFinite(span.top) && Number.isFinite(span.bottom) && span.bottom > span.top)
     .map(span => ({ top: Math.max(0, span.top), bottom: Math.min(sourceHeight, span.bottom), ...(span.atomic ? { atomic: true } : {}) }))
     .filter(span => span.bottom > span.top)
     .sort((a, b) => a.top - b.top || a.bottom - b.bottom);
-  const softCut = (candidate: number): { cuts: boolean; hasShort: boolean } => {
-    let cuts = false;
-    let hasShort = false;
-    for (const span of softRaw) {
-      if (span.top - candidate > 0.5) break;
-      if (!(span.top + 0.5 < candidate && candidate < span.bottom - 0.5)) continue;
-      cuts = true;
-      if (span.atomic || span.bottom - span.top < idealHeight * SPLITTABLE_SOFT_SPAN_RATIO) hasShort = true;
-    }
-    return { cuts, hasShort };
-  };
-  // Last interval index with interval.top < candidate.
-  const upperBoundTop = (candidate: number): number => {
-    let lo = 0, hi = merged.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (merged[mid].top < candidate) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo - 1;
-  };
-  const cutsTextLine = (candidate: number): boolean => {
-    if (!merged.length) return false;
-    const index = upperBoundTop(candidate);
-    if (index < 0) return false;
-    const interval = merged[index];
-    return candidate > interval.top + 0.5 && candidate < interval.bottom - 0.5;
-  };
-  const lowerBoundSorted = (values: number[], target: number): number => {
-    let lo = 0, hi = values.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (values[mid] < target) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  };
+  const softTops = softRaw.map(s => s.top);
+  const softBottomRounds = new Map<number, number>();
+  for (const span of softRaw) softBottomRounds.set(Math.round(span.bottom), span.bottom - span.top);
   const lineBottoms = merged.map(span => Math.ceil(span.bottom - 1e-6));
   const softEdges = softRaw.flatMap(span => [Math.round(span.top), Math.round(span.bottom)]);
-  const sorted = Array.from(new Set([...boundaries, ...lineBottoms, ...softEdges]
+  const sortedSoftEdges = Array.from(new Set(softEdges
     .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
     .map(value => Math.round(value)))).sort((a, b) => a - b);
-  // v0.3.21: below this height a slice is a phantom page (almost always just the page backdrop).
-  const tinySlice = Math.min(44, idealHeight * 0.08);
+  const forcedBreaks = Array.from(new Set((options.forcedBreaks ?? [])
+    .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
+    .map(value => Math.round(value)))).sort((a, b) => a - b);
+  const sorted = Array.from(new Set([...boundaries, ...lineBottoms, ...softEdges, ...forcedBreaks]
+    .filter(value => Number.isFinite(value) && value > 0 && value < sourceHeight)
+    .map(value => Math.round(value)))).sort((a, b) => a - b);
 
-  // v0.3.29: split the single-page boundary computation out of the stateful loop so the planner
-  // can simulate greedy pagination from candidate boundaries (look-ahead) without duplicating the
-  // rules. Returns the end of the next non-final page and whether that cut would split a
-  // short/atomic soft span (which the native renderer cannot repair by scaling one page).
-  const computeCoreEnd = (pageTop: number): { end: number; cutShort: boolean } => {
-    const remaining = sourceHeight - pageTop;
-    const height = Math.min(idealHeight, remaining);
-    const minimum = Math.min(idealHeight * 0.72, remaining);
-    const startIndex = lowerBoundSorted(sorted, Math.max(pageTop + minimum, pageTop + 1.001));
-    let best: number | null = null;
-    let bestTallCard: number | null = null;
-    for (let index = startIndex; index < sorted.length; index++) {
-      if ((index - startIndex) % 64 === 0) check();
-      const candidate = sorted[index];
-      if (candidate > pageTop + height) break;
-      if (sourceHeight - candidate < 8) continue;
-      if (cutsTextLine(candidate)) continue;
-      const soft = softCut(candidate);
-      if (!soft.cuts) {
-        if (best === null || candidate > best) best = candidate;
-      } else if (!soft.hasShort) {
-        // v0.3.24: splitting a tall media card (TV board / puzzle board) fills the page instead
-        // of retreating before the card and leaving 1/3-1/2 of the page blank.
-        if (bestTallCard === null || candidate > bestTallCard) bestTallCard = candidate;
-      }
-    }
-    let end = best ?? bestTallCard ?? (pageTop + height);
-    let endCap = pageTop + idealHeight;
-    if (best === null && bestTallCard === null && (merged.length || softRaw.length)) {
-      const ideal = pageTop + height;
-      // v0.3.27: before slicing through an atomic board/media card, take the earliest clean
-      // boundary just past the page bottom (bounded elastic page). The native renderer scales
-      // this slice uniformly to fit, so the board stays whole instead of being cut in half.
-      const elasticLimit = Math.min(sourceHeight - 8, pageTop + height * (1 + ELASTIC_FALLBACK_OVERFLOW_RATIO));
-      let elastic: number | null = null;
-      for (const candidate of sorted) {
-        if (candidate <= ideal + 0.5) continue;
-        if (candidate > elasticLimit) break;
-        if (cutsTextLine(candidate)) continue;
-        const soft = softCut(candidate);
-        if (soft.cuts && soft.hasShort) continue;
-        elastic = candidate;
-        break;
-      }
-      if (elastic !== null) {
-        end = elastic;
-        endCap = elasticLimit;
-      }
-      const straddleIdx = upperBoundTop(ideal);
-      const straddle = straddleIdx >= 0 && merged[straddleIdx].bottom > ideal ? merged[straddleIdx] : null;
-      let fallback: number | null = elastic;
-      if (fallback === null && straddle) {
-        const safe = Math.floor(straddle.top);
-        if (safe > pageTop + 1 && !cutsTextLine(safe) && !softCut(safe).hasShort) fallback = safe;
-      }
-      if (fallback === null) {
-        // Search neighbouring merged intervals for a gap boundary inside the current page.
-        const startSpan = Math.max(0, straddleIdx >= 0 ? straddleIdx : merged.length - 1);
-        for (let offset = 0; offset < 128; offset++) {
-          const candidates: number[] = [];
-          const back = startSpan - offset;
-          const fwd = startSpan + offset;
-          if (back >= 0 && back < merged.length) candidates.push(Math.floor(merged[back].top), Math.ceil(merged[back].bottom));
-          if (offset > 0 && fwd < merged.length) candidates.push(Math.floor(merged[fwd].top), Math.ceil(merged[fwd].bottom));
-          if (softRaw.length) {
-            for (const span of softRaw) {
-              if (span.bottom < pageTop + minimum || span.top > ideal) continue;
-              candidates.push(Math.floor(span.top), Math.ceil(span.bottom));
-            }
-          }
-          let chosen: number | null = null;
-          for (const candidate of candidates) {
-            // v0.3.24: never retreat below the 0.72 page fill minimum for a card; only text
-            // lines keep the stricter gap search. Cutting at ideal through a tall media card
-            // is preferable to emitting a page that is mostly blank.
-            if (candidate <= pageTop + Math.max(1, minimum) || candidate > ideal) continue;
-            if (cutsTextLine(candidate)) continue;
-            if (softCut(candidate).hasShort) continue;
-            if (chosen === null || candidate > chosen) chosen = candidate;
-          }
-          if (chosen !== null) { fallback = chosen; break; }
-        }
-      }
-      if (fallback !== null) end = fallback;
-    }
-    // Never merge a tiny tail beyond idealHeight; a small tail may be its own final slice.
-    end = Math.min(sourceHeight, end, endCap);
-    if (end - pageTop <= 1e-6) {
-      end = Math.min(sourceHeight, pageTop + idealHeight);
-    }
-    // Avoid a tiny trailing slice after this cut: if the leftover would be under 22% of a
-    // page, split the remaining two pages evenly at a safe boundary near the midpoint.
-    const leftover = sourceHeight - end;
-    if (end - pageTop > 1e-6 && leftover > 0 && leftover < idealHeight * 0.22 && remaining >= idealHeight * 1.08) {
-      const midpoint = pageTop + remaining / 2;
-      let balanced: number | null = null;
-      for (const candidate of sorted) {
-        if (candidate <= pageTop + idealHeight * 0.5 || candidate >= sourceHeight - 8) continue;
-        if (cutsTextLine(candidate)) continue;
-        if (softCut(candidate).hasShort) continue;
-        if (Math.abs(candidate - midpoint) > idealHeight * 0.12) continue;
-        if (balanced === null || Math.abs(candidate - midpoint) < Math.abs(balanced - midpoint)) balanced = candidate;
-      }
-      if (balanced !== null) end = balanced;
-    }
-    const endSoft = softCut(end);
-    return { end, cutShort: endSoft.cuts && endSoft.hasShort };
-  };
-
-  // v0.3.29: greedy look-ahead. A greedy cut that ends a page early (e.g. before a card that
-  // misses the page by a few pixels) can strand the next page and force a later atomic card to be
-  // cut or a mostly-empty final page. Simulate greedy pagination from the candidate boundary and
-  // from a clean elastic boundary just past this page; only extend when it reduces the remaining
-  // page count or avoids splitting a short/atomic span. Extension is capped at the same 14%
-  // overflow the native renderer already handles by scaling the slice uniformly.
-  const simulateCache = new Map<number, { pages: number; shortCuts: number }>();
-  const simulateGreedy = (startTop: number): { pages: number; shortCuts: number } => {
-    const cached = simulateCache.get(startTop);
-    if (cached) return cached;
-    let at = startTop;
-    let pages = 0;
-    let shortCuts = 0;
-    const guard = Math.min(400, Math.max(limit + 2, 64));
-    while (at < sourceHeight - 0.001 && pages <= guard) {
-      const remaining = sourceHeight - at;
-      if (remaining <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
-        pages++;
-        at = sourceHeight;
-        break;
-      }
-      const step = computeCoreEnd(at);
-      pages++;
-      if (step.cutShort) shortCuts++;
-      if (step.end <= at + 0.5) { pages = 99999; break; }
-      at = step.end;
-    }
-    if (at < sourceHeight - 0.5) pages = 99999;
-    const result = { pages, shortCuts };
-    simulateCache.set(startTop, result);
-    return result;
-  };
-
-  const slices: VisualSlice[] = [];
-  let top = 0;
-  let linesCut = 0;
   const countCutSpans = (cut: number) => rawSpans.reduce((count, span) =>
     count + (span.top < cut - 0.01 && span.bottom > cut + 0.01 ? 1 : 0), 0);
-  while (top < sourceHeight - 0.001 && slices.length < limit) {
-    check();
-    const remaining = sourceHeight - top;
-    const height = Math.min(idealHeight, remaining);
-    // A tail that exceeds one page by only a few percent (e.g. a 1040px footer on a 998px
-    // page) should not be cut into "998px + a 42px phantom page". The native renderer scales
-    // an overflowing final slice down uniformly so the last section stays on one page.
-    if (remaining <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
-      const previous = slices[slices.length - 1];
-      const mergedHeight = previous ? sourceHeight - previous.top : Infinity;
-      if (previous && remaining < tinySlice && mergedHeight <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
-        // v0.3.21: a sliver-sized remainder is folded into the previous slice instead of becoming
-        // its own (nearly blank) page.
-        previous.height = mergedHeight;
-      } else {
-        slices.push({ top, height: remaining });
-      }
-      top = sourceHeight;
-      break;
-    }
-    const step = computeCoreEnd(top);
-    let end = step.end;
-    // Look-ahead only when the greedy page ends early inside the ideal page (an under-filled page).
-    if (end < top + height - 0.5 && end < sourceHeight - 0.5) {
-      const elasticLimit = Math.min(sourceHeight - 8, top + height * (1 + ELASTIC_FALLBACK_OVERFLOW_RATIO));
-      const baseSim = simulateGreedy(end);
-      for (const candidate of sorted) {
-        if (candidate <= top + height + 0.5) continue;
-        if (candidate > elasticLimit) break;
-        if (sourceHeight - candidate < 8) continue;
-        if (cutsTextLine(candidate)) continue;
-        const soft = softCut(candidate);
-        if (soft.cuts) continue; // only a whole-card/clean boundary may extend a page
-        const altSim = simulateGreedy(candidate);
-        const improves = altSim.pages < baseSim.pages
-          || (altSim.pages === baseSim.pages && altSim.shortCuts < baseSim.shortCuts);
-        if (improves) { end = candidate; break; }
-      }
-    }
-    // Last-resort safety (v0.3.29): never slice through an atomic/short card. If no clean
-    // boundary or elastic page was available, retreat to the top of the card being cut even if
-    // that leaves more blank space than the 0.72 fill minimum.
-    const finalSoft = softCut(end);
-    if (finalSoft.cuts && finalSoft.hasShort) {
-      let retreat: number | null = null;
-      for (const span of softRaw) {
-        if (span.top >= end - 0.5) break;
-        if (end < span.bottom - 0.5 && span.top > top + 0.5 && (span.atomic || span.bottom - span.top < idealHeight * SPLITTABLE_SOFT_SPAN_RATIO)) {
-          if (retreat === null || span.top > retreat) retreat = span.top;
-        }
-      }
-      if (retreat !== null && retreat > top + 1 && !cutsTextLine(retreat)) end = retreat;
-    }
-    // Phantom-slice guard (v0.3.21): when protected spans leave a tiny gap right after this cut
-    // (e.g. the overview tabs end at 1046 and the next card starts at 1069), folding the 23px
-    // sliver into the previous slice is far better than emitting an almost-empty page that only
-    // carries the page background. Only fold when the merged slice stays within the existing
-    // final-slice overflow tolerance the native renderer already scales uniformly.
-    const trailing = sourceHeight - end;
-    if (trailing > 0 && trailing < tinySlice && (sourceHeight - top) <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
-      end = sourceHeight;
-    }
-    if (slices.length && end - top < tinySlice) {
-      const previous = slices[slices.length - 1];
-      const mergedHeight = end - previous.top;
-      if (mergedHeight <= idealHeight * (1 + FINAL_SLICE_OVERFLOW_RATIO)) {
-        previous.height = mergedHeight;
-        top = end;
-        continue;
-      }
-    }
-    const cutSpans = countCutSpans(end);
-    if (cutSpans > 0) linesCut += cutSpans;
-    slices.push({ top, height: end - top });
-    top = end;
+  const cutsTextLine = createTextLineCutTester(merged);
+
+  const cfg: ElasticPlanConfig = {
+    sourceHeight, idealHeight, limit, sorted, sortedSet: new Set(sorted),
+    tinySlice: Math.min(44, idealHeight * 0.08),
+    normalCap: 1 + normalOver, maxCap: 1 + cardOver, minFill,
+    softTops, softEdges: sortedSoftEdges, forcedBreaks, softBottomRounds, hardCapHeight: hardCap,
+    check: () => { if (options.shouldCancel?.()) throw new Error("CANCELLED"); },
+    cutsTextLine, softCutInfo: createSoftCutEvaluator(softRaw, softTops, idealHeight), countCutSpans,
+  };
+
+  const run1 = runLayeredElasticPlan(cfg, false);
+  let chosen = chainToSlices(run1.chain, run1.complete, sourceHeight);
+  if (!run1.complete) {
+    const run2 = runLayeredElasticPlan(cfg, true);
+    const alt = chainToSlices(run2.chain, run2.complete, sourceHeight);
+    const end1 = chosen.slices.length ? chosen.slices[chosen.slices.length - 1].top + chosen.slices[chosen.slices.length - 1].height : 0;
+    const end2 = alt.slices.length ? alt.slices[alt.slices.length - 1].top + alt.slices[alt.slices.length - 1].height : 0;
+    if (end2 > end1 + 0.01) chosen = alt;
   }
-  if (sourceHeight - top <= 0.01) top = sourceHeight;
-  return { slices, truncated: top < sourceHeight - 0.5, linesCut };
+
+  let { slices, flags } = chosen;
+  if (hardCap !== null && slices.some(slice => slice.height > hardCap + 1e-6)) {
+    // Keep the page-cap contract: split over-cap slices but never emit more than `limit` pages.
+    const split = splitSlicesToHardCap(slices, flags, hardCap, merged.map(span => span.bottom), sourceHeight);
+    slices = split.slices;
+    flags = split.flags;
+    if (slices.length > limit) {
+      slices = slices.slice(0, limit);
+      flags = flags.slice(0, limit);
+    }
+  }
+  let linesCut = 0;
+  const forcedCuts: Array<{ sliceIndex: number; y: number }> = [];
+  for (let i = 0; i < slices.length; i++) {
+    const cutY = slices[i].top + slices[i].height;
+    linesCut += countCutSpans(cutY);
+    if (flags[i] && cutY < sourceHeight - 0.5) forcedCuts.push({ sliceIndex: i, y: cutY });
+  }
+  const lastEnd = slices.length ? slices[slices.length - 1].top + slices[slices.length - 1].height : 0;
+  const truncated = sourceHeight - lastEnd > 0.5;
+  return { slices, truncated, linesCut, forcedCuts };
 }
 
 export interface StructuredText {
@@ -402,6 +536,15 @@ export interface StructuredText {
   textDecoration?: string;
   /** Optional CSS text-decoration-color (#RRGGBB/#AARRGGBB); omitted when it equals `color`. */
   textDecorationColor?: string;
+  /** Optional CSS text-decoration-style ("solid"/"dotted"/"dashed"/"double"); omitted for solid. */
+  textDecorationStyle?: string;
+  /** Classified CSS font family so native/preview renderers can pick serif / mono / sans faces. */
+  fontFamily?: "serif" | "sans-serif" | "monospace";
+  opacity?: number;
+  letterSpacing?: number;
+  textTransform?: string;
+  writingMode?: string;
+  underlayText?: boolean;
 }
 export interface StructuredImage {
   type: "image";
@@ -410,7 +553,7 @@ export interface StructuredImage {
   y: number;
   width: number;
   height: number;
-  role: "image" | "icon" | "fallback";
+  role: "image" | "icon" | "fallback" | "raster";
   fit: "fill" | "cover" | "contain";
   radius: number;
   /** Optional vertical CSS mask on an ancestor (page-space CSS px): clipped to [maskTop, maskBottom]. */
@@ -424,6 +567,7 @@ export interface StructuredImage {
   clipTop?: number;
   clipRight?: number;
   clipBottom?: number;
+  opacity?: number;
 }
 export interface StructuredRect {
   type: "rect";
@@ -434,7 +578,10 @@ export interface StructuredRect {
   fill?: string;
   stroke?: string;
   strokeWidth?: number;
+  /** "solid"/"dotted"/"dashed" border or side-line pattern; omitted for solid fills/strokes. */
+  strokeStyle?: string;
   radius: number;
+  opacity?: number;
 }
 export type StructuredElement = StructuredText | StructuredImage | StructuredRect;
 
@@ -456,9 +603,22 @@ export interface StructuredLinkPages {
   links: StructuredLink[][];
   destinations: StructuredDestination[][];
   truncated: boolean;
+  /** Unique captured links that produced at least one emitted fragment (comment #18). */
+  placedCount: number;
+  /**
+   * OP-1.6: input links not placed because of a global/per-page budget (remaining anchors after
+   * the global link cap break, plus links blocked by fragment/page budget). Used by the main flow
+   * to emit an exact-count summary LINK_SKIPPED; never double-counts placed links.
+   */
+  droppedByBudgetCount: number;
 }
 
-interface PaintAnchor { tier: number; z: number; preorder: number }
+/**
+ * One paint-order anchor on the path root -> element. `sc` marks a real CSS stacking context
+ * (positioned with numeric z-index, opacity/transform/filter/etc); positioned z-index:auto
+ * boxes are paint participants but do NOT isolate their descendants' z-index layers.
+ */
+interface PaintAnchor { tier: number; z: number; preorder: number; sc: boolean }
 interface OrderedElement { order: number; anchors: PaintAnchor[]; element: StructuredElement }
 interface FallbackTask {
   element: Element;
@@ -469,6 +629,44 @@ interface FallbackTask {
 }
 
 function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
+
+/** #111: Pure builder for open-shadow text truncation ledger entries (any non-empty entry forces PARTIAL attestation). */
+export function shadowTextBudgetLedgerEntries(
+  nodeCapOmitted: number,
+  incompleteLayoutCount: number,
+  charTruncatedCount: number,
+): Array<{ code: "PAGE_BUDGET_REACHED"; count: number; reason: string; warning: string }> {
+  const out: Array<{ code: "PAGE_BUDGET_REACHED"; count: number; reason: string; warning: string }> = [];
+  if (nodeCapOmitted > 0) out.push({
+    code: "PAGE_BUDGET_REACHED", count: nodeCapOmitted,
+    reason: `${nodeCapOmitted} open shadow DOM text nodes omitted after 2000-per-shadow-root node cap`,
+    warning: `open shadow 文本节点超出单根 2000 上限，已省略 ${nodeCapOmitted} 条并记 PAGE_BUDGET_REACHED（attestation=PARTIAL）`,
+  });
+  if (incompleteLayoutCount > 0) out.push({
+    code: "PAGE_BUDGET_REACHED", count: incompleteLayoutCount,
+    reason: `${incompleteLayoutCount} open shadow text nodes had incomplete line layout and may lose content`,
+    warning: `open shadow 文本行布局不完整 ${incompleteLayoutCount} 处，已记 PAGE_BUDGET_REACHED（attestation=PARTIAL）`,
+  });
+  if (charTruncatedCount > 0) out.push({
+    code: "PAGE_BUDGET_REACHED", count: charTruncatedCount,
+    reason: `${charTruncatedCount} open shadow text lines exceeded 2000 UTF-16 char line cap and were truncated`,
+    warning: `open shadow 文本行超出 2000 字符上限已截断 ${charTruncatedCount} 行（PAGE_BUDGET_REACHED，attestation=PARTIAL）`,
+  });
+  return out;
+}
+
+/** Unified half-open slice ownership [slice.top, nextSlice.top): every docY maps to at most one slice index. */
+export function ownerSliceIndexInSlices(slices: Array<{ top: number; height: number }>, docY: number): number {
+  if (!slices.length) return -1;
+  let lo = 0, hi = slices.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (slices[mid].top <= docY) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (ans < 0) return 0;
+  const upper = ans + 1 < slices.length ? slices[ans + 1].top : slices[ans].top + slices[ans].height;
+  return docY < upper ? ans : -1;
+}
 
 interface VisibleBox { x: number; y: number; right: number; bottom: number }
 
@@ -684,15 +882,22 @@ export function layoutStructuredLinks(
     }
     return result;
   };
-  if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0 };
+  if (!slices.length) return { links, destinations, truncated: captured.length > 0 || capturedDestinations.length > 0, placedCount: 0, droppedByBudgetCount: 0 };
   let truncated = false;
   let linkCount = 0;
   let fragmentCount = 0;
+  let placedCount = 0;
+  let droppedByBudgetCount = 0;
   const seenKeys = slices.map(() => new Set<string>());
   for (let li = 0; li < captured.length; li++) {
     if ((li & 63) === 0) check();
     const link = captured[li];
-    if (linkCount >= MAX_STRUCTURED_LINKS) { truncated = true; break; }
+    if (linkCount >= MAX_STRUCTURED_LINKS) {
+      truncated = true;
+      // OP-1.6: remaining input links were never visited due to the global link cap.
+      droppedByBudgetCount += captured.length - li;
+      break;
+    }
     const fragments = slices.map(() => [] as SourceRect[]);
     for (const fragment of link.fragments) {
       if (![fragment.x, fragment.y, fragment.width, fragment.height].every(Number.isFinite) || fragment.width <= 0 || fragment.height <= 0) continue;
@@ -704,7 +909,9 @@ export function layoutStructuredLinks(
         const bottom = Math.min(slice.top + slice.height, fragment.y + fragment.height);
         // Drop sub-pixel boundary slivers created by slicing; native also enforces pt thresholds.
         if (right - left < 1 || bottom - top < 1) continue;
-        if (fragments[index].length >= MAX_LINK_FRAGMENTS_PER_LINK || fragmentCount >= MAX_STRUCTURED_FRAGMENTS) {
+        // OP-1.6: only the per-link raw cap applies here. The global fragment budget is checked
+        // after merge/dedup and only incremented for fragments actually pushed.
+        if (fragments[index].length >= MAX_RAW_LINK_FRAGMENTS_PER_LINK) {
           truncated = true;
           continue;
         }
@@ -712,22 +919,38 @@ export function layoutStructuredLinks(
           x: rounded(left), y: rounded(top - slice.top),
           width: rounded(right - left), height: rounded(bottom - top),
         });
-        fragmentCount++;
       }
     }
+    let linkPlaced = false;
+    let budgetBlocked = false;
     fragments.forEach((rawItems, index) => {
       if (!rawItems.length) return;
       const merged = mergeOverlapping(rawItems);
       if (merged.length > MAX_LINK_FRAGMENTS_PER_LINK) truncated = true;
       const items = merged.slice(0, MAX_LINK_FRAGMENTS_PER_LINK);
       if (!items.length) return;
-      if (linkCount >= MAX_STRUCTURED_LINKS || links[index].length >= MAX_STRUCTURED_LINKS_PER_PAGE) { truncated = true; return; }
+      if (linkCount >= MAX_STRUCTURED_LINKS || links[index].length >= MAX_STRUCTURED_LINKS_PER_PAGE) {
+        truncated = true;
+        budgetBlocked = true;
+        return;
+      }
       const key = `${JSON.stringify(link.action)}\n${JSON.stringify(items)}`;
       if (seenKeys[index].has(key)) return;
+      // OP-1.6: global fragment budget is enforced only for the deduped, final fragment set that
+      // is actually pushed; duplicate/overlapping fragments no longer consume the budget.
+      if (fragmentCount + items.length > MAX_STRUCTURED_FRAGMENTS) {
+        truncated = true;
+        budgetBlocked = true;
+        return;
+      }
       seenKeys[index].add(key);
       links[index].push({ fragments: items, action: link.action, description: link.description });
+      linkPlaced = true;
       linkCount++;
+      fragmentCount += items.length;
     });
+    if (linkPlaced) placedCount++;
+    else if (budgetBlocked) droppedByBudgetCount++;
   }
 
   let placedDestinations = 0;
@@ -754,41 +977,23 @@ export function layoutStructuredLinks(
     links[index] = links[index].filter(link => link.action.type !== "goto" || keptDestinationIds.has(link.action.destination));
     if (links[index].length !== before) truncated = true;
   }
-  return { links, destinations, truncated };
+  return { links, destinations, truncated, placedCount, droppedByBudgetCount };
 }
 
 interface CollectedLinks {
   links: CapturedDocumentLink[];
   destinations: CapturedDestination[];
+  /** Total skipped link count (including overflow beyond skippedItems detail cap; counted once). */
   skipped: number;
+  /** skipped beyond the detail cap, already included in `skipped` (do not add twice to linkCoverage). */
+  overflowSkippedCount: number;
   truncated: boolean;
+  skippedItems: Array<{ bbox: SourceRect; reason: string }>;
 }
 
-/** Percent-encode anything outside java.net.URI's accepted ASCII grammar; never fail the page for one bad href. */
-const URI_ALLOWED_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#@!$&'()*+,;=[]";
+/** Percent-encode per URL component so java.net.URI accepts the href; never fail the page for one bad href. */
 export function toNativeUri(url: URL): string | null {
-  if (!["http:", "https:"].includes(url.protocol) || !url.host || url.username || url.password) return null;
-  let href = url.href;
-  try {
-    let out = "";
-    for (let i = 0; i < href.length; i++) {
-      const code = href.charCodeAt(i);
-      const ch = href[i];
-      if (ch === "%") {
-        if (/^[0-9A-Fa-f]{2}$/.test(href.slice(i + 1, i + 3))) { out += href.slice(i, i + 3); i += 2; }
-        else out += "%25";
-        continue;
-      }
-      if (code < 128 && URI_ALLOWED_CHARS.includes(ch)) { out += ch; continue; }
-      const cp = href.codePointAt(i)!;
-      if (cp > 0xffff) i++;
-      if (cp >= 0xd800 && cp <= 0xdfff) return null; // lone surrogate
-      out += encodeURIComponent(String.fromCodePoint(cp));
-    }
-    href = out;
-  } catch { return null; }
-  if (!href || href.length > MAX_LINK_URI_CHARS || /[\u0000-\u0020\u007f]/.test(href)) return null;
-  return href;
+  return normalizeLinkActionUri(url);
 }
 
 export function cleanLinkDescription(raw: string): string {
@@ -823,46 +1028,127 @@ export function collectStructuredLinks(
   const destinationTargets = new Map<Element, string>();
   let skipped = 0;
   let truncated = false;
+  const skippedItems: Array<{ bbox: SourceRect; reason: string }> = [];
+  const detailCap = Number.isFinite(options.maxSkippedLinkDetails) && (options.maxSkippedLinkDetails as number) >= 0
+    ? Math.floor(options.maxSkippedLinkDetails as number)
+    : 2_000;
+  const noteSkip = (reason: string, anchorEl: Element): void => {
+    skipped++;
+    if (skippedItems.length >= detailCap) return;
+    try {
+      const b = anchorEl.getBoundingClientRect();
+      const rawLeft = b.left + view.scrollX, rawTop = b.top + view.scrollY;
+      const left = Math.max(0, Math.min(Math.max(0, sourceWidth - 1), rawLeft));
+      const top = Math.max(0, rawTop);
+      const w = Math.min(Math.max(1, sourceWidth - left), Math.max(1, b.width || 1));
+      skippedItems.push({ bbox: { x: rounded(left), y: rounded(top), width: rounded(w), height: Math.max(1, rounded(b.height || 1)) }, reason });
+    } catch {
+      skippedItems.push({ bbox: { x: 0, y: 0, width: 1, height: 1 }, reason });
+    }
+  };
   let fragments = 0;
   const documentUrl = new URL(document.location?.href || document.baseURI);
+  // OP-1.5: lazy id->element map inside continuation clones. The clones keep their original ids
+  // (cloneNode(true) does not strip them), so getElementById returns the off-screen original; for
+  // semantic capture we resolve to the clone's geometry. Scan capped at 50,000 nodes.
+  let continuationIdMap: Map<string, Element> | null = null;
+  const getContinuationIdMap = (): Map<string, Element> => {
+    if (continuationIdMap) return continuationIdMap;
+    const map = new Map<string, Element>();
+    if (options.preferContinuationTargets) {
+      let scanned = 0;
+      const clones = document.querySelectorAll('[data-pdf-blitzkrieg-continuation="1"]');
+      for (const clone of Array.from(clones)) {
+        if (scanned >= 50_000) break;
+        const nodes: Element[] = [clone, ...Array.from(clone.querySelectorAll("[id]"))];
+        for (const node of nodes) {
+          if (scanned++ >= 50_000) break;
+          const id = node.id;
+          if (id && !map.has(id)) map.set(id, node);
+        }
+      }
+    }
+    continuationIdMap = map;
+    return map;
+  };
   const anchors = Array.from(document.querySelectorAll("a[href]"));
-  for (const item of anchors) {
+  for (let ai = 0; ai < anchors.length; ai++) {
+    const item = anchors[ai];
     checkpoint(options);
     const anchor = item as HTMLAnchorElement;
-    if (options.omitElements?.has(anchor)) { skipped++; continue; }
-    if (!visibleTextParent(anchor, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
-    const anchorStyle = view.getComputedStyle(anchor);
-    if (anchorStyle.pointerEvents === "none" || anchor.getAttribute("aria-disabled") === "true") { skipped++; continue; }
-    if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) { truncated = true; break; }
+    if (options.omitElements?.has(anchor)) { noteSkip("anchor omitted with overlapping fixed overlay", anchor); continue; }
+    if (options.linkFilter && !options.linkFilter(anchor)) continue;
+    const anchorVisible = visibleTextParent(anchor, view, { ignoreAriaHidden: options.ignoreAriaHidden }) ||
+      (!options.ignoreAriaHidden && visibleAriaHiddenTickerText(anchor, view));
+    if (!anchorVisible) { noteSkip("anchor not visible in captured state", anchor); continue; }
+    // pointer-events:none only changes web hit-testing; the printed link glyphs are still visible,
+    // so the PDF annotation must stay clickable. Explicit aria-disabled is still respected.
+    if (anchor.getAttribute("aria-disabled") === "true") { noteSkip("anchor aria-disabled", anchor); continue; }
+    if (links.length >= MAX_STRUCTURED_LINKS || fragments >= MAX_STRUCTURED_FRAGMENTS) {
+      truncated = true;
+      // OP-1.6: in the semantic ledger, every unvisited anchor past the collection budget is
+      // accounted once (detail cap collapses to O(1) overflow count), so placed+skipped covers all.
+      if (options.semanticLinkLedger) {
+        for (let ri = ai + 1; ri < anchors.length; ri++) noteSkip("link collection budget reached", anchors[ri]);
+      }
+      break;
+    }
     try {
       const raw = anchor.getAttribute("href")?.trim() || "";
-      if (!raw || Array.from(raw).some(character => character.charCodeAt(0) <= 0x20 || character.charCodeAt(0) === 0x7f)) {
-        skipped++;
+      // Internal spaces are legal in HTML href values (e.g. Google Maps links such as
+      // "https://www.google.com/maps/place/Bentonville, AR"): WHATWG URL + normalizeHttpUrl
+      // percent-encode them into a java.net.URI-safe value. Only C0 controls/DEL are rejected.
+      // WHATWG URL strips ASCII tab/LF/CR, so those pass to the parser; NUL, remaining C0 controls
+      // and DEL are rejected, and the final URI still goes through the strict action normalizer.
+      if (!raw || Array.from(raw).some(character => {
+        const code = character.charCodeAt(0);
+        return (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f;
+      })) {
+        noteSkip("empty or control-character href", anchor);
         continue;
       }
       const url = new URL(raw, document.baseURI);
       let action: StructuredAction;
-      if (url.hash.length > 1 && withoutHash(url) === withoutHash(documentUrl)) {
+      // Same-document fragments may omit the page's query string (e.g. ?utm_source=…): compare
+      // origin + pathname. In semantic mode the raw "#" short-circuit is removed so a <base> that
+      // points elsewhere makes "#sec" resolve to an external URI (p_link_base); legacy mode keeps
+      // the raw fragment shortcut for backwards compatibility.
+      const sameDocumentTarget = url.hash.length > 1 && (
+        options.semanticLinkLedger
+          ? (url.origin === documentUrl.origin && url.pathname === documentUrl.pathname)
+          : (raw.startsWith("#") || (url.origin === documentUrl.origin && url.pathname === documentUrl.pathname))
+      );
+      if (sameDocumentTarget) {
         let id: string;
-        try { id = decodeURIComponent(url.hash.slice(1)); } catch { skipped++; continue; }
-        const target = document.getElementById(id) || Array.from(document.getElementsByName(id))[0];
-        if (!target || !visibleTextParent(target, view, { ignoreAriaHidden: options.ignoreAriaHidden })) { skipped++; continue; }
+        try { id = decodeURIComponent(url.hash.slice(1)); } catch { noteSkip("malformed fragment percent-encoding", anchor); continue; }
+        let target: Element | null = document.getElementById(id) || Array.from(document.getElementsByName(id))[0];
+        // OP-1.5: semantic capture prefers a continuation clone carrying the same id when one exists,
+        // so the destination y matches the continuation page instead of the off-screen original panel.
+        if (options.preferContinuationTargets) {
+          const cloned = getContinuationIdMap().get(id);
+          if (cloned) target = cloned;
+        }
+        // Empty <a id="fn1"></a> markers have a zero-area box but a valid y coordinate; only a
+        // missing target or non-finite destination is rejected (final bounds are filtered later).
+        if (!target) { noteSkip("internal link target missing", anchor); continue; }
         let destination = destinationTargets.get(target);
         if (!destination) {
-          if (destinations.length >= MAX_STRUCTURED_DESTINATIONS) { truncated = true; skipped++; continue; }
+          if (destinations.length >= MAX_STRUCTURED_DESTINATIONS) { truncated = true; noteSkip("destination budget reached", anchor); continue; }
           const targetRect = target.getBoundingClientRect();
-          if (!Number.isFinite(targetRect.top)) { skipped++; continue; }
+          if (!Number.isFinite(targetRect.top)) { noteSkip("invalid or invisible internal link destination", anchor); continue; }
           destination = `dest-${destinationTargets.size}`;
           destinationTargets.set(target, destination);
+          // #143/#144: keep true document-space destination y (never clamp to current frame/page
+          // sourceHeight here — callers filter destinations above their captured range explicitly).
           destinations.push({
             id: destination,
-            y: rounded(Math.max(0, Math.min(sourceHeight, targetRect.top + view.scrollY))),
+            y: rounded(Math.max(0, targetRect.top + view.scrollY)),
           });
         }
         action = { type: "goto", destination };
       } else {
         const uri = toNativeUri(url);
-        if (!uri) { skipped++; continue; }
+        if (!uri) { noteSkip("unsupported URL scheme, userinfo or unsafe URI", anchor); continue; }
         action = { type: "uri", uri };
       }
       const clientRects = typeof anchor.getClientRects === "function" ? Array.from(anchor.getClientRects()) : [];
@@ -944,15 +1230,165 @@ export function collectStructuredLinks(
         }
         addFragment({ x: rounded(left), y: rounded(top), width: rounded(width), height: rounded(height) });
       }
-      if (!lineFragments.length) { skipped++; continue; }
+      if (!lineFragments.length) { noteSkip("no clickable line rectangle inside visible canvas", anchor); continue; }
       links.push({
         fragments: lineFragments,
         action,
         description: cleanLinkDescription(anchor.getAttribute("aria-label") || anchor.textContent || ""),
       });
-    } catch { skipped++; }
+    } catch { noteSkip("link skipped by validation or parse guard", anchor); }
   }
-  return { links, destinations, skipped, truncated };
+  return { links, destinations, skipped, overflowSkippedCount: Math.max(0, skipped - skippedItems.length), truncated, skippedItems };
+}
+
+export function collectLayoutFormFields(
+  document: Document,
+  options: CaptureOptions = {},
+): {
+  items: Array<{ field: LayoutFormField; docY: number; heightCss: number }>;
+  unsupported: Array<{ bbox: SourceRect; reason: string }>;
+  /** HTML elements corresponding 1:1 (same order) with items whose fieldType is "text". */
+  textFieldElements: HTMLElement[];
+  /** DOM element parallel to items (non-null for every text field, null otherwise). */
+  itemElements: Array<HTMLElement | null>;
+  /** Visible eligible controls omitted after reaching the 2,000-item quota (exact count). */
+  quotaOmittedControls: number;
+} {
+  const view = document.defaultView;
+  const items: Array<{ field: LayoutFormField; docY: number; heightCss: number }> = [];
+  const unsupported: Array<{ bbox: SourceRect; reason: string }> = [];
+  const textFieldElements: HTMLElement[] = [];
+  const itemElements: Array<HTMLElement | null> = [];
+  let quotaOmittedControls = 0;
+  if (!view) return { items, unsupported, textFieldElements, itemElements, quotaOmittedControls };
+  const cleanVal = (raw: string): string => String(raw || "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "")
+    .slice(0, 2_000);
+  const pushItem = (entry: { field: LayoutFormField; docY: number; heightCss: number }, textEl?: HTMLElement): void => {
+    // #135: quota counts produced items only, after visibility/hidden/disabled filtering.
+    if (items.length >= 2_000) { quotaOmittedControls++; return; }
+    items.push(entry);
+    itemElements.push(textEl || null);
+    if (textEl) textFieldElements.push(textEl);
+  };
+  const radioGroups = new Map<string, { bbox: SourceRect; count: number }>();
+  // #135: do NOT slice before visibility filtering — hidden controls must not consume the 2,000 quota.
+  const controls = Array.from(document.querySelectorAll("input,textarea,select"));
+  const canvasWidth = Math.max(64, Math.ceil(Math.max(document.documentElement?.scrollWidth || 0, document.body?.scrollWidth || 0, view.innerWidth || 390)));
+  let index = 0;
+  for (const el of controls) {
+    checkpoint(options);
+    index++;
+    if (el.closest(OWN_UI) || (el as HTMLInputElement).disabled) continue;
+    if (el.tagName === "INPUT" && ((el as HTMLInputElement).type || "text").toLowerCase() === "hidden") continue;
+    if (!visibleTextParent(el, view, { ignoreAriaHidden: Boolean(options.ignoreAriaHidden) })) continue;
+    const r = el.getBoundingClientRect();
+    if (!(r.width >= 6 && r.height >= 6)) continue;
+    // #160: intersect with every clipping ancestor's overflow padding box first. A control scrolled
+    // outside an overflow:hidden/scroll/auto box must not emit a ghost interactive field, enter the
+    // raster mask candidate set, or leave static fallback text. Do not clip a control by its own
+    // overflow (an <input>'s `overflow: clip` clips its inner text, not the control box itself).
+    const ancestorClip = visibleAncestorClipBox(document, el);
+    const clipLeft = Math.max(r.left, ancestorClip.left);
+    const clipRight = Math.min(r.right, ancestorClip.right);
+    const clipTop = Math.max(r.top, ancestorClip.top);
+    const clipBottom = Math.min(r.bottom, ancestorClip.bottom);
+    const visBox = clipRight - clipLeft > 0.5 && clipBottom - clipTop > 0.5
+      ? { left: clipLeft, top: clipTop, right: clipRight, bottom: clipBottom }
+      : null;
+    if (!visBox) {
+      const safeX = rounded(Math.max(0, Math.min(Math.max(0, canvasWidth - 1), r.left + view.scrollX)));
+      unsupported.push({
+        bbox: { x: safeX, y: Math.max(0, rounded(r.top + view.scrollY)), width: 1, height: Math.max(1, rounded(r.height)) },
+        reason: "Form control fully clipped by ancestor overflow area; omitted",
+      });
+      continue;
+    }
+    // #121: intersect original left/right with [0, canvasWidth) BEFORE clamping; an entirely off-canvas
+    // control must not be shifted to x=0 with its full width and emitted as an interactive field.
+    const rawLeft = visBox.left + view.scrollX;
+    const rawRight = visBox.right + view.scrollX;
+    const ix0 = Math.max(0, rawLeft);
+    const ix1 = Math.min(canvasWidth, rawRight);
+    // Keep page-top [0, ∞) intersection in the downstream slice assembly (#146) so out-of-page-top
+    // omissions keep their PAGE_BUDGET_REACHED ledger contract; here docY/heightCss carry the exact
+    // ancestor-overflow-clipped document interval (heightCss > 0.5 guaranteed by visibleElementClipBox).
+    const docY = visBox.top + view.scrollY;
+    const heightCss = Math.max(0, visBox.bottom - visBox.top);
+    if (ix1 - ix0 < 0.5) {
+      const safeX = rounded(Math.max(0, Math.min(Math.max(0, canvasWidth - 1), rawLeft)));
+      unsupported.push({
+        bbox: { x: safeX, y: Math.max(0, rounded(docY)), width: 1, height: Math.max(1, rounded(heightCss)) },
+        reason: "Form control outside horizontal page bounds; omitted",
+      });
+      continue;
+    }
+    const boxX = rounded(ix0);
+    const bbox: SourceRect = {
+      x: boxX, y: Math.max(0, rounded(docY)),
+      width: Math.min(Math.max(0.5, canvasWidth - boxX), Math.max(0.5, rounded(ix1 - ix0))),
+      height: Math.max(1, Math.round(heightCss)),
+    };
+    const rawName = (el.getAttribute("name") || el.getAttribute("id") || "").replace(/[^A-Za-z0-9_.:-]/g, "_");
+    const name = /^[A-Za-z0-9_.:-]{1,128}$/.test(rawName) ? rawName : `field_${index}`;
+    const label = cleanSingleLine(el.getAttribute("aria-label") || (el as HTMLElement).title || "", 200, "");
+    // Record DOM typography for exact initial AcroForm /AP appearance (instead of viewer Helvetica 10pt black).
+    const cs = view.getComputedStyle(el);
+    const parsedFs = Number.parseFloat(cs.fontSize || "");
+    const fsOpt = Number.isFinite(parsedFs) && parsedFs >= 1 && parsedFs <= 512 ? { fontSize: Math.round(parsedFs * 10) / 10 } : {};
+    const parsedColor = androidColor(cs.color || "#111111") || "#111111";
+    const colorOpt = /^#[0-9a-fA-F]{6}$/.test(parsedColor) ? { color: parsedColor } : {};
+    const alignRaw = (cs.textAlign || "").toLowerCase();
+    const alignVal: "left" | "center" | "right" = alignRaw === "center" ? "center" : (alignRaw === "right" || alignRaw === "end" ? "right" : "left");
+    const base = { name, rect: bbox, ...(label ? { label } : {}), ...fsOpt, ...colorOpt, align: alignVal };
+    if (el.tagName === "SELECT") {
+      const sel = el as HTMLSelectElement;
+      if (sel.multiple) {
+        unsupported.push({ bbox, reason: "Multi-select dropdown can hold multiple selected values; visual appearance retained, not exported as single-value dropdown field" });
+        continue;
+      }
+      const opts: string[] = [];
+      for (const o of Array.from(sel.options || [])) {
+        const val = cleanVal(o.value || o.textContent || "").trim().slice(0, 500);
+        if (val && !opts.includes(val) && opts.length < 200) opts.push(val);
+      }
+      const current = cleanVal(sel.value || "");
+      if (opts.length > 0 && current && opts.includes(current)) {
+        pushItem({ field: { ...base, fieldType: "dropdown", value: current, options: opts }, docY, heightCss });
+      } else {
+        unsupported.push({ bbox, reason: "Dropdown current value is not among safely exportable options; appearance kept, no partial form field emitted" });
+      }
+    } else if (el.tagName === "TEXTAREA") {
+      pushItem({ field: { ...base, fieldType: "text", value: cleanVal((el as HTMLTextAreaElement).value || "") }, docY, heightCss }, el as HTMLElement);
+    } else {
+      const input = el as HTMLInputElement;
+      const type = (input.type || "text").toLowerCase();
+      if (type === "checkbox") {
+        pushItem({ field: { ...base, fieldType: "checkbox", value: input.checked ? "true" : "false" }, docY, heightCss });
+      } else if (type === "radio") {
+        const key = input.name || name;
+        const existing = radioGroups.get(key);
+        if (existing) existing.count++;
+        else radioGroups.set(key, { bbox, count: 1 });
+      } else if (["text", "search", "email", "url", "tel", "number"].includes(type)) {
+        pushItem({ field: { ...base, fieldType: "text", value: cleanVal(input.value || "") }, docY, heightCss }, el as HTMLElement);
+      } else {
+        const why = type === "password" ? "Password input value intentionally not exported (privacy)"
+          : type === "file" ? "File picker cannot be reproduced inside PDF"
+          : (type === "button" || type === "submit" || type === "reset") ? "Button actions rely on page JS and are not PDF form values"
+          : `input[type=${type}] is outside the supported AcroForm subset`;
+        unsupported.push({ bbox, reason: `${why}; visual appearance retained` });
+      }
+    }
+  }
+  for (const [key, group] of radioGroups) {
+    unsupported.push({
+      bbox: group.bbox,
+      reason: `Radio group ${cleanSingleLine(key, 60)} (${group.count} options) requires multi-widget shared /V and mutual-exclusion appearance sync; v0.4.0 implements text/checkbox/dropdown AcroForm subset and retains radio visual appearance with explicit UNSUPPORTED_INTERACTION`,
+    });
+  }
+  return { items, unsupported, textFieldElements, itemElements, quotaOmittedControls };
 }
 
 /** Parse computed CSS colors into Android's #RRGGBB or #AARRGGBB notation. */
@@ -999,6 +1435,54 @@ function modernCssColorFallback(input: string): string | null {
 }
 
 /** Parse computed CSS colors into Android's #RRGGBB or #AARRGGBB notation. */
+function clipCoordinateFraction(token: string, axisSize: number): number | null {
+  const value = token.trim().toLowerCase();
+  if (!value) return null;
+  if (value === "0") return 0;
+  const percent = /^([+-]?[\d.]+)%$/.exec(value);
+  if (percent) return Number.parseFloat(percent[1]) / 100;
+  const pixels = /^([+-]?[\d.]+)px$/.exec(value);
+  if (pixels) return axisSize > 0 ? Number.parseFloat(pixels[1]) / axisSize : null;
+  return null;
+}
+
+/**
+ * Reveal animations often leave `clip-path: polygon(0px 0px, 100% 0px, 100% 100%, 100% 100%,
+ * 0px 100%, 0px 0px)` (or `inset(0)`) on fully visible elements. Treat only that full-box
+ * no-op clip as non-clipping; any real inset/polygon still needs the complex fallback.
+ */
+export function clipPathIsFullRect(clipPath: string, width: number, height: number): boolean {
+  const cp = (clipPath || "").trim().toLowerCase();
+  if (!cp || cp === "none") return false;
+  if (cp.startsWith("inset(") && cp.endsWith(")")) {
+    const inner = cp.slice(6, -1).replace(/\s+/g, " ").trim().split(" round ")[0].trim();
+    if (!inner) return true;
+    const tokens = inner.split(/\s+/);
+    return tokens.length >= 1 && tokens.length <= 4 &&
+      tokens.every(token => /^[+-]?0(?:\.0+)?(?:px|%|em|rem|vw|vh)?$/.test(token));
+  }
+  if (cp.startsWith("polygon(") && cp.endsWith(")")) {
+    let inner = cp.slice(8, -1).trim();
+    if (/^(nonzero|evenodd)\s*,/.test(inner)) inner = inner.replace(/^(nonzero|evenodd)\s*,/, "").trim();
+    const points = splitTopLevelCss(inner, ",");
+    if (points.length < 4) return false;
+    const corners = new Set<string>();
+    for (const point of points) {
+      const tokens = splitCssSpaceTokens(point.trim());
+      if (tokens.length < 2) return false;
+      const x = clipCoordinateFraction(tokens[0], width);
+      const y = clipCoordinateFraction(tokens[1], height);
+      if (x === null || y === null) return false;
+      const nx = Math.abs(x) < 0.01 ? "0" : Math.abs(x - 1) < 0.01 ? "1" : null;
+      const ny = Math.abs(y) < 0.01 ? "0" : Math.abs(y - 1) < 0.01 ? "1" : null;
+      if (nx === null || ny === null) return false;
+      corners.add(`${nx}${ny}`);
+    }
+    return corners.size === 4 && corners.has("00") && corners.has("10") && corners.has("01") && corners.has("11");
+  }
+  return false;
+}
+
 export function androidColor(value: string): string | null {
   const input = value.trim().toLowerCase();
   if (!input || input === "transparent") return null;
@@ -1050,9 +1534,10 @@ function decorationTokens(style: CSSStyleDeclaration): string[] {
   return Array.from(tokens);
 }
 
-export function resolvedTextDecoration(element: Element, view: Window): { line: string; color: string | null } {
+export function resolvedTextDecoration(element: Element, view: Window): { line: string; color: string | null; style: string } {
   const tokens = new Set<string>();
   let color: string | null = null;
+  let lineStyle = "";
   let node: Element | null = element;
   for (let depth = 0; node && depth < 8; depth++, node = node.parentElement) {
     let style: CSSStyleDeclaration;
@@ -1064,6 +1549,10 @@ export function resolvedTextDecoration(element: Element, view: Window): { line: 
         const candidate = `${style.textDecorationColor || ""}`.trim();
         if (candidate && candidate !== "currentcolor") color = candidate;
       }
+      if (!lineStyle) {
+        const candidate = `${style.textDecorationStyle || ""}`.trim().toLowerCase();
+        if (["solid", "dotted", "dashed", "double"].includes(candidate)) lineStyle = candidate;
+      }
     }
     // Decorations from ancestors do not propagate into atomic inline-level or out-of-flow boxes;
     // the box's own decoration still paints, so stop only after collecting it.
@@ -1072,7 +1561,7 @@ export function resolvedTextDecoration(element: Element, view: Window): { line: 
     const outOfFlow = (style.float && style.float !== "none") || style.position === "absolute" || style.position === "fixed";
     if (atomic || outOfFlow) break;
   }
-  return { line: Array.from(tokens).join(" "), color };
+  return { line: Array.from(tokens).join(" "), color, style: lineStyle || "solid" };
 }
 
 function splitTopLevelCss(value: string, separator: string): string[] {
@@ -1183,39 +1672,490 @@ function boxShadowRects(style: CSSStyleDeclaration, rect: DOMRect, radius: numbe
   return output;
 }
 
-function decoration(element: Element, style: CSSStyleDeclaration, rect: DOMRect, view: Window): StructuredRect[] {
+function decoration(element: Element, style: CSSStyleDeclaration, rect: DOMRect, view: Window, includeFill = true): StructuredRect[] {
   const x = rect.left + view.scrollX;
   const y = rect.top + view.scrollY;
   const base = { x: rounded(x), y: rounded(y), width: rounded(rect.width), height: rounded(rect.height) };
-  const fill = androidColor(style.backgroundColor);
+  const fill = includeFill ? androidColor(style.backgroundColor) : null;
   const radius = Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0);
   const widths = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
     .map(value => Math.max(0, Number.parseFloat(value) || 0));
   const colors = [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor]
     .map(androidColor);
-  const styles = [style.borderTopStyle, style.borderRightStyle, style.borderBottomStyle, style.borderLeftStyle];
+  const rawStyles = [style.borderTopStyle, style.borderRightStyle, style.borderBottomStyle, style.borderLeftStyle];
+  const styles = rawStyles.map(value => ["solid", "dotted", "dashed", "double"].includes(`${value}`) ? `${value}`
+    : (value === "none" || value === "hidden" ? `${value}` : "solid"));
   const visibleBorders = widths.map((width, index) => ({ width, color: colors[index], style: styles[index] }))
     .filter(border => border.width > 0 && border.color && border.style !== "none" && border.style !== "hidden");
   if (!visibleBorders.length) return fill ? [{ type: "rect", ...base, fill, radius }] : [];
   const uniform = visibleBorders.length === 4 && widths.every(width => width === widths[0]) &&
-    colors.every(color => color === colors[0]) && styles.every(value => value === "solid");
+    colors.every(color => color === colors[0]) && styles.every(value => value === styles[0]);
   if (uniform) {
-    return [{ type: "rect", ...base, ...(fill ? { fill } : {}), stroke: colors[0]!, strokeWidth: widths[0], radius }];
+    return [{
+      type: "rect", ...base, ...(fill ? { fill } : {}), stroke: colors[0]!, strokeWidth: widths[0],
+      ...(styles[0] !== "solid" ? { strokeStyle: styles[0] } : {}), radius,
+    }];
   }
   const output: StructuredRect[] = fill ? [{ type: "rect", ...base, fill, radius }] : [];
   const sides = [
-    { x, y, width: rect.width, height: widths[0], color: colors[0] },
-    { x: x + rect.width - widths[1], y, width: widths[1], height: rect.height, color: colors[1] },
-    { x, y: y + rect.height - widths[2], width: rect.width, height: widths[2], color: colors[2] },
-    { x, y, width: widths[3], height: rect.height, color: colors[3] },
+    { x, y, width: rect.width, height: widths[0], horizontal: true },
+    { x: x + rect.width - widths[1], y, width: widths[1], height: rect.height, horizontal: false },
+    { x, y: y + rect.height - widths[2], width: rect.width, height: widths[2], horizontal: true },
+    { x, y, width: widths[3], height: rect.height, horizontal: false },
   ];
   sides.forEach((side, index) => {
-    if (widths[index] <= 0 || !side.color || styles[index] === "none" || styles[index] === "hidden") return;
-    output.push({
-      type: "rect", x: rounded(side.x), y: rounded(side.y), width: rounded(side.width),
-      height: rounded(side.height), fill: side.color, radius: 0,
-    });
+    if (widths[index] <= 0 || !colors[index] || styles[index] === "none" || styles[index] === "hidden") return;
+    const color = colors[index]!;
+    const lineWidth = widths[index];
+    const style = styles[index];
+    if (style === "solid") {
+      output.push({
+        type: "rect", x: rounded(side.x), y: rounded(side.y), width: rounded(side.width),
+        height: rounded(side.height), fill: color, radius: 0,
+      });
+      return;
+    }
+    // Non-uniform dotted/dashed/double borders are emitted as explicit native segments so the
+    // pattern survives regardless of renderer support for patterned strokes on single sides.
+    if (style === "double") {
+      const line = Math.max(lineWidth / 3, 0.4);
+      if (side.horizontal) {
+        output.push({ type: "rect", x: rounded(side.x), y: rounded(side.y), width: rounded(side.width), height: rounded(line), fill: color, radius: 0 });
+        output.push({ type: "rect", x: rounded(side.x), y: rounded(side.y + side.height - line), width: rounded(side.width), height: rounded(line), fill: color, radius: 0 });
+      } else {
+        output.push({ type: "rect", x: rounded(side.x), y: rounded(side.y), width: rounded(line), height: rounded(side.height), fill: color, radius: 0 });
+        output.push({ type: "rect", x: rounded(side.x + side.width - line), y: rounded(side.y), width: rounded(line), height: rounded(side.height), fill: color, radius: 0 });
+      }
+      return;
+    }
+    const extent = side.horizontal ? side.width : side.height;
+    const dot = Math.max(lineWidth, 0.5);
+    const dash = style === "dashed" ? Math.max(lineWidth * 3, 1) : dot;
+    const gap = Math.max(lineWidth * 1.7, 0.8);
+    const step = dash + gap;
+    const maxSegments = 400;
+    const count = Math.max(1, Math.min(maxSegments, Math.ceil(extent / step)));
+    for (let segment = 0; segment < count; segment++) {
+      const offset = segment * step;
+      if (offset >= extent) break;
+      const length = Math.min(dash, extent - offset);
+      if (length <= 0) break;
+      if (side.horizontal) {
+        output.push({
+          type: "rect", x: rounded(side.x + offset), y: rounded(side.y),
+          width: rounded(length), height: rounded(side.height), fill: color,
+          radius: style === "dotted" ? rounded(Math.min(side.height, length) / 2) : 0,
+        });
+      } else {
+        output.push({
+          type: "rect", x: rounded(side.x), y: rounded(side.y + offset),
+          width: rounded(side.width), height: rounded(length), fill: color,
+          radius: style === "dotted" ? rounded(Math.min(side.width, length) / 2) : 0,
+        });
+      }
+    }
   });
+  return output;
+}
+
+interface RgbaColor { r: number; g: number; b: number; a: number }
+interface LinearGradientStop { pos: number; color: RgbaColor }
+interface LinearGradientSpec { angleDeg: number; lineLength: number; stops: LinearGradientStop[] }
+
+function parseCssColorRgba(raw: string): RgbaColor | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (/^transparent$/i.test(value)) return { r: 0, g: 0, b: 0, a: 0 };
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(value);
+  if (hex) {
+    const h = hex[1];
+    if (h.length === 3 || h.length === 4) {
+      return {
+        r: Number.parseInt(h[0] + h[0], 16), g: Number.parseInt(h[1] + h[1], 16), b: Number.parseInt(h[2] + h[2], 16),
+        a: h.length === 4 ? Number.parseInt(h[3] + h[3], 16) / 255 : 1,
+      };
+    }
+    if (h.length === 6 || h.length === 8) {
+      return {
+        r: Number.parseInt(h.slice(0, 2), 16), g: Number.parseInt(h.slice(2, 4), 16), b: Number.parseInt(h.slice(4, 6), 16),
+        a: h.length === 8 ? Number.parseInt(h.slice(6, 8), 16) / 255 : 1,
+      };
+    }
+    return null;
+  }
+  const rgb = /^rgba?\(([^)]*)\)$/i.exec(value);
+  if (rgb) {
+    const parts = rgb[1].split(/[\s,/]+/).filter(Boolean);
+    if (parts.length < 3) return null;
+    const channel = (part: string): number | null => {
+      const number = Number.parseFloat(part);
+      if (!Number.isFinite(number)) return null;
+      return Math.max(0, Math.min(255, part.endsWith("%") ? number * 255 / 100 : number));
+    };
+    const channels = parts.slice(0, 3).map(channel);
+    if (channels.some(channel => channel === null)) return null;
+    let a = 1;
+    if (parts.length >= 4) {
+      const parsed = Number.parseFloat(parts[3]);
+      if (!Number.isFinite(parsed)) return null;
+      a = Math.max(0, Math.min(1, parts[3].endsWith("%") ? parsed / 100 : parsed));
+    }
+    return { r: channels[0]!, g: channels[1]!, b: channels[2]!, a };
+  }
+  const android = androidColor(value);
+  if (!android) return null;
+  if (android.length === 7) {
+    return {
+      r: Number.parseInt(android.slice(1, 3), 16), g: Number.parseInt(android.slice(3, 5), 16),
+      b: Number.parseInt(android.slice(5, 7), 16), a: 1,
+    };
+  }
+  if (android.length === 9) {
+    return {
+      r: Number.parseInt(android.slice(3, 5), 16), g: Number.parseInt(android.slice(5, 7), 16),
+      b: Number.parseInt(android.slice(7, 9), 16), a: Number.parseInt(android.slice(1, 3), 16) / 255,
+    };
+  }
+  return null;
+}
+
+function gradientColorHex(color: RgbaColor): string {
+  const channel = (value: number): string => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, "0");
+  const alphaByte = Math.round(Math.max(0, Math.min(1, color.a)) * 255);
+  if (alphaByte <= 0) return "#00000000";
+  if (alphaByte >= 255) return `#${channel(color.r)}${channel(color.g)}${channel(color.b)}`.toUpperCase();
+  return `#${channel(alphaByte)}${channel(color.r)}${channel(color.g)}${channel(color.b)}`.toUpperCase();
+}
+
+function splitCssSpaceTokens(value: string): string[] {
+  const tokens: string[] = [];
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0 && /\s/.test(ch)) {
+      if (start >= 0) { tokens.push(value.slice(start, i)); start = -1; }
+    } else if (start < 0) start = i;
+  }
+  if (start >= 0) tokens.push(value.slice(start));
+  return tokens;
+}
+
+function gradientStopPosition(token: string, lineLength: number): number | null {
+  const t = token.trim();
+  if (!t) return null;
+  if (t === "0") return 0;
+  let match = /^calc\(\s*([+-]?[\d.]+)%\s*([+-])\s*([\d.]+)px\s*\)$/i.exec(t);
+  if (match) return lineLength * Number.parseFloat(match[1]) / 100 + (match[2] === "-" ? -1 : 1) * Number.parseFloat(match[3]);
+  match = /^([+-]?[\d.]+)%$/.exec(t);
+  if (match) return lineLength * Number.parseFloat(match[1]) / 100;
+  match = /^([+-]?[\d.]+)px$/i.exec(t);
+  if (match) return Number.parseFloat(match[1]);
+  return null;
+}
+
+function parseLinearGradientDirection(token: string, boxWidth: number, boxHeight: number): number | null {
+  const t = token.trim().toLowerCase();
+  if (t.startsWith("to ")) {
+    const sides = t.slice(3).split(/\s+/).filter(Boolean);
+    if (sides.length === 0 || sides.length > 2) return null;
+    const set = new Set(sides);
+    if (set.size !== sides.length) return null;
+    if (sides.some(side => !["top", "bottom", "left", "right"].includes(side))) return null;
+    if (sides.length === 1) {
+      if (set.has("top")) return 0;
+      if (set.has("right")) return 90;
+      if (set.has("bottom")) return 180;
+      return 270;
+    }
+    const vertical = set.has("top") ? "top" : set.has("bottom") ? "bottom" : null;
+    const horizontal = set.has("left") ? "left" : set.has("right") ? "right" : null;
+    if (!vertical || !horizontal) return null;
+    const width = Math.max(1e-6, boxWidth), height = Math.max(1e-6, boxHeight);
+    const corner = Math.atan2(width, height) * 180 / Math.PI;
+    if (vertical === "top" && horizontal === "right") return corner;
+    if (vertical === "bottom" && horizontal === "right") return 180 - corner;
+    if (vertical === "bottom" && horizontal === "left") return 180 + corner;
+    return 360 - corner;
+  }
+  const angle = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(deg|rad|grad|turn)$/.exec(t);
+  if (!angle) return null;
+  const number = Number.parseFloat(angle[1]);
+  let deg = number;
+  if (angle[2] === "rad") deg = number * 180 / Math.PI;
+  else if (angle[2] === "grad") deg = number * 0.9;
+  else if (angle[2] === "turn") deg = number * 360;
+  return ((deg % 360) + 360) % 360;
+}
+
+function parseGradientStopPart(part: string, lineLength: number): Array<{ pos: number | null; color: RgbaColor }> | null {
+  const tokens = splitCssSpaceTokens(part.trim());
+  if (!tokens.length) return null;
+  const color = parseCssColorRgba(tokens[0]);
+  if (!color) return null;
+  const positions: number[] = [];
+  for (const token of tokens.slice(1)) {
+    const pos = gradientStopPosition(token, lineLength);
+    if (pos === null || !Number.isFinite(pos)) return null;
+    positions.push(pos);
+  }
+  if (positions.length > 2) return null;
+  if (!positions.length) return [{ pos: null, color }];
+  return positions.map(pos => ({ pos, color }));
+}
+
+function parseLinearGradientLayer(rawLayer: string, boxWidth: number, boxHeight: number): LinearGradientSpec | null {
+  const layer = rawLayer.trim();
+  if (!/^linear-gradient\(/i.test(layer)) return null;
+  if (/\sin\s+[a-z0-9-]+/i.test(layer)) return null;
+  let depth = 0;
+  let closeAt = -1;
+  for (let i = 0; i < layer.length; i++) {
+    if (layer[i] === "(") depth++;
+    else if (layer[i] === ")") {
+      depth--;
+      if (depth === 0) { closeAt = i; break; }
+    }
+    if (depth < 0) return null;
+  }
+  if (closeAt !== layer.length - 1) return null;
+  const inner = layer.slice(layer.indexOf("(") + 1, closeAt);
+  const args = splitTopLevelCss(inner, ",");
+  if (args.length < 2) return null;
+  let angleDeg = 180;
+  let stopArgs = args;
+  const first = args[0].trim();
+  if (/^to\s+/i.test(first) || /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(deg|rad|grad|turn)$/i.test(first)) {
+    const parsed = parseLinearGradientDirection(first, boxWidth, boxHeight);
+    if (parsed === null) return null;
+    angleDeg = parsed;
+    stopArgs = args.slice(1);
+  }
+  if (!stopArgs.length) return null;
+  const rad = angleDeg * Math.PI / 180;
+  const dx = Math.sin(rad);
+  const dy = -Math.cos(rad);
+  const lineLength = Math.max(1e-6, Math.abs(boxWidth * dx) + Math.abs(boxHeight * dy));
+  const rawStops: Array<{ pos: number | null; color: RgbaColor }> = [];
+  for (const arg of stopArgs) {
+    const parsed = parseGradientStopPart(arg, lineLength);
+    if (!parsed) return null;
+    rawStops.push(...parsed);
+  }
+  if (!rawStops.length) return null;
+  if (rawStops.length === 1) {
+    const color = rawStops[0].color;
+    return { angleDeg, lineLength, stops: [{ pos: 0, color }, { pos: lineLength, color }] };
+  }
+  if (rawStops[0].pos === null) rawStops[0].pos = 0;
+  if (rawStops[rawStops.length - 1].pos === null) rawStops[rawStops.length - 1].pos = lineLength;
+  for (let i = 1; i < rawStops.length; i++) {
+    if (rawStops[i].pos !== null) continue;
+    let j = i;
+    while (j < rawStops.length && rawStops[j].pos === null) j++;
+    const left = rawStops[i - 1].pos!;
+    const right = rawStops[j]?.pos ?? lineLength;
+    const count = j - i + 1;
+    for (let k = i; k < j; k++) rawStops[k].pos = left + (right - left) * (k - i + 1) / count;
+  }
+  const stops: LinearGradientStop[] = [];
+  let previous = Number.NEGATIVE_INFINITY;
+  for (const stop of rawStops) {
+    const pos = Math.max(previous, stop.pos ?? 0);
+    stops.push({ pos, color: stop.color });
+    previous = pos;
+  }
+  return { angleDeg, lineLength, stops };
+}
+
+/** Parse a single pure computed `linear-gradient(...)`; stacked layers, url() or other functions return null. */
+export function parsePureLinearGradient(backgroundImage: string, boxWidth: number, boxHeight: number): LinearGradientSpec | null {
+  const raw = (backgroundImage || "").trim();
+  if (!raw || raw === "none") return null;
+  const layers = splitTopLevelCss(raw, ",");
+  if (layers.length !== 1) return null;
+  return parseLinearGradientLayer(layers[0], boxWidth, boxHeight);
+}
+
+function sampleLinearGradient(spec: LinearGradientSpec, position: number): RgbaColor {
+  const stops = spec.stops;
+  if (!stops.length) return { r: 0, g: 0, b: 0, a: 0 };
+  if (position <= stops[0].pos) return stops[0].color;
+  const last = stops[stops.length - 1];
+  if (position >= last.pos) return last.color;
+  for (let i = 1; i < stops.length; i++) {
+    const right = stops[i];
+    if (position > right.pos) continue;
+    const left = stops[i - 1];
+    if (right.pos <= left.pos + 1e-9) return right.color;
+    const t = (position - left.pos) / (right.pos - left.pos);
+    const aL = left.color.a, aR = right.color.a;
+    const a = aL + (aR - aL) * t;
+    if (a <= 1e-9) return { r: 0, g: 0, b: 0, a: 0 };
+    const mix = (cl: number, cr: number): number => (cl * aL * (1 - t) + cr * aR * t) / a;
+    return {
+      r: mix(left.color.r, right.color.r), g: mix(left.color.g, right.color.g),
+      b: mix(left.color.b, right.color.b), a,
+    };
+  }
+  return last.color;
+}
+
+function splitStyleLayers(value: string | undefined | null): string[] {
+  const raw = `${value || ""}`.trim();
+  if (!raw) return [];
+  return splitTopLevelCss(raw, ",").map(part => part.trim().toLowerCase());
+}
+
+function styleLayerValue(values: string[], index: number, fallback: string): string {
+  if (!values.length) return fallback;
+  return values[index % values.length] || fallback;
+}
+
+function gradientStopsAreSolid(spec: LinearGradientSpec): boolean {
+  if (spec.stops.length < 2) return true;
+  const first = spec.stops[0].color;
+  return spec.stops.every(stop =>
+    Math.abs(stop.color.r - first.r) < 0.01 && Math.abs(stop.color.g - first.g) < 0.01 &&
+    Math.abs(stop.color.b - first.b) < 0.01 && Math.abs(stop.color.a - first.a) < 0.01);
+}
+
+/** Raster-free linear gradients: sample each pure linear-gradient layer (with its background-clip box) into vector rects. */
+export function linearGradientRects(
+  backgroundImage: string,
+  rect: DOMRect,
+  style: CSSStyleDeclaration,
+  view: Window,
+  clip: VisibleBox,
+): StructuredRect[] | null {
+  const raw = (backgroundImage || "").trim();
+  if (!raw || raw === "none") return null;
+  const layers = splitTopLevelCss(raw, ",");
+  if (!layers.length || layers.length > 8) return null;
+  if (layers.some(layer => !/^linear-gradient\(/i.test(layer.trim()))) return null;
+  const width = rect.width, height = rect.height;
+  if (!(width > 0 && height > 0)) return null;
+  const styleAny = style as CSSStyleDeclaration & { backgroundBlendMode?: string };
+  const clips = splitStyleLayers(style.backgroundClip);
+  const sizes = splitStyleLayers(style.backgroundSize);
+  const positions = splitStyleLayers(style.backgroundPosition);
+  const blends = splitStyleLayers(styleAny.backgroundBlendMode);
+  const borderTop = Math.max(0, Number.parseFloat(style.borderTopWidth) || 0);
+  const borderRight = Math.max(0, Number.parseFloat(style.borderRightWidth) || 0);
+  const borderBottom = Math.max(0, Number.parseFloat(style.borderBottomWidth) || 0);
+  const borderLeft = Math.max(0, Number.parseFloat(style.borderLeftWidth) || 0);
+  const paddingTop = Math.max(0, Number.parseFloat(style.paddingTop) || 0);
+  const paddingRight = Math.max(0, Number.parseFloat(style.paddingRight) || 0);
+  const paddingBottom = Math.max(0, Number.parseFloat(style.paddingBottom) || 0);
+  const paddingLeft = Math.max(0, Number.parseFloat(style.paddingLeft) || 0);
+  const x0 = rect.left + view.scrollX;
+  const y0 = rect.top + view.scrollY;
+  const outerRadius = Math.min(Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0), Math.min(width, height) / 2);
+  const output: StructuredRect[] = [];
+  // CSS paints the last background layer first (bottom-most) and the first layer last (top-most).
+  for (let layerIndex = layers.length - 1; layerIndex >= 0; layerIndex--) {
+    const clipKind = styleLayerValue(clips, layerIndex, "border-box");
+    const sizeValue = styleLayerValue(sizes, layerIndex, "auto");
+    const positionValue = styleLayerValue(positions, layerIndex, "0% 0%");
+    const blendValue = styleLayerValue(blends, layerIndex, "normal");
+    if (!["border-box", "padding-box", "content-box"].includes(clipKind)) return null;
+    if (sizeValue && !["auto", "auto auto", "100% 100%"].includes(sizeValue)) return null;
+    if (positionValue && !["0% 0%", "0px 0px", "0% 0px", "0px 0%"].includes(positionValue)) return null;
+    if (blendValue && blendValue !== "normal") return null;
+    let insetLeft = 0, insetTop = 0, insetRight = 0, insetBottom = 0;
+    if (clipKind !== "border-box") {
+      insetLeft += borderLeft; insetTop += borderTop; insetRight += borderRight; insetBottom += borderBottom;
+    }
+    if (clipKind === "content-box") {
+      insetLeft += paddingLeft; insetTop += paddingTop; insetRight += paddingRight; insetBottom += paddingBottom;
+    }
+    const bx0 = x0 + insetLeft;
+    const by0 = y0 + insetTop;
+    const bw = width - insetLeft - insetRight;
+    const bh = height - insetTop - insetBottom;
+    if (!(bw > 0 && bh > 0)) continue;
+    const spec = parseLinearGradientLayer(layers[layerIndex], bw, bh);
+    if (!spec) return null;
+    const radius = Math.min(Math.max(0, outerRadius - Math.max(insetLeft, insetTop, insetRight, insetBottom)), Math.min(bw, bh) / 2);
+    if (gradientStopsAreSolid(spec)) {
+      const color = spec.stops[0]?.color;
+      if (!color || color.a <= 1e-6) continue;
+      const solid: StructuredRect = {
+        type: "rect", x: rounded(bx0), y: rounded(by0), width: rounded(bw), height: rounded(bh),
+        fill: gradientColorHex(color), radius,
+      };
+      const clipped = clampStructuredRect(solid, clip);
+      if (clipped) output.push(clipped);
+      continue;
+    }
+    const rad = spec.angleDeg * Math.PI / 180;
+    const dx = Math.sin(rad), dy = -Math.cos(rad);
+    const cx = bx0 + bw / 2, cy = by0 + bh / 2;
+    const sample = (px: number, py: number): string => gradientColorHex(
+      sampleLinearGradient(spec, spec.lineLength / 2 + (px - cx) * dx + (py - cy) * dy),
+    );
+    const cornerInset = (distance: number): number => {
+      if (radius <= 0 || distance >= radius) return 0;
+      const d = Math.max(0, radius - Math.max(0, distance));
+      return radius - Math.sqrt(Math.max(0, radius * radius - d * d));
+    };
+    const pushBand = (x1: number, y1: number, x2: number, y2: number): void => {
+      if (x2 - x1 < 0.05 || y2 - y1 < 0.05) return;
+      const band: StructuredRect = {
+        type: "rect", x: rounded(x1), y: rounded(y1),
+        width: rounded(x2 - x1), height: rounded(y2 - y1),
+        fill: sample((x1 + x2) / 2, (y1 + y2) / 2), radius: 0,
+      };
+      const clipped = clampStructuredRect(band, clip);
+      if (clipped) output.push(clipped);
+    };
+    const axis = Math.abs(dx) <= 1e-6 ? "vertical" : (Math.abs(dy) <= 1e-6 ? "horizontal" : "diagonal");
+    if (axis === "vertical") {
+      const bands = Math.max(2, Math.min(64, Math.ceil(bh / 4)));
+      const step = bh / bands;
+      for (let i = 0; i < bands; i++) {
+        const ry0 = i * step, ry1 = (i + 1) * step;
+        const inset = radius > 0 ? Math.max(cornerInset(ry0), cornerInset(bh - ry1)) : 0;
+        pushBand(bx0 + inset, by0 + ry0, bx0 + bw - inset, by0 + ry1);
+      }
+      continue;
+    }
+    if (axis === "horizontal") {
+      const bands = Math.max(2, Math.min(64, Math.ceil(bw / 4)));
+      const step = bw / bands;
+      for (let i = 0; i < bands; i++) {
+        const rx0 = i * step, rx1 = (i + 1) * step;
+        const inset = radius > 0 ? Math.max(cornerInset(rx0), cornerInset(bw - rx1)) : 0;
+        pushBand(bx0 + rx0, by0 + inset, bx0 + rx1, by0 + bh - inset);
+      }
+      continue;
+    }
+    const cellSize = Math.max(6, Math.sqrt((bw * bh) / 120));
+    let cols = Math.max(1, Math.min(24, Math.ceil(bw / cellSize)));
+    let rows = Math.max(1, Math.min(24, Math.ceil(bh / cellSize)));
+    while (cols * rows > 144) {
+      if (cols >= rows && cols > 1) cols--;
+      else if (rows > 1) rows--;
+      else break;
+    }
+    const cw = bw / cols, ch = bh / rows;
+    for (let r = 0; r < rows; r++) {
+      const ry0 = r * ch, ry1 = (r + 1) * ch;
+      for (let c = 0; c < cols; c++) {
+        const rx0 = c * cw, rx1 = (c + 1) * cw;
+        let lx0 = rx0, lx1 = rx1, ly0 = ry0, ly1 = ry1;
+        if (radius > 0) {
+          if (rx0 < radius) lx0 = Math.max(lx0, Math.max(cornerInset(ry0), cornerInset(bh - ry1)));
+          if (rx1 > bw - radius) lx1 = Math.min(lx1, bw - Math.max(cornerInset(ry0), cornerInset(bh - ry1)));
+          if (ry0 < radius) ly0 = Math.max(ly0, Math.max(cornerInset(rx0), cornerInset(bw - rx1)));
+          if (ry1 > bh - radius) ly1 = Math.min(ly1, bh - Math.max(cornerInset(rx0), cornerInset(bw - rx1)));
+        }
+        pushBand(bx0 + lx0, by0 + ly0, bx0 + lx1, by0 + ly1);
+      }
+    }
+  }
   return output;
 }
 
@@ -1249,10 +2189,10 @@ export function collectCardKeepSpans(
   options: CaptureOptions = {},
 ): Array<{ top: number; bottom: number; atomic?: boolean }> {
   const spans: Array<{ top: number; bottom: number; atomic?: boolean }> = [];
-  const add = (el: Element, rect: DOMRect): void => {
+  const add = (el: Element, rect: DOMRect, atomic = false): void => {
     const top = Math.max(0, Math.min(sourceHeight, rect.top + view.scrollY));
     const bottom = Math.max(0, Math.min(sourceHeight, rect.bottom + view.scrollY));
-    if (bottom - top >= 44) spans.push({ top: rounded(top), bottom: rounded(bottom) });
+    if (bottom - top >= 44) spans.push({ top: rounded(top), bottom: rounded(bottom), ...(atomic ? { atomic: true } : {}) });
   };
   // Leg 1 (v0.3.5): anchors wrapping a real thumbnail plus text, and article/list-item cards.
   const thumbnailHosts = new Set<Element>();
@@ -1639,6 +2579,84 @@ export function collectCardKeepSpans(
     const bottom = rounded(Math.max(0, Math.min(sourceHeight, targetRect.bottom + view.scrollY)));
     if (bottom - top >= 44) spans.push({ top, bottom, atomic: true });
   }
+  // Leg 10 (v0.4.0-rc.6): transparent module sections. Some sites (e.g. Ctrip's 企业商旅 block) wrap
+  // a short module title and its body in plain transparent divs with zero card chrome
+  // (no fill/border/shadow/radius), so Leg 2's chrome >= 2 filter skipped them and a page cut could
+  // land between the module title and its body. Keep such title+body modules atomic.
+  const moduleNodes = Array.from(document.body.querySelectorAll("section, div, article, aside, main")).slice(0, 4000);
+  const moduleSeen = new Set<string>();
+  for (const el of moduleNodes) {
+    checkpoint(options);
+    if (el.matches(OWN_UI) || el.closest(OWN_UI) || options.omitElements?.has(el)) continue;
+    if (el.matches("nav, header, footer, form")) continue;
+    if (isInFixedTree(el, view)) continue;
+    const rect = el.getBoundingClientRect();
+    if (!(rect.width >= sourceWidth * 0.18 && rect.width <= sourceWidth + 1 &&
+      rect.height >= 44 && rect.height <= idealHeight * 0.85)) continue;
+    const style = view.getComputedStyle(el);
+    if (!style || style.display === "inline" || style.display === "contents" || style.display === "none") continue;
+    if (style.position === "fixed" || style.position === "sticky") continue;
+    const fill = androidColor(style.backgroundColor);
+    const borderWidth = (["borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth"] as const)
+      .reduce((sum, key) => sum + Math.max(0, Number.parseFloat(style[key]) || 0), 0);
+    const shadow = Boolean(style.boxShadow && style.boxShadow !== "none");
+    const radius = Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0);
+    const hasBgImage = Boolean(style.backgroundImage && style.backgroundImage !== "none");
+    if (fill || borderWidth > 0 || shadow || radius > 0 || hasBgImage) continue;
+    if (!visibleTextParent(el, view, { ignoreAriaHidden: options.ignoreAriaHidden })) continue;
+    const totalText = (el.textContent || "").replace(/\s+/g, "");
+    if (totalText.length < 4 || totalText.length > 1500) continue;
+    const visibleChildren = Array.from(el.children)
+      .map(child => ({ child, box: child.getBoundingClientRect(), style: view.getComputedStyle(child) }))
+      .filter(item => item.style && item.style.display !== "none" && item.style.visibility !== "hidden" &&
+        Number.parseFloat(item.style.opacity || "1") !== 0 && item.box.width > 1 && item.box.height > 1);
+    if (visibleChildren.length < 2) continue;
+    const blockText = (node: Element): string => (node.textContent || "").replace(/\s+/g, "");
+    let matched = false;
+    for (let i = 0; i < Math.min(2, visibleChildren.length - 1) && !matched; i++) {
+      const title = visibleChildren[i];
+      const titleText = blockText(title.child);
+      if (titleText.length < 1 || titleText.length > 40) continue;
+      if (title.box.height < 12 || title.box.height > 80) continue;
+      if (title.box.top < rect.top - 2 || title.box.top > rect.top + Math.max(48, rect.height * 0.35)) continue;
+      if (title.child.querySelector("img, svg, video, canvas, a, button, input, textarea, select")) continue;
+      for (let j = i + 1; j < visibleChildren.length; j++) {
+        const body = visibleChildren[j];
+        if (body.box.top < title.box.bottom - 8) continue;
+        const bodyText = blockText(body.child);
+        const hasMediaOrLink = Boolean(body.child.matches("a, img, video, canvas, ul, ol") ||
+          body.child.querySelector("a, img, video, canvas, ul, ol"));
+        if (bodyText.length < 8 && !hasMediaOrLink) continue;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) continue;
+    const top = Math.max(0, Math.min(sourceHeight, rect.top + view.scrollY));
+    const bottom = Math.max(0, Math.min(sourceHeight, rect.bottom + view.scrollY));
+    const key = `${rounded(top)}:${rounded(bottom)}`;
+    if (moduleSeen.has(key)) continue;
+    moduleSeen.add(key);
+    add(el, rect, true);
+  }
+  // Leg 11 (v0.4.0-rc.6): protect embedded images/media from being sliced in half across pages.
+  // Media already covered by a card/module keep span is skipped; tiny icons (<24px) and media
+  // taller than a normal page stay in normal flow.
+  const mediaNodes = Array.from(document.body.querySelectorAll("img, video, canvas")).slice(0, 1500);
+  for (const node of mediaNodes) {
+    checkpoint(options);
+    if (options.omitElements?.has(node) || node.matches(OWN_UI) || node.closest(OWN_UI)) continue;
+    if (isInFixedTree(node, view)) continue;
+    const style = view.getComputedStyle(node);
+    if (style && (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0)) continue;
+    const rect = node.getBoundingClientRect();
+    if (!(rect.width >= 24 && rect.height >= 24 && rect.height <= idealHeight * 0.85)) continue;
+    const top = Math.max(0, Math.min(sourceHeight, rect.top + view.scrollY));
+    const bottom = Math.max(0, Math.min(sourceHeight, rect.bottom + view.scrollY));
+    if (bottom - top < 24) continue;
+    if (spans.some(span => span.top <= top + 0.5 && span.bottom >= bottom - 0.5)) continue;
+    spans.push({ top: rounded(top), bottom: rounded(bottom), atomic: true });
+  }
   return spans;
 }
 
@@ -1943,6 +2961,26 @@ function fontFamilyKey(family: string): string {
   return primaryFontFamily(family).toLowerCase();
 }
 
+export function classifyFontFamily(families: string): "serif" | "sans-serif" | "monospace" {
+  const names = (families || "").split(",").map(name => name.trim().replace(/^["']|["']$/g, "").toLowerCase()).filter(Boolean);
+  if (!names.length) return "sans-serif";
+  const monoPattern = /(monospace|mono|courier|consolas|menlo|monaco|source code|fira code|inconsolata|andale|ocr)/;
+  const serifPattern = /(^|\s)(serif|georgia|times|garamond|palatino|baskerville|cambria|didot|bodoni|minion|bookman|constantia|charter|utopia|liberation serif|dejavu serif|noto serif)/;
+  const sansPattern = /(sans-serif|arial|helvetica|roboto|inter|segoe ui|system-ui|-apple-system|pingfang|yahei|noto sans|liberation sans|dejavu sans|verdana|tahoma|trebuchet|lato|open sans|source sans|montserrat|poppins|ubuntu|sf pro)/;
+  // CSS font-family is an ordered fallback list: the first usable family decides the style.
+  // Generic families (serif/sans-serif/monospace) match directly; known families match their
+  // category; unknown webfonts are skipped so a later concrete fallback still decides.
+  for (const name of names) {
+    if (name === "serif" || name === "ui-serif") return "serif";
+    if (name === "monospace" || name === "ui-monospace") return "monospace";
+    if (name === "sans-serif" || name === "ui-sans-serif" || name === "system-ui") return "sans-serif";
+    if (monoPattern.test(name)) return "monospace";
+    if (!/sans-serif/.test(name) && serifPattern.test(name)) return "serif";
+    if (sansPattern.test(name)) return "sans-serif";
+  }
+  return "sans-serif";
+}
+
 function cssFontUrls(src: string): string[] {
   const urls: string[] = [];
   const pattern = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\s*\)/g;
@@ -2024,6 +3062,67 @@ export function collectPseudoIconFamilies(document: Document, budgetMs = 1_200):
   return Array.from(families.values());
 }
 
+function isPrivateUseCodePoint(cp: number): boolean {
+  return (cp >= 0xe000 && cp <= 0xf8ff) || (cp >= 0xf0000 && cp <= 0x10ffff);
+}
+
+const KNOWN_ICON_FONT_RE = /(material\s*(symbols|icons)|materialicons|font\s*awesome|fontawesome|icomoon|fontello|glyphicons|bootstrap[\s_-]*icons|remixicon|ionicons|phosphor(?:[\s_-]*icons)?|feather(?:[\s_-]*icons)?|codicon|octicon|fluent[\s_-]*icons|fabric[\s_-]*mdl2|segoe[\s_-]*mdl2|mwf[\s_-]*fluent|iconfont|icon[\s_-]?font)/i;
+
+function isKnownIconFontFamily(family: string): boolean {
+  return Boolean(family && KNOWN_ICON_FONT_RE.test(family));
+}
+
+function isLikelyIconTextHost(element: Element): boolean {
+  try {
+    const rect = element.getBoundingClientRect();
+    if (!(rect.width >= 2 && rect.height >= 2 && rect.width <= 64 && rect.height <= 64)) return false;
+    return rect.width >= rect.height * 0.5 && rect.height >= rect.width * 0.5;
+  } catch { return false; }
+}
+
+/**
+ * Families referenced by short visible text nodes rendered through icon fonts (PUA codepoints,
+ * known icon families, or small square aria-hidden glyph spans using a non-body font). Kept
+ * separate from collectPseudoIconFamilies so callers/tests of the pseudo scan stay unchanged.
+ */
+export function collectTextIconFamilies(document: Document, budgetMs = 1_200): string[] {
+  const view = document.defaultView;
+  if (!view || !document.body) return [];
+  const started = Date.now();
+  let bodyFamilyKey = "";
+  try { bodyFamilyKey = fontFamilyKey(view.getComputedStyle(document.body).fontFamily || ""); } catch { bodyFamilyKey = ""; }
+  const families = new Map<string, string>();
+  let visited = 0;
+  try {
+    const walker = document.createTreeWalker(document.body, 4 /* text nodes */);
+    let node = walker.nextNode();
+    while (node) {
+      if (++visited > 30_000) break;
+      if ((visited & 255) === 0 && Date.now() - started > budgetMs) break;
+      const textNode = node as Text;
+      const parent = textNode.parentElement;
+      const raw = (textNode.nodeValue || "").replace(/\s+/g, " ").trim();
+      node = walker.nextNode();
+      if (!raw || raw.length > 32 || !parent) continue;
+      if (parent.closest("script,style,noscript,template,textarea,title,svg")) continue;
+      let style: CSSStyleDeclaration | null = null;
+      try { style = view.getComputedStyle(parent); } catch { style = null; }
+      if (!style) continue;
+      const family = primaryFontFamily(style.fontFamily || "");
+      if (!family) continue;
+      const chars = Array.from(raw);
+      const allPua = chars.every(ch => isPrivateUseCodePoint(ch.codePointAt(0) || 0));
+      const key = family.toLowerCase();
+      let heuristic = false;
+      if (!allPua && chars.length <= 2 && key !== bodyFamilyKey && isLikelyIconTextHost(parent)) {
+        try { heuristic = Boolean(parent.closest("[aria-hidden='true']")); } catch { heuristic = false; }
+      }
+      if (allPua || isKnownIconFontFamily(family) || heuristic) families.set(key, family);
+    }
+  } catch { return Array.from(families.values()); }
+  return Array.from(families.values());
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   return new Promise<T | undefined>((resolve) => {
     let settled = false;
@@ -2088,7 +3187,10 @@ export async function preloadIconFonts(
 ): Promise<IconFontPreloadResult> {
   const budget = Math.max(0, options.budgetMs ?? ICON_FONT_PRELOAD_BUDGET_MS);
   const cancelled = (): boolean => { try { return Boolean(options.shouldCancel && options.shouldCancel()); } catch { return true; } };
-  const families = options.families ?? collectPseudoIconFamilies(document);
+  const families = options.families ?? Array.from(new Set([
+    ...collectPseudoIconFamilies(document),
+    ...collectTextIconFamilies(document),
+  ]));
   const result: IconFontPreloadResult = { families, readyFamilies: [], fetched: 0, fetchedFamilies: [], failedFamilies: [] };
   if (!families.length || budget <= 0 || cancelled()) return result;
   const deadline = Date.now() + budget;
@@ -2224,21 +3326,63 @@ export function restoreParkedStickyHeaders(document: Document, view: Window | nu
 }
 
 export async function captureStructuredDocument(document: Document, options: CaptureOptions = {}): Promise<ExtractionResult> {
-  const width = capturePageWidth(document);
   const fetchFont = (options as CaptureOptions & { fetchFont?: (url: string) => Promise<ArrayBuffer> }).fetchFont;
   const fontPreload = await preloadIconFonts(document, {
     ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
     ...(fetchFont ? { fetchFont } : {}),
   }).catch(() => null);
   const restoreHeaders = restoreParkedStickyHeaders(document, document.defaultView);
+  const detailsExpansion = options.interactionState === "expand-all" ? expandClosedDetailsForCapture(document, 500) : null;
+  // #P1-2: structured layout measures rect.top + view.scrollY as document coordinates. preparePage
+  // restores the user's original scroll, so a scrolled page would place fixed layers at
+  // scrollY + viewportTop (and stuck sticky headers mid-document). Measure at scroll (0,0) and
+  // restore the user's offset afterwards.
+  const initialView = document.defaultView;
+  const captureScrollX = initialView && Number.isFinite(initialView.scrollX) ? initialView.scrollX : 0;
+  const captureScrollY = initialView && Number.isFinite(initialView.scrollY) ? initialView.scrollY : 0;
+  let scrolledToOrigin = false;
+  if (initialView && (captureScrollX !== 0 || captureScrollY !== 0)) {
+    try { initialView.scrollTo(0, 0); scrolledToOrigin = true; } catch { /* detached view */ }
+  }
   try {
-    return await withExpandedPage(document, (expanded) => captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload));
+    // Measure width AFTER <details> expand-all and scroll-container expansion settle so wide
+    // tables/code blocks expanded by details use their real post-expansion width everywhere (#12).
+    return await withExpandedPage(document, async (expanded) => {
+      const railExpansion = expanded ? { count: 0, restore() {} } : linearizeHorizontalRailsForCapture(document);
+      // OP-1.5: create both expansions inside the try so a throw still runs every restore in finally.
+      let thoroughExpansion: ScrollablePanelExpansion | null = null;
+      let panelContinuation: ScrollPanelContinuation | null = null;
+      try {
+        // Toggle: thorough in-place panel expansion vs screen-faithful continuation pages.
+        thoroughExpansion = options.thoroughScrollContainerExpansion === true
+          ? expandScrollablePanelsForCapture(document)
+          : null;
+        // OP-1.5: always run continuation append. Panels expanded in place are set to overflow-y:visible
+        // and are skipped by append's own filter, so the two paths do not double-expand; panels that fail
+        // in-place expansion (e.g. short text) still get ledger entries or continuation pages.
+        panelContinuation = appendScrollPanelContinuationsForCapture(document);
+        const width = capturePageWidth(document);
+        const result = await captureStructuredDocumentExpanded(document, options, expanded, width, fontPreload, panelContinuation.forcedBreaks, panelContinuation.losses);
+        if (thoroughExpansion && thoroughExpansion.count > 0) {
+          result.warnings.push(`已按设置彻底展开 ${thoroughExpansion.count} 个内部滚动容器（原地展开到完整内容高度，底部绝对定位装饰按位移下移、背景壳同步拉高；采集后已还原 DOM）`);
+        }
+        return result;
+      } finally {
+        panelContinuation?.restore();
+        thoroughExpansion?.restore();
+        railExpansion.restore();
+      }
+    });
   } finally {
+    detailsExpansion?.restore();
     restoreHeaders();
+    if (scrolledToOrigin && initialView) {
+      try { initialView.scrollTo(captureScrollX, captureScrollY); } catch { /* detached view */ }
+    }
   }
 }
 
-async function captureStructuredDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document), fontPreload: IconFontPreloadResult | null = null): Promise<ExtractionResult> {
+async function captureStructuredDocumentExpanded(document: Document, options: CaptureOptions = {}, expanded = false, width = capturePageWidth(document), fontPreload: IconFontPreloadResult | null = null, forcedBreaks: number[] = [], continuationLosses: LossItem[] = []): Promise<ExtractionResult> {
   const view = document.defaultView;
   if (!view || !document.body) throw new Error("EMPTY_PAGE");
   checkpoint(options);
@@ -2246,14 +3390,51 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // sections are in their revealed state before measuring any opacity/visibility.
   revealAnimatedContent(document);
   const bodyRect = document.body.getBoundingClientRect();
-  const height = Math.ceil(expanded
+  // Absolute-position-only designs (CSS Zen Garden 110: every visible block is position:absolute)
+  // collapse body.scrollHeight/bodyRect to 0 while html.scrollHeight still reports the painted
+  // overflow extent. Fall back to the root scroller, then to the union of descendant border boxes,
+  // so such a page is not rejected as EMPTY_PAGE.
+  let measuredHeight = expanded
     ? Math.max(document.documentElement.scrollHeight, bodyRect.bottom + view.scrollY)
-    : Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY));
+    : Math.max(document.body.scrollHeight, bodyRect.bottom + view.scrollY);
+  // OP-1.5: continuation clones are position:absolute and may not expand body.scrollHeight, so
+  // always fold their document-space bottom into the measured height even when body already reports
+  // a non-zero value. Scope to the dedicated continuation attribute; ordinary absolute layers are
+  // intentionally not absorbed.
+  for (const clone of document.querySelectorAll('[data-pdf-blitzkrieg-continuation="1"]')) {
+    const cr = (clone as Element).getBoundingClientRect();
+    if (cr.width > 0 || cr.height > 0) {
+      measuredHeight = Math.max(measuredHeight, cr.bottom + view.scrollY);
+    }
+  }
+  if (!(measuredHeight >= 1)) {
+    measuredHeight = Math.max(document.documentElement.scrollHeight || 0, document.documentElement.getBoundingClientRect().height || 0);
+  }
+  if (!(measuredHeight >= 1)) {
+    let contentBottom = 0;
+    for (const element of Array.from(document.body.querySelectorAll("*")).slice(0, MAX_DOM_NODES)) {
+      if (element.matches(OWN_UI) || element.closest(OWN_UI)) continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) contentBottom = Math.max(contentBottom, rect.bottom + view.scrollY);
+    }
+    measuredHeight = contentBottom;
+  }
+  const height = Math.ceil(measuredHeight);
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");
   const idealHeight = width * (options.contentRatio || 746 / 499);
   const boundaryHints = boundariesOf(document, width, options.contentRatio);
   const warnings: string[] = [];
+  const losses: Array<LossItem | null | undefined> = [];
+  const pushLoss = (entry: LossItem) => { losses.push(entry); };
+  for (const entry of continuationLosses) pushLoss(entry);
+  const sourceBbox = (el: Element): SourceRect => {
+    const r = el.getBoundingClientRect();
+    const x = Math.max(0, Math.min(Math.max(0, width - 1), r.left + view.scrollX));
+    const y = Math.max(0, r.top + view.scrollY);
+    const w = Math.max(1, Math.min(width - x, Math.max(1, r.width)));
+    return { x: rounded(x), y: rounded(y), width: rounded(w), height: Math.max(1, rounded(r.height || 1)) };
+  };
   // v0.3.22: newer aria-hidden text selection would silently empty the whole PDF when a modal /
   // focus trap / browser helper marks the page shell aria-hidden. Detect that state once and
   // ignore aria-hidden for text + link visibility in this capture.
@@ -2303,29 +3484,76 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       Boolean(style.contain && /\b(paint|layout|strict|content)\b/.test(style.contain));
   };
   const anchorCache = new WeakMap<Node, PaintAnchor[]>();
-  const anchorsFor = (node: Node): PaintAnchor[] => {
+  const anchorParentOf = (node: Node): Node | null => {
+    if (node.parentElement) return node.parentElement;
+    let rootNode: Node | null = null;
+    try { rootNode = node.getRootNode(); } catch { rootNode = null; }
+    if (rootNode && rootNode.nodeType === 11) {
+      const host = (rootNode as ShadowRoot).host;
+      if (host && host !== node) return host;
+    }
+    return null;
+  };
+  const collectAnchors = (node: Node, depth: number): PaintAnchor[] => {
     const cached = anchorCache.get(node);
     if (cached) return cached;
-    const parent = node.parentElement;
-    const chain = parent ? anchorsFor(parent).slice() : [];
+    const parent = depth < 64 ? anchorParentOf(node) : null;
+    const chain = parent ? collectAnchors(parent, depth + 1).slice() : [];
     if (node.nodeType === 1) {
       const element = node as Element;
       const style = view.getComputedStyle(element);
-      const positioned = Boolean(style.position && style.position !== "static");
+      // CSS z-index also applies to flex and grid items even when position:static (Apple's
+      // fade-gallery stacks active/inactive cards as z-index 2/0 grid items; ignoring z-index
+      // emitted the three hidden white cards in DOM order after the active photo and text).
+      let flexGridItem = false;
+      if ((!style.position || style.position === "static") && style.zIndex && style.zIndex !== "auto") {
+        const parent = element.parentElement;
+        try {
+          const parentDisplay = parent ? view.getComputedStyle(parent).display || "" : "";
+          flexGridItem = /flex|grid/.test(parentDisplay);
+        } catch { flexGridItem = false; }
+      }
+      const positioned = Boolean(style.position && style.position !== "static") || flexGridItem;
       const stacked = isStackingContext(style);
       if (positioned || stacked) {
         const parsed = Number.parseInt(style.zIndex, 10);
         const hasZ = positioned && Number.isFinite(parsed);
         const z = hasZ ? parsed : 0;
         const tier = hasZ && parsed < 0 ? 0 : (!hasZ || parsed === 0) ? 2 : 3;
-        chain.push({ tier, z, preorder: preorderOf(element) });
+        chain.push({ tier, z, preorder: preorderOf(element), sc: stacked || hasZ });
       }
     }
     anchorCache.set(node, chain);
     return chain;
   };
-  const record = (element: StructuredElement, source?: Node): void => {
-    records.push({ order: order++, anchors: source ? anchorsFor(source) : [], element });
+  const anchorsFor = (node: Node): PaintAnchor[] => collectAnchors(node, 0);
+  function effectiveOpacity(element: Element): number {
+    let product = 1;
+    let node: Element | null = element;
+    for (let depth = 0; node && depth < 64; depth++) {
+      let raw = Number.NaN;
+      try { raw = Number.parseFloat(view!.getComputedStyle(node).opacity); } catch { raw = Number.NaN; }
+      if (Number.isFinite(raw)) product *= Math.max(0, Math.min(1, raw));
+      if (product <= 0.0005) return 0;
+      if (node.parentElement) { node = node.parentElement; continue; }
+      let rootNode: Node | null = null;
+      try { rootNode = node.getRootNode(); } catch { rootNode = null; }
+      const shadowHost: Element | null = rootNode && (rootNode as ShadowRoot).nodeType === 11 ? (rootNode as ShadowRoot).host : null;
+      node = shadowHost && shadowHost !== node ? shadowHost : null;
+    }
+    return product;
+  }
+  const record = (element: StructuredElement, source?: Node): StructuredElement => {
+    let out = element;
+    const sourceEl = source ? (source.nodeType === 1 ? source as Element : source.parentElement) : null;
+    const pseudoComposed = element.type === "image" &&
+      (element.ref.startsWith("img://pseudo-icon-") || element.ref.startsWith("img://text-icon-"));
+    if (sourceEl && !pseudoComposed) {
+      const op = effectiveOpacity(sourceEl);
+      if (op < 0.999) out = { ...element, opacity: Math.round(op * 10_000) / 10_000 } as StructuredElement;
+    }
+    records.push({ order: order++, anchors: source ? anchorsFor(source) : [], element: out });
+    return out;
   };
   const sourceUrl = document.location?.href || document.baseURI || "";
 
@@ -2362,7 +3590,7 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     const y = Math.max(0, visible.top + view.scrollY);
     const right = Math.min(width, visible.right + view.scrollX);
     const bottom = Math.min(height, visible.bottom + view.scrollY);
-    if (right - x < 2.5 || bottom - y < 2.5) return null;
+    if (right - x < 0.5 || bottom - y < 0.5) return null;
     return { x, y, right, bottom };
   };
   // v0.3.30: an element's own overflow clips its descendants, never its own border/background.
@@ -2500,13 +3728,20 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     extra: { options?: CaptureOptions; fullCanvas?: boolean } = {},
   ): void => {
     const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const visible = elementVisibleBox(element);
+    // A full-canvas root background image must survive a collapsed body box (absolute-only
+    // pages report body height 0 while the canvas still paints body { background-image }).
+    if (!extra.fullCanvas && (rect.width <= 0 || rect.height <= 0)) return;
+    const visible = extra.fullCanvas
+      ? { x: 0, y: 0, right: width, bottom: height }
+      : elementVisibleBox(element);
     if (!visible) return;
     if (fallbackTasks.length >= MAX_LOCAL_FALLBACKS) { fallbackOverflow++; return; }
     const style = view.getComputedStyle(element);
     const ref = `img://${role}-${fallbackTasks.length}`;
-    fallbackTasks.push({ element, ref, decorationOnly, complex, options: extra.options });
+    fallbackTasks.push({
+      element, ref, decorationOnly, complex,
+      options: { ...(extra.options || {}), omitRootOpacity: true },
+    });
     if (extra.fullCanvas) {
       record({ type: "image", ref, x: 0, y: 0, width, height, role, fit: "fill", radius: 0 }, element);
     } else {
@@ -2945,8 +4180,159 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       }, element);
     }
   };
-  const addControlText = (element: Element, tag: string, style: CSSStyleDeclaration, rect: DOMRect, textVisible: boolean): void => {
-    if (!textVisible || rect.width < 2 || rect.height < 2) return;
+  // v0.4.0-rc.10: icon fonts also paint through ordinary text nodes (SonarCloud's Material Symbols
+  // Rounded / Echoes spans, often marked aria-hidden). Those glyphs are not readable DOM text and
+  // the bundled PDF font has no PUA/icon coverage, so rasterize the glyph box with the page's own
+  // icon font into a transparent PNG just like pseudo-element icons.
+  let textIcons = 0;
+  let textIconFailures = 0;
+  let textIconDropped = 0;
+  let textIconCharacters = 0;
+  const MAX_TEXT_ICONS = 512;
+  const drawnTextIconHosts = new WeakSet<Element>();
+  let bodyFontKeyCache: string | null = null;
+  const bodyFontKey = (): string => {
+    if (bodyFontKeyCache === null) {
+      try { bodyFontKeyCache = fontFamilyKey(view.getComputedStyle(document.body).fontFamily || ""); } catch { bodyFontKeyCache = ""; }
+    }
+    return bodyFontKeyCache;
+  };
+  const isIconTextNode = (host: Element, text: string, style: CSSStyleDeclaration, textVisible: boolean): boolean => {
+    const chars = Array.from(text);
+    if (!chars.length || chars.length > 8) return false;
+    if (chars.every(ch => isPrivateUseCodePoint(ch.codePointAt(0) || 0))) return true;
+    const family = style.fontFamily || "";
+    if (isKnownIconFontFamily(primaryFontFamily(family))) return true;
+    if (chars.length <= 2 && !textVisible && isLikelyIconTextHost(host)) {
+      const key = fontFamilyKey(family);
+      return Boolean(key && key !== bodyFontKey());
+    }
+    return false;
+  };
+  const drawTextIcon = (host: Element, rawText: string, style: CSSStyleDeclaration): void => {
+    if (drawnTextIconHosts.has(host)) return;
+    drawnTextIconHosts.add(host);
+    if (textIcons >= MAX_TEXT_ICONS) { textIconDropped++; return; }
+    const hostRect = host.getBoundingClientRect();
+    if (!(hostRect.width >= 2 && hostRect.height >= 2)) return;
+    let rect = hostRect;
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(host);
+      const boxes = Array.from(range.getClientRects()).filter(r => r.width >= 2 && r.height >= 2);
+      if (boxes.length) {
+        const first = boxes[0];
+        if (first.width <= hostRect.width + 0.5 && first.height <= hostRect.height + 0.5) rect = first as DOMRect;
+      }
+    } catch { /* keep host rect */ }
+    if (!(rect.width >= 2 && rect.height >= 2) || rect.width > MAX_PSEUDO_ICON_SIDE || rect.height > MAX_PSEUDO_ICON_SIDE ||
+      rect.width * rect.height > MAX_PSEUDO_ICON_PIXELS) {
+      textIconFailures++;
+      return;
+    }
+    const hostVisible = elementVisibleBox(host);
+    if (!hostVisible) return;
+    const rx = rect.left + view.scrollX, ry = rect.top + view.scrollY;
+    const visible: VisibleBox = {
+      x: Math.max(hostVisible.x, rx), y: Math.max(hostVisible.y, ry),
+      right: Math.min(hostVisible.right, rx + rect.width), bottom: Math.min(hostVisible.bottom, ry + rect.height),
+    };
+    if (visible.right - visible.x < 0.5 || visible.bottom - visible.y < 0.5) return;
+    const alpha = composedOpacity(host);
+    if (alpha <= 0.002) return;
+    const glyphColor = cssRgba(style.color, alpha);
+    if (!glyphColor) return;
+    const canvas = document.createElement("canvas");
+    const scale = 2;
+    canvas.width = Math.max(1, Math.ceil(rect.width * scale));
+    canvas.height = Math.max(1, Math.ceil(rect.height * scale));
+    const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+    if (!ctx || typeof ctx.fillText !== "function") { textIconFailures++; return; }
+    const rawSize = Number.parseFloat(style.fontSize) || Math.min(rect.width, rect.height);
+    const fontPx = Math.round(Math.max(1, Math.min(rawSize * elementZoom(host), Math.max(rect.width, rect.height) * 1.25)) * 100) / 100;
+    const families = style.fontFamily || "sans-serif";
+    const fontSpec = `${style.fontStyle || "normal"} ${style.fontWeight || "400"} ${fontPx}px ${families}`;
+    const glyph = rawText.replace(/\s+/g, " ").trim();
+    const fonts = (document as unknown as { fonts?: FontChecker }).fonts;
+    if (fonts && typeof fonts.check === "function") {
+      let loaded = true;
+      try { loaded = fonts.check(`${fontPx}px ${families}`, glyph); } catch { loaded = true; }
+      if (!loaded) {
+        const key = fontFamilyKey(families);
+        if (!recoveredFontFamilies.has(key)) missingFontFamilies.add(primaryFontFamily(families) || families);
+        if (!glyphPaintsPixels(fontSpec, glyph, rect.width, rect.height, style.color || "#000000")) {
+          textIconFailures++;
+          return;
+        }
+      }
+    }
+    try {
+      if (typeof ctx.scale === "function") ctx.scale(scale, scale);
+      if (typeof ctx.clearRect === "function") ctx.clearRect(0, 0, rect.width, rect.height);
+      ctx.font = fontSpec;
+      ctx.fillStyle = alpha >= 0.999 ? (style.color || "#000000") : (glyphColor || style.color || "#000000");
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(glyph, rect.width / 2, rect.height / 2 + fontPx * 0.02);
+    } catch { textIconFailures++; return; }
+    let dataUrl = "";
+    try { dataUrl = typeof canvas.toDataURL === "function" ? canvas.toDataURL("image/png") : ""; } catch { dataUrl = ""; }
+    if (!dataUrl.startsWith("data:image/png;base64,")) { textIconFailures++; return; }
+    const iconData = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    if (!iconData || iconData.length * 3 / 4 > MAX_PSEUDO_ICON_BYTES ||
+      pseudoIconCharacters + textIconCharacters + iconData.length > MAX_TOTAL_IMAGE_CHARS) {
+      textIconFailures++;
+      return;
+    }
+    textIconCharacters += iconData.length;
+    const ref = `img://text-icon-${textIcons++}`;
+    resources[ref] = { mime: "image/png", data: iconData };
+    record({
+      type: "image", ref, x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
+      width: rounded(rect.width), height: rounded(rect.height), role: "icon", fit: "fill", radius: 0,
+      ...clipFieldsFor(rect, visible),
+    }, host);
+  };
+  const isPunctuationOrSymbol = (ch: string): boolean => {
+    const cp = ch.codePointAt(0) || 0;
+    if ((cp >= 0x21 && cp <= 0x2f) || (cp >= 0x3a && cp <= 0x40) || (cp >= 0x5b && cp <= 0x60) || (cp >= 0x7b && cp <= 0x7e)) return true;
+    return (cp >= 0x00a1 && cp <= 0x00bf) || (cp >= 0x2000 && cp <= 0x206f) ||
+      (cp >= 0x2190 && cp <= 0x21ff) || (cp >= 0x2200 && cp <= 0x22ff) ||
+      (cp >= 0x2500 && cp <= 0x257f) || (cp >= 0x25a0 && cp <= 0x25ff) ||
+      (cp >= 0x2600 && cp <= 0x26ff) || (cp >= 0x2700 && cp <= 0x27bf) ||
+      (cp >= 0x3000 && cp <= 0x303f) || (cp >= 0xff00 && cp <= 0xff0f) ||
+      (cp >= 0xff1a && cp <= 0xff20) || (cp >= 0xff3b && cp <= 0xff40) || (cp >= 0xff5b && cp <= 0xff65) ||
+      cp === 0xfe0e || cp === 0xfe0f || cp === 0x200d;
+  };
+  // Visible aria-hidden punctuation ("...", "×", "→") is painted on screen even though assistive
+  // tech already reads the surrounding aria-label; keep it as text while ordinary aria-hidden
+  // words/labels stay excluded.
+  const visibleAriaHiddenPunctuationText = (parent: Element, viewArg: Window): boolean => {
+    if (visibleTextParent(parent, viewArg)) return false;
+    if (!visibleDecorationParent(parent, viewArg)) return false;
+    const raw = (parent.textContent || "").trim();
+    if (!raw || raw.length > 12) return false;
+    let sawPunct = false;
+    for (const ch of raw) {
+      if (/\s/.test(ch)) continue;
+      if (!isPunctuationOrSymbol(ch)) return false;
+      sawPunct = true;
+    }
+    if (!sawPunct) return false;
+    const rect = parent.getBoundingClientRect();
+    return rect.width >= 2 && rect.height >= 2;
+  };
+  // #147: index each control's static value text elements so any element whose AcroForm field is
+  // actually emitted can drop its static value text (mutual exclusion), while dropped fields keep it.
+  const controlStaticTextOwners: Element[] = [];
+  const controlStaticTextIndex = new Map<Element, number>();
+  const ctlOwnerIdx = (el: Element): number => {
+    let idx = controlStaticTextIndex.get(el);
+    if (idx === undefined) { idx = controlStaticTextOwners.length; controlStaticTextIndex.set(el, idx); controlStaticTextOwners.push(el); }
+    return idx;
+  };
+  const addControlText = (element: Element, tag: string, style: CSSStyleDeclaration, rect: DOMRect, textVisible: boolean, clipBox?: ElementClipBox | null): void => {
+    if (!textVisible || rect.width < 2 || rect.height < 2 || clipBox === null) return;
     let raw = "";
     let placeholder = false;
     if (tag === "INPUT") {
@@ -2971,10 +4357,16 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       .map(line => line.trim()).filter(Boolean);
     if (!lines.length) return;
     const px = (value: string): number => { const n = Number.parseFloat(value); return Number.isFinite(n) ? n : 0; };
-    const left = rect.left + px(style.borderLeftWidth) + px(style.paddingLeft);
-    const right = rect.right - px(style.borderRightWidth) - px(style.paddingRight);
-    const top = rect.top + px(style.borderTopWidth) + px(style.paddingTop);
-    const bottom = rect.bottom - px(style.borderBottomWidth) - px(style.paddingBottom);
+    // #160: lay out lines in the original content box (browser text does not re-center into a clip
+    // strip), then emit only the visible intersection with ancestor overflow clip bounds.
+    const origLeft = rect.left + px(style.borderLeftWidth) + px(style.paddingLeft);
+    const origRight = rect.right - px(style.borderRightWidth) - px(style.paddingRight);
+    const origTop = rect.top + px(style.borderTopWidth) + px(style.paddingTop);
+    const origBottom = rect.bottom - px(style.borderBottomWidth) - px(style.paddingBottom);
+    const left = clipBox ? Math.max(origLeft, clipBox.left) : origLeft;
+    const right = clipBox ? Math.min(origRight, clipBox.right) : origRight;
+    const top = clipBox ? Math.max(origTop, clipBox.top) : origTop;
+    const bottom = clipBox ? Math.min(origBottom, clipBox.bottom) : origBottom;
     if (right - left < 2 || bottom - top < 2) return;
     let fontSize = Number.parseFloat(style.fontSize);
     if (!Number.isFinite(fontSize) || fontSize < 1 || fontSize > 512) return;
@@ -3018,12 +4410,18 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       ? lineHeightCss
       : fontSize * 1.25;
     const contentWidth = right - left;
-    const contentHeight = bottom - top;
-    // Single-line controls center their text inside the content box; textarea lines start at the top.
-    const startY = tag === "TEXTAREA" ? top : top + Math.max(0, (contentHeight - lineHeight) / 2);
+    const origContentHeight = origBottom - origTop;
+    // Single-line controls center their text inside the original content box; textarea lines start at original top.
+    const startY = tag === "TEXTAREA" ? origTop : origTop + Math.max(0, (origContentHeight - lineHeight) / 2);
     let align = style.textAlign || "left";
     if (align === "start") align = style.direction === "rtl" ? "right" : "left";
     for (let index = 0; index < lines.length && index < 20; index++) {
+      const lineTop = startY + index * lineHeight;
+      const lineBot = lineTop + lineHeight;
+      if (lineTop >= bottom) break;
+      const visLineTop = Math.max(lineTop, top);
+      const visLineBot = Math.min(lineBot, bottom);
+      if (visLineBot - visLineTop < 2) continue;
       const lineText = truncateUtf16(lines[index], MAX_STRUCTURED_TEXT_LINE_CHARS);
       if (!lineText.trim()) continue;
       const measured = estimateControlTextWidth(lineText, fontSize, style.fontFamily, bold, italic);
@@ -3034,14 +4432,13 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       if (align === "center") x = left + (contentWidth - width) / 2 + indent;
       else if (align === "right" || align === "end") x = right - width;
       if (x + width > right + 0.5) x = Math.max(left, right - width);
-      const y = startY + index * lineHeight;
-      if (y >= bottom) break;
       record({
         type: "text", text: lineText,
-        x: rounded(x + view.scrollX), y: rounded(y + view.scrollY),
-        width: rounded(Math.min(width, right - x)), height: rounded(Math.min(lineHeight, bottom - y)),
+        x: rounded(x + view.scrollX), y: rounded(visLineTop + view.scrollY),
+        width: rounded(Math.min(width, right - x)), height: rounded(visLineBot - visLineTop),
         fontSize, bold, italic, color, clipX: true,
-      }, element);
+        __ctlIdx: ctlOwnerIdx(element),
+      } as unknown as StructuredElement, element);
     }
   };
 
@@ -3135,6 +4532,105 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   // fragments is laid out at its true width instead of being absorbed by the native glyph spreader.
   let pendingJoin: { target: Text; element: StructuredText } | null = null;
 
+  const shadowTextCollected = new WeakSet<ShadowRoot>();
+  const verticalLossHosts = new WeakSet<Element>();
+  const transformLossHosts = new WeakSet<Element>();
+  const trackLossHosts = new WeakSet<Element>();
+  let shadowTextNodeCapOmitted = 0;
+  let shadowIncompleteLayoutCount = 0;
+  let shadowCharTruncatedCount = 0;
+  // #122/#123: recurse into nested open shadow roots sharing shadowTextCollected dedup, per-root 2,000
+  // text-node budget and truncation ledgers. Include element nodes in the walker so nested shadow hosts
+  // are discovered, and handle direct ShadowRoot text children via their shadow host as context element.
+  const collectOpenShadowText = (shadowRoot: ShadowRoot, host: Element, depth = 0): void => {
+    if (depth > 32 || shadowTextCollected.has(shadowRoot)) return;
+    shadowTextCollected.add(shadowRoot);
+    const innerWalker = document.createTreeWalker(shadowRoot, 1 | 4 /* element and text */);
+    let current = innerWalker.nextNode();
+    let localCount = 0;
+    // #111: after the 2,000 text-node cap keep counting non-empty nodes so omitted count is exact and ledgered.
+    while (current) {
+      checkpoint(options);
+      const nextNode = innerWalker.nextNode();
+      if (current.nodeType === view.Node.ELEMENT_NODE) {
+        const el = current as Element;
+        const nested = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+        if (nested) collectOpenShadowText(nested, el, depth + 1);
+        current = nextNode;
+        continue;
+      }
+      const tn = current as Text;
+      current = nextNode;
+      if (localCount >= 2_000) {
+        if ((tn.textContent || "").trim()) shadowTextNodeCapOmitted++;
+        continue;
+      }
+      localCount++;
+      const p = tn.parentElement || host;
+      if (!(tn.textContent || "").trim()) continue;
+      if (p.closest("script,style,noscript,svg,canvas") || !visibleTextParent(p, view, { ignoreAriaHidden })) continue;
+      const st = view.getComputedStyle(p);
+      const fs = Number.parseFloat(st.fontSize);
+      if (!Number.isFinite(fs) || fs < 1 || fs > 512) continue;
+      const lsParsed = !st.letterSpacing || st.letterSpacing === "normal" ? 0 : Number.parseFloat(st.letterSpacing);
+      const lsValue = Number.isFinite(lsParsed) ? rounded(Math.max(-100, Math.min(100, lsParsed))) : 0;
+      const tt = (st.textTransform || "").trim();
+      const laid = textNodeLines(document, tn, { ...options, contextElement: p });
+      if (!laid.complete) shadowIncompleteLayoutCount++;
+      for (const ln of laid.lines) {
+        const lr = ln.rect;
+        if (lr.width <= 0 || lr.height <= 0) continue;
+        // #136: shadow DOM letter-spacing clamping is ledgered exactly like the main light-DOM path.
+        if (Number.isFinite(lsParsed) && Math.abs(lsParsed) > 100 && !trackLossHosts.has(p)) {
+          trackLossHosts.add(p);
+          pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: { x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY), width: Math.max(1, rounded(lr.width)), height: Math.max(1, rounded(lr.height)) }, mechanism: "M8", severity: "warn", category: "F6", reason: `letter-spacing ${lsParsed}px clamped to ${lsValue}px contract bound` });
+        }
+        const transformedFull = normalizeFontGlyphs(applyCssTextTransform(ln.text, ["uppercase", "lowercase", "capitalize"].includes(tt) ? tt : ""));
+        const txt = truncateUtf16(transformedFull, MAX_STRUCTURED_TEXT_LINE_CHARS);
+        if (txt.length !== transformedFull.length || ln.text.length > MAX_STRUCTURED_TEXT_LINE_CHARS) shadowCharTruncatedCount++;
+        if (!txt.trim()) continue;
+        const out: StructuredText = {
+          type: "text", text: txt, x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY),
+          width: rounded(lr.width), height: rounded(lr.height), fontSize: fs,
+          bold: /bold/.test(st.fontWeight) || Number.parseInt(st.fontWeight, 10) >= 600,
+          italic: /italic|oblique/.test(st.fontStyle), color: androidColor(st.color) || "#111111",
+          fontFamily: classifyFontFamily(st.fontFamily || ""),
+          clipX: ln.clipX === true,
+          ...(lsValue !== 0 ? { letterSpacing: lsValue } : {}),
+          ...(tt && ["uppercase", "lowercase", "capitalize"].includes(tt) ? { textTransform: tt } : {}),
+        };
+        record(out, p);
+      }
+    }
+  };
+
+  if (options.interactionState !== "expand-all") {
+    const closedDetails = Array.from(document.querySelectorAll("details:not([open])")).slice(0, 500);
+    if (closedDetails.length) {
+      pushLoss({ code: "INTERACTION_LIMIT_DOC", count: closedDetails.length, bbox: null, mechanism: "M2", severity: "info", reason: `Natural visible-state envelope keeps ${closedDetails.length} <details> collapsed (no hover/focus or click simulation); select expand-all to open static details` });
+      warnings.push(`${closedDetails.length} 个折叠 <details> 按当前自然可见态保留关闭状态（未自动展开；可在包络菜单选择展开全部）`);
+    }
+  } else {
+    pushLoss({ code: "INTERACTION_LIMIT_DOC", count: 1, bbox: null, mechanism: "M2", severity: "info", reason: "expand-all envelope statically opened <details> only; JS-driven tabs/accordions/hover states are not simulated" });
+  }
+
+  let wideGamutDetected = false;
+  try {
+    wideGamutDetected = Array.from(document.querySelectorAll("[style]")).slice(0, 2_000)
+      .some(el => /display-p3|rec2020/i.test(el.getAttribute("style") || ""));
+    if (!wideGamutDetected) {
+      for (const sheet of Array.from(document.styleSheets || []).slice(0, 20)) {
+        try {
+          const text = sheet.cssRules ? Array.from(sheet.cssRules).slice(0, 300).map(r => r.cssText).join("\n") : "";
+          if (/display-p3|rec2020/i.test(text)) { wideGamutDetected = true; break; }
+        } catch { /* cross-origin stylesheet */ }
+      }
+    }
+  } catch { /* non-DOM test harness */ }
+  if (wideGamutDetected) {
+    pushLoss({ code: "WIDE_GAMUT_L2", count: 1, bbox: null, mechanism: "M9", severity: "warn", category: "F5", reason: "Page uses display-p3/rec2020 wide-gamut colours; captured under default sRGB reference with gamut mapping/clipping (L2). Wide-gamut ICC capture remains gated on device+viewer verification." });
+  }
+
   const walker = document.createTreeWalker(document.body, 1 | 4 /* element and text nodes */);
   let current = walker.nextNode();
   while (current) {
@@ -3143,12 +4639,22 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     if (current.nodeType === view.Node.TEXT_NODE) {
       const text = current as Text;
       const parent = text.parentElement;
-      if (!parent || omittedNodes.has(parent) || !(text.textContent || "").trim() || parent.closest("svg,canvas,script,style,noscript,iframe,object,embed")) { current = walker.nextNode(); continue; }
-      const textVisible = visibleTextParent(parent, view, { ignoreAriaHidden }) ||
-        (!ignoreAriaHidden && visibleAriaHiddenTickerText(parent, view));
-      if (!textVisible) { current = walker.nextNode(); continue; }
+      const rawTrim = (text.textContent || "").trim();
+      if (!parent || omittedNodes.has(parent) || !rawTrim || parent.closest("svg,canvas,script,style,noscript,iframe,object,embed")) { current = walker.nextNode(); continue; }
       const style = view.getComputedStyle(parent);
-      if (style.writingMode && style.writingMode !== "horizontal-tb") { truncatedText = true; current = walker.nextNode(); continue; }
+      const baseTextVisible = visibleTextParent(parent, view, { ignoreAriaHidden });
+      if (isIconTextNode(parent, rawTrim, style, baseTextVisible)) {
+        if (visibleDecorationParent(parent, view)) drawTextIcon(parent, rawTrim, style);
+        current = walker.nextNode();
+        continue;
+      }
+      const textVisible = baseTextVisible ||
+        (!ignoreAriaHidden && (visibleAriaHiddenTickerText(parent, view) || visibleAriaHiddenPunctuationText(parent, view)));
+      if (!textVisible) { current = walker.nextNode(); continue; }
+      if (style.writingMode && style.writingMode !== "horizontal-tb" && !verticalLossHosts.has(parent)) {
+        verticalLossHosts.add(parent);
+        pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: sourceBbox(parent), mechanism: "M11", severity: "warn", category: "F6", reason: `vertical writing-mode=${style.writingMode} kept as selectable text with horizontal approximated glyph direction (not pixel-identical)` });
+      }
       const fontSize = Number.parseFloat(style.fontSize);
       if (!Number.isFinite(fontSize) || fontSize < 1) { current = walker.nextNode(); continue; }
       if (fontSize > 512) { truncatedText = true; current = walker.nextNode(); continue; }
@@ -3200,8 +4706,21 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         const lr = line.rect;
         if (lr.right <= textClip.left + 0.5 || lr.left >= textClip.right - 0.5 ||
           lr.bottom <= textClip.top + 0.5 || lr.top >= textClip.bottom - 0.5) continue;
-        const lineText = truncateUtf16(line.text, MAX_STRUCTURED_TEXT_LINE_CHARS);
-        if (lineText.length !== line.text.length) truncatedText = true;
+        const ttRaw = (style.textTransform || "").trim();
+        const ttSupported = Boolean(ttRaw && ["uppercase", "lowercase", "capitalize"].includes(ttRaw));
+        const transformedFull = normalizeFontGlyphs(applyCssTextTransform(line.text, ttSupported ? ttRaw : ""));
+        const lineText = truncateUtf16(transformedFull, MAX_STRUCTURED_TEXT_LINE_CHARS);
+        if (lineText.length !== transformedFull.length || line.text.length > MAX_STRUCTURED_TEXT_LINE_CHARS) truncatedText = true;
+        if (ttRaw && !ttSupported && ttRaw !== "none" && !transformLossHosts.has(parent)) {
+          transformLossHosts.add(parent);
+          pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: { x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY), width: Math.max(1, rounded(lr.width)), height: Math.max(1, rounded(lr.height)) }, mechanism: "M8", severity: "warn", category: "F6", reason: `Unsupported CSS text-transform=${cleanSingleLine(ttRaw, 40)}; original text kept` });
+        }
+        const lsParsed = !style.letterSpacing || style.letterSpacing === "normal" ? 0 : Number.parseFloat(style.letterSpacing);
+        const lsValue = Number.isFinite(lsParsed) ? rounded(Math.max(-100, Math.min(100, lsParsed))) : 0;
+        if (Number.isFinite(lsParsed) && Math.abs(lsParsed) > 100 && !trackLossHosts.has(parent)) {
+          trackLossHosts.add(parent);
+          pushLoss({ code: "UNSUPPORTED_TEXT", count: 1, bbox: { x: rounded(lr.left + view.scrollX), y: rounded(lr.top + view.scrollY), width: Math.max(1, rounded(lr.width)), height: Math.max(1, rounded(lr.height)) }, mechanism: "M8", severity: "warn", category: "F6", reason: `letter-spacing ${lsParsed}px clamped to ${lsValue}px contract bound` });
+        }
         if (!lineText.trim()) continue;
         const container = blockContainerOf(parent);
         if (lineIndex === 0 && pendingJoin && pendingJoin.target === text) {
@@ -3223,17 +4742,22 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
           // glyphs into the gap ("© Microsoft2026" on v0.3.19).
           width: rounded(line.rect.width), height: rounded(line.rect.height),
           fontSize, bold, italic: /italic|oblique/i.test(style.fontStyle), color,
+          fontFamily: classifyFontFamily(style.fontFamily || ""),
           clipX: line.clipX === true,
+          ...(lsValue !== 0 ? { letterSpacing: lsValue } : {}),
+          ...(ttSupported ? { textTransform: ttRaw } : {}),
+          ...(style.writingMode && style.writingMode !== "horizontal-tb" && ["horizontal-tb", "vertical-rl", "vertical-lr"].includes(style.writingMode) ? { writingMode: style.writingMode } : {}),
         };
         if (decoration.line) {
           elementOut.textDecoration = decoration.line;
           if (decorationColor && decorationColor !== color) elementOut.textDecorationColor = decorationColor;
+          if (decoration.style && decoration.style !== "solid") elementOut.textDecorationStyle = decoration.style;
         }
         const bucket = containerLines.get(container);
         const lineBand = { top: elementOut.y, bottom: elementOut.y + elementOut.height };
         if (bucket) bucket.push(lineBand); else containerLines.set(container, [lineBand]);
-        record(elementOut, text);
-        if (joinSpace && joinSibling) pendingJoin = { target: joinSibling, element: elementOut };
+        const recordedText = record(elementOut, text) as StructuredText;
+        if (joinSpace && joinSibling) pendingJoin = { target: joinSibling, element: recordedText };
       }
       current = walker.nextNode();
       continue;
@@ -3245,14 +4769,19 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     // scrims) are still painted on screen and must reach the printed page as pixels.
     const textVisible = visibleTextParent(element, view, { ignoreAriaHidden });
     const decorationOnly = !textVisible && visibleDecorationParent(element, view);
-    if (omittedNodes.has(element) || element.matches(OWN_UI) || element.closest(OWN_UI) || element.parentElement?.closest("svg,canvas") ||
-      element.closest("[hidden],[inert],script,style,noscript,iframe,object,embed") ||
-      (!textVisible && !decorationOnly && !hasPseudoBackgroundLayer(element))) { current = walker.nextNode(); continue; }
+    const isOpaqueEmbed = tag === "IFRAME" || tag === "OBJECT" || tag === "EMBED";
+    if (omittedNodes.has(element) || element.matches(OWN_UI) || element.closest(OWN_UI) || element.parentElement?.closest("svg,canvas,iframe,object,embed") ||
+      element.closest("[hidden],[inert],script,style,noscript") ||
+      (!textVisible && !decorationOnly && !hasPseudoBackgroundLayer(element) && !isOpaqueEmbed)) { current = walker.nextNode(); continue; }
     const rect = element.getBoundingClientRect();
     const style = view.getComputedStyle(element);
     // Custom elements may render their content inside an open shadow root (invisible to the
     // body-scoped TreeWalker). Extract shadow media before treating the host as a plain box.
     const shadow = (element as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+    if (shadow) collectOpenShadowText(shadow, element);
+    if (!shadow && tag.includes("-") && element.childElementCount === 0 && !(element.textContent || "").trim() && rect.width >= 8 && rect.height >= 8 && elementVisibleBox(element)) {
+      pushLoss({ code: "OPAQUE_REGION", count: 1, bbox: sourceBbox(element), mechanism: "M1", severity: "opaque", category: "F1", reason: "Custom element without open shadow or child DOM may be a closed-shadow host: internal text is not enumerable" });
+    }
     if (shadow && tag.includes("-") && typeof shadow.querySelectorAll === "function" && addShadowMedia(element)) {
       current = walker.nextNode();
       continue;
@@ -3269,23 +4798,66 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
       if (poster) {
         try { addImage(element, new URL(poster, sourceUrl).href, "image", style); }
         catch { unsupported++; }
-      } else unsupported++;
+      } else {
+        unsupported++;
+        pushLoss({ code: "OPAQUE_REGION", count: 1, bbox: sourceBbox(element), mechanism: "M4", severity: "opaque", category: "F2", reason: "Video without poster cannot be represented statically in semantic contract; appearance region not captured and ledgered" });
+      }
     } else if (tag === "SVG") addFallback(element, "icon", false, false);
-    else if (tag === "CANVAS") addFallback(element, "fallback", false, true);
-    else if (["IFRAME", "OBJECT", "EMBED"].includes(tag)) unsupported++;
+    else if (tag === "CANVAS") {
+      addFallback(element, "fallback", false, true);
+      pushLoss({ code: "OPAQUE_TEXT", count: 1, bbox: sourceBbox(element), mechanism: "M1", severity: "opaque", category: "F2", reason: "Canvas/WebGL internal text is painted in pixel buffer and not enumerable as DOM text" });
+    }
+    else if (["IFRAME", "OBJECT", "EMBED"].includes(tag)) {
+      unsupported++;
+      pushLoss({ code: "OPAQUE_REGION", count: 1, bbox: sourceBbox(element), mechanism: "M1", severity: "opaque", category: "F1", reason: `<${tag.toLowerCase()}> embedded region cannot be enumerated into DOM text (cross-origin or opaque plugin); ledgered explicitly` });
+    }
     else if (rect.width > 0 && rect.height > 0) {
-      const pseudoBgVisible = elementVisibleBox(element);
-      if (pseudoBgVisible) addPseudoBackground(element, rect, pseudoBgVisible);
-      const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none") ||
-        (style.clipPath && style.clipPath !== "none") || (style.maskImage && style.maskImage !== "none"));
-      if (complex) {
-        addFallback(element, "fallback", true, true);
+      const visible = elementVisibleBox(element);
+      if (visible) addPseudoBackground(element, rect, visible);
+      const hasClipPath = Boolean(style.clipPath && style.clipPath !== "none" &&
+        !clipPathIsFullRect(style.clipPath, rect.width, rect.height));
+      const hasMaskImage = Boolean(style.maskImage && style.maskImage !== "none");
+      const hasBlend = Boolean(style.mixBlendMode && style.mixBlendMode !== "normal");
+      // Pure linear-gradient backgrounds are emitted as interpolated vector color bands instead
+      // of an SVG-clone bitmap fallback (which faded to the base color when composites went wrong).
+      let gradientBands: StructuredRect[] | null = null;
+      if (!hasClipPath && !hasMaskImage && !hasBlend && visible &&
+        style.backgroundImage && style.backgroundImage !== "none") {
+        const gradientClip = elementDecorationBox(element) ?? visible;
+        gradientBands = linearGradientRects(style.backgroundImage, rect, style, view, gradientClip);
+      }
+      const complex = Boolean((style.backgroundImage && style.backgroundImage !== "none" && !gradientBands) ||
+        hasClipPath || hasMaskImage);
+      let emittedBaseFill = false;
+      if (complex || hasBlend) {
+        // A transparent decorative image (e.g. CSS Zen Garden 189's transparent GIF / complex
+        // background) must not erase the element's opaque background-color: Skia's fallback
+        // bitmap carries an SMask, and the dark base below the transparent pixels is lost.
+        // Record the solid fill as its own vector rect underneath before stacking the fallback.
+        if (visible && style.backgroundImage && style.backgroundImage !== "none" &&
+          !gradientBands && !hasClipPath && !hasMaskImage && !hasBlend) {
+          const fill = androidColor(style.backgroundColor);
+          if (fill) {
+            const fillBox = elementDecorationBox(element) ?? visible;
+            const baseFill: StructuredRect = {
+              type: "rect", x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
+              width: rounded(rect.width), height: rounded(rect.height), fill,
+              radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0),
+            };
+            const clippedFill = clampStructuredRect(baseFill, fillBox);
+            if (clippedFill) { record(clippedFill, element); emittedBaseFill = true; }
+          }
+        }
+        // The vector baseFill already paints the root background-color; asking the clone to paint it
+        // again doubled translucent colors into a darker band under the fallback bitmap.
+        addFallback(element, "fallback", true, true, emittedBaseFill ? { options: { omitRootBackgroundColor: true } } : {});
+        if (hasBlend) {
+          pushLoss({ code: "BLEND_RASTERIZED", count: 1, bbox: sourceBbox(element), mechanism: "M9", severity: "degraded", category: "F5", reason: `mix-blend-mode=${style.mixBlendMode} has no PDF display-list state here; decoration rasterized locally and ledgered` });
+        }
         // The local snapshot is decoration-only (no children/pseudo boxes), so icon-font pseudo
         // glyphs painted by ::before/::after (e.g. Outlook's carousel arrows) are rasterized on top.
-        const visible = elementVisibleBox(element);
         if (visible) drawPseudoIcons(element, rect, visible);
       } else {
-        const visible = elementVisibleBox(element);
         if (visible) {
           // Shadows extend beyond the element's own border box, so clip them to ancestor overflow
           // and the printable canvas instead of the element's visible box.
@@ -3301,25 +4873,95 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
             if (clipped) record(clipped, element);
           }
           const decorationBox = elementDecorationBox(element) ?? visible;
-          for (const item of decoration(element, style, rect, view)) {
-            const clipped = clampStructuredRect(item, decorationBox);
-            if (clipped) record(clipped, element);
+          if (gradientBands) {
+            const fill = androidColor(style.backgroundColor);
+            if (fill) {
+              const baseFill: StructuredRect = {
+                type: "rect", x: rounded(rect.left + view.scrollX), y: rounded(rect.top + view.scrollY),
+                width: rounded(rect.width), height: rounded(rect.height), fill,
+                radius: Math.max(0, Number.parseFloat(style.borderTopLeftRadius) || 0),
+              };
+              const clippedFill = clampStructuredRect(baseFill, decorationBox);
+              if (clippedFill) record(clippedFill, element);
+            }
+            for (const band of gradientBands) record(band, element);
+            for (const item of decoration(element, style, rect, view, false)) {
+              const clipped = clampStructuredRect(item, decorationBox);
+              if (clipped) record(clipped, element);
+            }
+          } else {
+            for (const item of decoration(element, style, rect, view)) {
+              const clipped = clampStructuredRect(item, decorationBox);
+              if (clipped) record(clipped, element);
+            }
           }
           drawPseudoIcons(element, rect, visible);
         }
       }
     }
     if (textVisible && (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT")) {
-      addControlText(element, tag, style, rect, textVisible);
+      addControlText(element, tag, style, rect, textVisible, visibleElementClipBox(document, element));
     }
     current = walker.nextNode();
   }
 
+  // W4/M4 blank/near-black fallback criterion: meanAlpha < 6 OR (meanLuma < 12 AND stdLuma < 12).
+  // If image decoding is unavailable (e.g. minimal jsdom mock), returns false (not proven blank).
+  let rejectedBlankFallbacks = 0;
+  const checkFallbackBlank = async (data: string, hasOwnSolidBackdrop = false): Promise<boolean> => {
+    if (!data || data.length <= 32) return false;
+    try {
+      const ImageCtor = (view as unknown as { Image: new () => HTMLImageElement }).Image;
+      const img = await new Promise<HTMLImageElement | null>((resolve) => {
+        const image = new ImageCtor();
+        let done = false;
+        const finish = (v: HTMLImageElement | null) => { if (!done) { done = true; resolve(v); } };
+        // Keep the fallback timeout referenced: Node callers await this promise, and an unref'd
+        // timer lets the event loop exit with the promise still pending (browser has no unref).
+        const timer = setTimeout(() => finish(null), 4_000);
+        image.onload = () => { clearTimeout(timer); finish(image); };
+        image.onerror = () => { clearTimeout(timer); finish(null); };
+        image.src = `data:image/png;base64,${data}`;
+      });
+      if (!img || !img.naturalWidth || !img.naturalHeight) return false;
+      const probe = document.createElement("canvas");
+      const pw = Math.min(64, img.naturalWidth), ph = Math.min(64, img.naturalHeight);
+      probe.width = pw; probe.height = ph;
+      const ctx = probe.getContext("2d");
+      if (!ctx) return false;
+      ctx.drawImage(img, 0, 0, pw, ph);
+      const pixels = ctx.getImageData(0, 0, pw, ph).data;
+      probe.width = 1; probe.height = 1;
+      let sumL = 0, sumL2 = 0, sumA = 0, n = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const a = pixels[i + 3];
+        sumA += a;
+        // Alpha-composite onto white (#FFFFFF) before computing luma/variance (SPEC §2.1): on a cleared
+        // transparent canvas both transparent pixels and black glyph pixels have RGB=(0,0,0), so skipping
+        // compositing makes black-on-transparent icons look like zero-variance near-black frames.
+        const af = a / 255;
+        const r = pixels[i] * af + 255 * (1 - af);
+        const g = pixels[i + 1] * af + 255 * (1 - af);
+        const b = pixels[i + 2] * af + 255 * (1 - af);
+        const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        sumL += l; sumL2 += l * l; n++;
+      }
+      if (!n) return false;
+      const meanA = sumA / n, meanL = sumL / n, stdL = Math.sqrt(Math.max(0, sumL2 / n - meanL * meanL));
+      // An element whose own background-color is an opaque/near-opaque solid paints dark frames by
+      // design (e.g. an opaque black card backdrop); only a fully transparent frame is blank there.
+      if (hasOwnSolidBackdrop) return meanA < 6;
+      return meanA < 6 || (meanL < 12 && stdL < 12);
+    } catch { return false; }
+  };
+
   // Materialize only the marked icons/fallback regions with bounded concurrency.
   let cursor = 0;
   let failedFallbacks = 0;
+  let rasterizeFailedFallbacks = 0;
+  let budgetRejectedInFlight = 0;
   let complexFallbacks = 0;
-  let totalCharacters = pseudoIconCharacters;
+  let totalCharacters = pseudoIconCharacters + textIconCharacters;
   const failedRefs = new Set<string>();
   const fallbackWarnings: string[] = [];
   let fatal = false;
@@ -3333,9 +4975,20 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         const resource = await rasterizeIndependentElement(document, task.element, {
           ...options, ...(task.options || {}), decorationOnly: task.decorationOnly,
         });
+        const taskBgColor = androidColor(view.getComputedStyle(task.element).backgroundColor || "");
+        const hasOwnSolidBackdrop = Boolean(taskBgColor && (taskBgColor.length === 7 || Number.parseInt(taskBgColor.slice(1, 3), 16) >= 8));
+        if (await checkFallbackBlank(resource.data, hasOwnSolidBackdrop)) {
+          failedRefs.add(task.ref);
+          failedFallbacks++;
+          rejectedBlankFallbacks++;
+          pushLoss({ code: "FALLBACK_BLANK_REJECTED", count: 1, bbox: sourceBbox(task.element), mechanism: "M4", severity: "degraded", category: "F2", reason: "Local fallback rejected by pixel alpha/variance check (blank or near-black frame); not accepted as preserved appearance" });
+          continue;
+        }
+        // #44: budget check and commit must happen in ONE synchronous block AFTER the final await.
         if (totalCharacters + resource.data.length > MAX_TOTAL_IMAGE_CHARS) {
           // Stop starting new fallbacks but keep layout, text and already completed images.
           budgetStopped = true;
+          budgetRejectedInFlight++;
           failedRefs.add(task.ref);
           failedFallbacks++;
           break;
@@ -3350,12 +5003,20 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
         if (code === "CANCELLED") { fatal = true; throw error; }
         failedRefs.add(task.ref);
         failedFallbacks++;
+        rasterizeFailedFallbacks++;
       } finally {
         options.onProgress?.(index + 1, fallbackTasks.length, "resources");
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, fallbackTasks.length) }, worker));
+  // cursor counts tasks pulled by workers; unstarted tasks remain only because budgetStopped halted workers.
+  // #82: every unstarted fallback task must also mark its ref failed so its layout image element is removed
+  // (otherwise it dangles and Android Contract.kt rejects the whole contract with Missing image resource).
+  if (budgetStopped) {
+    for (let i = cursor; i < fallbackTasks.length; i++) failedRefs.add(fallbackTasks[i].ref);
+  }
+  const budgetSkippedTotal = budgetStopped ? budgetRejectedInFlight + Math.max(0, fallbackTasks.length - cursor) : 0;
   const compareAnchors = (a: PaintAnchor | null, b: PaintAnchor | null): number => {
     // A missing anchor is plain in-flow content of the shared anchor (block/inline tier 1).
     const ta = a ? a.tier : 1;
@@ -3367,51 +5028,84 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     }
     return 0;
   };
+  // CSS 2.1 Appendix E paint order as a real stacking-context tree. Each anchor chain is reduced
+  // to the sequence of stacking contexts from root to the innermost one; positioned z-index:auto
+  // wrappers do not isolate children, so only the innermost positioned leaf descriptor survives
+  // when no real context nested inside it. Records are then globally sorted by that tree (z-order
+  // first, DOM order within a layer) instead of DOM order + overlap-only hoisting: an arbitrary
+  // overlap heuristic let .extra1 (z-index:2 girl) stay before .extra3 (z-index:0 paper) when
+  // their overlap fraction was below 0.3, hiding her legs; global sorting also keeps prose in
+  // DOM reading order within one stacking context.
+  const paintHierarchy = (anchors: PaintAnchor[]): PaintAnchor[] => {
+    const steps: PaintAnchor[] = [];
+    for (const anchor of anchors) if (anchor.sc) steps.push(anchor);
+    const last = anchors[anchors.length - 1];
+    if (last && !last.sc) steps.push({ tier: last.tier, z: last.z, preorder: last.preorder, sc: false });
+    return steps;
+  };
   const comparePaintOrder = (a: OrderedElement, b: OrderedElement): number => {
-    const shared = Math.min(a.anchors.length, b.anchors.length);
-    for (let i = 0; i < shared; i++) {
-      const left = a.anchors[i];
-      const right = b.anchors[i];
-      if (left.preorder !== right.preorder || left.tier !== right.tier || left.z !== right.z) {
-        return compareAnchors(left, right);
-      }
+    const leftHierarchy = paintHierarchy(a.anchors);
+    const rightHierarchy = paintHierarchy(b.anchors);
+    const shared = Math.min(leftHierarchy.length, rightHierarchy.length);
+    for (let index = 0; index < shared; index++) {
+      const left = leftHierarchy[index];
+      const right = rightHierarchy[index];
+      if (left.preorder === right.preorder && left.tier === right.tier && left.z === right.z) continue;
+      const compared = compareAnchors(left, right);
+      if (compared !== 0) return compared;
     }
-    const result = compareAnchors(
-      a.anchors.length > shared ? a.anchors[shared] : null,
-      b.anchors.length > shared ? b.anchors[shared] : null,
-    );
-    return result !== 0 ? result : a.order - b.order;
+    if (leftHierarchy.length !== rightHierarchy.length) {
+      const compared = compareAnchors(
+        leftHierarchy.length > shared ? leftHierarchy[shared] : null,
+        rightHierarchy.length > shared ? rightHierarchy[shared] : null,
+      );
+      if (compared !== 0) return compared;
+    }
+    return a.order - b.order;
   };
-  // Keep DOM order (it matches reading order) and only hoist a record past a later-DOM
-  // record when CSS paint order says it sits above it AND the two actually overlap on screen.
-  // This repairs positioned content covered by a later white input/background (e.g. an
-  // absolutely positioned placeholder label before its <input>) without reshuffling whole
-  // positioned sections that never overlap anything.
-  const overlapFraction = (a: StructuredElement, b: StructuredElement): number => {
-    const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-    const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-    if (w <= 0 || h <= 0) return 0;
-    const smaller = Math.min(a.width * a.height, b.width * b.height);
-    return smaller > 0 ? (w * h) / smaller : 0;
-  };
-  const domOrdered = records.filter(item => !(item.element.type === "image" && failedRefs.has(item.element.ref)))
+  // Defensive closure: an image element is only kept when its ref is backed by an already-committed
+  // fallback/pseudo resource or by a pending image in `images` (loaded later by loadImages()).
+  const pendingImageRefs = new Set(images.map(im => im.ref));
+  const domOrdered = records.filter(item => !(item.element.type === "image" && (failedRefs.has(item.element.ref) || (!(item.element.ref in resources) && !pendingImageRefs.has(item.element.ref)))))
     .sort((a, b) => a.order - b.order);
-  const paintOrdered: OrderedElement[] = [];
-  for (let i = domOrdered.length - 1; i >= 0; i--) {
-    const item = domOrdered[i];
-    let insertAt = 0;
-    for (let j = paintOrdered.length - 1; j >= 0; j--) {
-      const later = paintOrdered[j];
-      if (later.element.type !== "rect" && later.element.type !== "image") continue;
-      const overlap = overlapFraction(item.element, later.element);
-      const threshold = item.element.type === "text" ? 0.15 : 0.3;
-      if (overlap < threshold) continue;
-      if (comparePaintOrder(item, later) <= 0) continue;
-      insertAt = j + 1;
-      break;
+  // Inline boundaries between sibling elements (e.g. "of <abbr>CSS</abbr>") have a geometric
+  // word-space but each text node's Range rect is trimmed, so the PDF text stream glued words
+  // ("ofCSS", "ByDAVE SHEA"). Append a real trailing space to the run on the left of any same-line
+  // gap that matches a word space; renderers paint it inside the existing gap and keep the
+  // whitespace in the PDF text layer for copy/search.
+  const gapRuns = domOrdered
+    .filter(item => item.element.type === "text" && !item.element.underlayText)
+    .map(item => {
+      const element = item.element as StructuredText;
+      return { element, center: element.y + element.height / 2, top: element.y, bottom: element.y + element.height };
+    })
+    .sort((a, b) => a.center - b.center || a.element.x - b.element.x);
+  for (let i = 0; i < gapRuns.length; i++) {
+    const left = gapRuns[i];
+    if (/\s$/.test(left.element.text)) continue;
+    const fontSize = left.element.fontSize || 16;
+    // Pick the nearest right-hand run on the same line. Scanning past an adjacent run (for
+    // example the comma directly after <abbr>W3C</abbr>) invented a trailing space whose glyph
+    // then overlapped the comma and the following word in the PDF text layer.
+    let right: (typeof gapRuns)[number] | null = null;
+    for (let j = 0; j < gapRuns.length; j++) {
+      if (j === i) continue;
+      const candidate = gapRuns[j];
+      if (candidate.element.x <= left.element.x + 0.5) continue;
+      const overlap = Math.min(left.bottom, candidate.bottom) - Math.max(left.top, candidate.top);
+      const minHeight = Math.min(left.element.height, candidate.element.height);
+      if (overlap < minHeight * 0.45) continue;
+      if (!right || candidate.element.x < right.element.x) right = candidate;
     }
-    paintOrdered.splice(insertAt, 0, item);
+    if (!right) continue;
+    if (/^\s/.test(right.element.text)) continue;
+    const gap = right.element.x - (left.element.x + left.element.width);
+    const maxGap = Math.max(fontSize, right.element.fontSize || 16) * 0.95;
+    if (gap > Math.max(0.8, fontSize * 0.04) && gap <= maxGap) {
+      left.element.text = `${left.element.text} `;
+    }
   }
+  const paintOrdered: OrderedElement[] = domOrdered.slice().sort(comparePaintOrder);
   const finalElements = paintOrdered.map(item => item.element);
   if (!finalElements.length) throw new Error("EMPTY_PAGE");
   const textLineSpans = finalElements
@@ -3436,19 +5130,88 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
     paragraphKeepSpans.push({ top: rows[0].top, bottom: rows[1].bottom });
     if (rows.length >= 3) paragraphKeepSpans.push({ top: rows[rows.length - 2].top, bottom: rows[rows.length - 1].bottom });
   }
-  const keepSpans = [...textLineSpans, ...paragraphKeepSpans];
-  const plan = planStructuredSlices(height, idealHeight, boundaryHints, options.maxPages ?? MAX_STRUCTURED_PAGES, keepSpans, {
+  // Compute form data before slicing so input/select boxes participate as atomic soft keep spans
+  // (slice cuts no longer slice through an input box or separate its label text onto another page).
+  const formData = collectLayoutFormFields(document, { ...options, ignoreAriaHidden });
+  // True text-line em-boxes remain hard protected (Pass 1 never cuts them). Paragraph first/last 2-line
+  // anti-widow spans become ATOMIC SOFT spans: heavily penalized when cut, instead of blocking cuts so
+  // broadly that the planner produces half-empty pages or emergency hard cuts.
+  const keepSpans = textLineSpans;
+  // #15: semantic display-list capture always executes a static document flow. Report the real
+  // strategy/stickyMode/fixedMode set; ledger explicitly when viewport-sequence was requested.
+  const requestedEnvelopeStrategy = options.envelopeStrategy === "viewport-sequence" ? "viewport-sequence" : "document";
+  const envelopeStrategy = "document" as const;
+  if (requestedEnvelopeStrategy !== envelopeStrategy) {
+    pushLoss({
+      code: "ENVELOPE_POLICY_APPLIED", count: 1, bbox: null, mechanism: "M7", severity: "info",
+      reason: "Semantic display-list capture executes static document flow (strategy=document, stickyMode=in-flow, fixedMode=once-ledger); requested viewport-sequence envelope is only executed by visual-complete raster capture",
+    });
+    warnings.push("语义显示列表按静态文档流捕获（envelope.strategy=document, stickyMode=in-flow, fixedMode=once-ledger）；请求的 viewport-sequence 包络仅由视觉完备栅格模式执行（ENVELOPE_POLICY_APPLIED）");
+  }
+  const interactionState = options.interactionState === "expand-all" ? "expand-all" : "visible";
+  // Long pages get an automatic envelope bump up to 50,000px when the caller did not specify hCap
+  // explicitly (2,000 pages remain capped by pCap); ordinary pages keep the documented 20,000px.
+  const MAX_AUTO_HCAP = 50_000;
+  const autoHCap = Math.min(MAX_AUTO_HCAP, Math.max(DEFAULT_H_CAP, Math.ceil(height / 1000) * 1000));
+  const hCap = Number.isFinite(options.hCap) && (options.hCap as number) >= 64
+    ? Math.floor(options.hCap as number)
+    : autoHCap;
+  const pCap = Number.isFinite(options.maxPages) ? Math.max(1, Math.min(MAX_STRUCTURED_PAGES, Math.floor(options.maxPages as number))) : DEFAULT_P_CAP;
+  const plannedSourceHeight = Math.min(height, hCap);
+  // Hard upper bound for every structured slice: native structuredTransform draws all normal slices
+  // at the constant width scale, so a slice taller than this would either shrink that page or clip.
+  // Keep a 0.5px bottom margin for Float32 conversions and pt/CSS rounding.
+  const sliceIdealHeight = Math.max(1, Math.floor((idealHeight - 0.5) * 1000) / 1000);
+  // OP-1.7: keep visible table rows atomic so a cell/row never splits across a slice boundary.
+  // Scan up to 10,000 <tr>, collect at most 5,000, accept heights 10px .. 60% of the ideal slice
+  // height, and drop hidden rows, OWN_UI chrome, fixed-position rows and omitted overlays.
+  const tableRowKeepSpans: Array<{ top: number; bottom: number; atomic?: boolean }> = [];
+  const trCandidates = Array.from(document.body.querySelectorAll("tr")).slice(0, 10_000);
+  for (const el of trCandidates) {
+    if (tableRowKeepSpans.length >= 5_000) break;
+    if (options.omitElements?.has(el) || el.matches(OWN_UI) || el.closest(OWN_UI)) continue;
+    if (isInFixedTree(el, view)) continue;
+    const rowStyle = view.getComputedStyle(el);
+    if (!rowStyle || rowStyle.display === "none" || rowStyle.visibility === "hidden" || Number.parseFloat(rowStyle.opacity || "1") === 0) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.height < 10 || rect.height > sliceIdealHeight * 0.6) continue;
+    const top = Math.max(0, Math.min(plannedSourceHeight, rect.top + view.scrollY));
+    const bottom = Math.max(0, Math.min(plannedSourceHeight, rect.bottom + view.scrollY));
+    if (bottom - top < 10) continue;
+    tableRowKeepSpans.push({ top: rounded(top), bottom: rounded(bottom), atomic: true });
+  }
+  const plan = planStructuredSlices(plannedSourceHeight, sliceIdealHeight, boundaryHints.filter(b => b > 0 && b < plannedSourceHeight), pCap, keepSpans, {
+    hardCapHeight: sliceIdealHeight,
     ...(options.shouldCancel ? { shouldCancel: options.shouldCancel } : {}),
-    softSpans: cardKeepSpans,
+    ...(forcedBreaks.length ? { forcedBreaks } : {}),
+    softSpans: [
+      ...cardKeepSpans.filter(span => span.top < plannedSourceHeight),
+      ...paragraphKeepSpans.filter(span => span.top < plannedSourceHeight && span.bottom - span.top <= sliceIdealHeight * 1.5).map(span => ({ ...span, atomic: true })),
+      ...tableRowKeepSpans.filter(span => span.top < plannedSourceHeight),
+      ...formData.items
+        .map(item => ({ top: Math.max(0, Math.min(plannedSourceHeight, item.docY)), bottom: Math.max(0, Math.min(plannedSourceHeight, item.docY + item.heightCss)), atomic: true as const }))
+        .filter(span => span.bottom - span.top >= 6),
+    ],
   });
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
+  const lastSlice = plan.slices[plan.slices.length - 1];
+  const finalHeight = Math.min(plannedSourceHeight, height, lastSlice.top + lastSlice.height);
+  const truncatedEnvelope = height > hCap + 0.5 || finalHeight < height - 0.5 || plan.truncated;
+  const stopReason: "complete" | "h-cap" | "p-cap" = !truncatedEnvelope ? "complete" : (finalHeight >= hCap - 0.5 ? "h-cap" : "p-cap");
   if (plan.truncated) warnings.push("页面过长，结构化元素已达到页数上限");
+  if (truncatedEnvelope) {
+    const coverage = Math.min(1, finalHeight / Math.max(1, height));
+    pushLoss({ code: "CONTENT_TRUNCATED", count: 1, bbox: null, mechanism: "M5", severity: "warn", category: "F4", reason: `Envelope stopped at ${Math.round(finalHeight)}px of ${height}px (coverage=${(coverage * 100).toFixed(2)}%, H_cap=${hCap}, pCap=${pCap}, stopReason=${stopReason})` });
+    warnings.push(`页面已按包络截断（CONTENT_TRUNCATED）：覆盖率 ${(coverage * 100).toFixed(2)}%，原因 ${stopReason}（H_cap=${hCap}px，pCap=${pCap}）`);
+  }
   if (plan.linesCut) warnings.push(`${plan.linesCut} 处受保护文本行或卡片区间因缺少安全分页间隙被切分`);
   if (omittedFixedOverlays.length) warnings.push("已省略遮挡正文的悬浮固定引导条或弹窗（如 App 下载悬浮按钮、Cookie 同意弹窗）");
   if (duplicateFixedOverlays.length) warnings.push("已忽略与正文重复的吸顶悬浮导航（滚动后残留在视口顶部的克隆栏）");
   if (budgetStopped) warnings.push("局部图像资源达到总预算上限，已保留文本与已完成图像并跳过后续局部降级图");
   if (pseudoIconFailures) warnings.push(`${pseudoIconFailures} 个图标字体伪元素无法栅格化，已跳过`);
   if (pseudoIconDropped) warnings.push(`${pseudoIconDropped} 个图标字体伪元素超出数量上限（${MAX_PSEUDO_ICONS}），已跳过`);
+  if (textIconFailures) warnings.push(`${textIconFailures} 个图标字体文本无法栅格化，已跳过`);
+  if (textIconDropped) warnings.push(`${textIconDropped} 个图标字体文本超出数量上限（${MAX_TEXT_ICONS}），已跳过`);
   if (fontPreload && fontPreload.fetched > 0) warnings.push(`已自动补取 ${fontPreload.fetched} 个图标字体文件`);
   if (fontPreload && fontPreload.failedFamilies.length) {
     warnings.push(`图标字体未能加载（${fontPreload.failedFamilies.join("、")}），页面图标可能缺失；请刷新网页后重新生成`);
@@ -3459,30 +5222,422 @@ async function captureStructuredDocumentExpanded(document: Document, options: Ca
   for (const warning of fallbackWarnings) warnings.push(warning);
   const laidOut = layoutStructuredElements(finalElements, plan.slices, width);
   const collectedLinks = collectStructuredLinks(document, view, width, height, { ...options, omitElements: omittedNodes, ignoreAriaHidden });
-  const linkLayout = layoutStructuredLinks(collectedLinks.links, collectedLinks.destinations, plan.slices, width, options);
+  // #16: internal targets beyond the final captured height are not emitted as destinations, and goto
+  // links pointing to them are removed (never leave a goto dangling or pointing past finalHeight).
+  const inBoundsDestinations = collectedLinks.destinations.filter(d => d.y <= finalHeight);
+  const inBoundsDestIds = new Set(inBoundsDestinations.map(d => d.id));
+  const keptCapturedLinks: CapturedDocumentLink[] = [];
+  const outOfRangeGotos: CapturedDocumentLink[] = [];
+  for (const link of collectedLinks.links) {
+    if (link.action.type === "goto" && !inBoundsDestIds.has(link.action.destination)) outOfRangeGotos.push(link);
+    else keptCapturedLinks.push(link);
+  }
+  // OP-1.6: native StructuredLink fragments must be >=2pt wide and >=3pt tall. In semantic mode
+  // pre-filter sub-threshold links before layout. They remain in keptCapturedLinks so the
+  // eligibleLinks denominator stays based on original candidates; each is recorded as a
+  // non-empty-bbox LINK_SKIPPED loss below.
+  const ptScale = (options.contentWidth && options.contentWidth > 0 ? options.contentWidth : 499) / Math.max(1, width);
+  const ptSkippedLinks: CapturedDocumentLink[] = [];
+  const layoutInput: CapturedDocumentLink[] = [];
+  for (const link of keptCapturedLinks) {
+    const passesPt = !options.semanticLinkLedger || link.fragments.some(
+      f => f.width * ptScale >= 2 && f.height * ptScale >= 3,
+    );
+    if (passesPt) layoutInput.push(link);
+    else ptSkippedLinks.push(link);
+  }
+  const linkLayout = layoutStructuredLinks(layoutInput, inBoundsDestinations, plan.slices, width, options);
   if (truncatedText || laidOut.truncated) warnings.push("可见元素过多或坐标不受支持，结构化内容已按安全上限截断");
-  if (collectedLinks.skipped) warnings.push(`${collectedLinks.skipped} 个无效、不可见或不安全的链接已跳过`);
+  const totalSkippedLinks = collectedLinks.skipped + outOfRangeGotos.length;
+  if (totalSkippedLinks) warnings.push(`${totalSkippedLinks} 个无效、不可见、不安全或目标超出捕获范围的链接已跳过`);
   if (collectedLinks.truncated || linkLayout.truncated) warnings.push("链接或内部目标超过安全上限，已按顺序截断");
   if (failedFallbacks) warnings.push(`${failedFallbacks} 个独立图标或局部降级区域无法读取，已跳过`);
   if (complexFallbacks) warnings.push(`${complexFallbacks} 处画布或复杂背景已按独立局部图像保留，未生成整页截图`);
   if (fallbackOverflow) warnings.push(`${fallbackOverflow} 处局部降级内容超过数量上限，已跳过`);
-  if (unsupported) warnings.push(`${unsupported} 处嵌入内容无法安全拆分，已跳过`);
+  if (unsupported) warnings.push(`${unsupported} 处嵌入内容无法安全拆分，已跳过（均已逐项记入 losses 账本）`);
+
+  if (budgetSkippedTotal > 0) pushLoss({ code: "PAGE_BUDGET_REACHED", count: budgetSkippedTotal, bbox: null, mechanism: "M5", reason: `44MiB total image budget reached; ${budgetSkippedTotal} local fallback images skipped` });
+  if (fallbackOverflow > 0) pushLoss({ code: "PAGE_BUDGET_REACHED", count: fallbackOverflow, bbox: null, mechanism: "M5", reason: `${fallbackOverflow} local fallbacks exceeded MAX_LOCAL_FALLBACKS cap` });
+  if (pseudoIconDropped > 0) pushLoss({ code: "PAGE_BUDGET_REACHED", count: pseudoIconDropped, bbox: null, mechanism: "M5", reason: `${pseudoIconDropped} pseudo icons exceeded icon cap` });
+  if (rasterizeFailedFallbacks > 0) {
+    pushLoss({ code: "PAGE_BUDGET_REACHED", count: rasterizeFailedFallbacks, bbox: null, mechanism: "M5", reason: `${rasterizeFailedFallbacks} local fallbacks could not be rasterized or exceeded per-image limits` });
+  }
+  if (laidOut.truncated || truncatedText) pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M5", reason: "Structured element/text/JSON budget limit reached during slice layout" });
+  for (const entry of shadowTextBudgetLedgerEntries(shadowTextNodeCapOmitted, shadowIncompleteLayoutCount, shadowCharTruncatedCount)) {
+    pushLoss({ code: entry.code, count: entry.count, bbox: null, mechanism: "M5", severity: "warn", reason: entry.reason });
+    warnings.push(entry.warning);
+  }
+  if (plan.linesCut > 0) pushLoss({ code: "PROTECTED_SPAN_CUT", count: plan.linesCut, bbox: { x: 0, y: 0, width, height: Math.max(1, Math.round(finalHeight)) }, mechanism: "M6", severity: "warn", category: "F4", reason: `${plan.linesCut} protected line/card spans crossed slice boundaries (protected-span warning, distinct from placed text bbox crossings)` });
+  for (const cut of plan.forcedCuts) {
+    pushLoss({
+      code: "FORCED_SPLIT", count: 1,
+      bbox: { x: 0, y: Math.max(0, Math.min(Math.max(0, finalHeight - 0.5), rounded(cut.y))), width: Math.max(1, width), height: 1 },
+      mechanism: "M6", severity: "warn", category: "F4", sliceIndex: cut.sliceIndex,
+      reason: `Forced structured slice cut at document y=${rounded(cut.y)}px (protected span unavoidable within elastic page limit; native uniform min-scale fit preserves aspect ratio)`,
+    });
+  }
+  for (const item of collectedLinks.skippedItems) {
+    pushLoss({ code: "LINK_SKIPPED", count: 1, bbox: item.bbox, mechanism: "M12", severity: "warn", reason: item.reason });
+  }
+  if (collectedLinks.overflowSkippedCount > 0) {
+    // Summary count for skipped links beyond per-item detail cap; already counted once in collectedLinks.skipped.
+    pushLoss({
+      code: "LINK_SKIPPED", count: collectedLinks.overflowSkippedCount,
+      bbox: { x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, Math.round(Math.min(height, finalHeight))) },
+      mechanism: "M12", severity: "warn",
+      reason: `Summary entry (per-item LINK_SKIPPED detail cap reached): ${collectedLinks.overflowSkippedCount} additional links skipped for unsafe/invalid/disabled href or missing target; overflow counted once`,
+    });
+  }
+  for (const link of outOfRangeGotos.slice(0, 2_000)) {
+    pushLoss({
+      code: "LINK_SKIPPED", count: 1, bbox: link.fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+      mechanism: "M12", severity: "warn",
+      reason: "Internal anchor target is outside the final captured height; goto link omitted to preserve destination closure",
+    });
+  }
+  if (outOfRangeGotos.length > 2_000) {
+    const rest = outOfRangeGotos.slice(2_000);
+    pushLoss({
+      code: "LINK_SKIPPED", count: rest.length, bbox: rest[0].fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+      mechanism: "M12", severity: "warn",
+      reason: `Summary entry: ${rest.length} additional goto links omitted because targets lie outside final captured height`,
+    });
+  }
+  for (const link of ptSkippedLinks.slice(0, 2_000)) {
+    pushLoss({
+      code: "LINK_SKIPPED", count: 1, bbox: link.fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+      mechanism: "M12", severity: "warn",
+      reason: `Link fragment below native pt minimum (>=2pt wide, >=3pt tall; ptScale=${ptScale.toFixed(3)}); omitted before layout`,
+    });
+  }
+  if (ptSkippedLinks.length > 2_000) {
+    const rest = ptSkippedLinks.slice(2_000);
+    pushLoss({
+      code: "LINK_SKIPPED", count: rest.length, bbox: rest[0].fragments[0] || { x: 0, y: 0, width: 1, height: 1 },
+      mechanism: "M12", severity: "warn",
+      reason: `Summary entry: ${rest.length} additional links omitted because every fragment is below native pt minimum`,
+    });
+  }
+  if (linkLayout.droppedByBudgetCount > 0) {
+    pushLoss({
+      code: "LINK_SKIPPED", count: linkLayout.droppedByBudgetCount,
+      bbox: { x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, Math.round(Math.min(height, finalHeight))) },
+      mechanism: "M12", severity: "warn",
+      reason: `${linkLayout.droppedByBudgetCount} links could not be placed due to structured link/fragment/page budget (counted once)`,
+    });
+  }
+  if (collectedLinks.truncated || linkLayout.truncated) {
+    pushLoss({ code: "PAGE_BUDGET_REACHED", count: 1, bbox: null, mechanism: "M12", reason: "Link/destination budget or cross-slice link layout limit reached" });
+  }
+
+  for (const item of formData.unsupported) {
+    pushLoss({ code: "UNSUPPORTED_INTERACTION", count: 1, bbox: item.bbox, mechanism: "M3", severity: "warn", category: "F5", reason: item.reason });
+  }
+  if (formData.quotaOmittedControls > 0) {
+    pushLoss({
+      code: "PAGE_BUDGET_REACHED", count: formData.quotaOmittedControls, bbox: null, mechanism: "M5", severity: "warn",
+      reason: `${formData.quotaOmittedControls} visible form controls omitted after reaching the 2,000-item form collection quota`,
+    });
+    warnings.push(`可见表单控件超出 2,000 项收集配额，已省略 ${formData.quotaOmittedControls} 项（PAGE_BUDGET_REACHED）`);
+  }
+
+  const docHeadings: LayoutHeading[] = [];
+  // OP-1.4: scan up to 20,000 heading nodes and filter visibility per node; only visible headings
+  // consume the 2,000-entry quota (hidden headings no longer crowd it). Prefer innerText (rendered
+  // visible text) and fall back to textContent when innerText is empty.
+  for (const hEl of Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).slice(0, 20_000)) {
+    if (docHeadings.length >= 2_000) break;
+    const r = hEl.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || !visibleTextParent(hEl, view, { ignoreAriaHidden })) continue;
+    const inner = (hEl as HTMLElement).innerText || "";
+    const rawText = inner.trim() ? inner : (hEl.textContent || "");
+    const text = cleanSingleLine(rawText, 300, "");
+    if (text) docHeadings.push({ level: Number(hEl.tagName[1]), text, y: Math.max(0, r.top + view.scrollY) });
+  }
+
+  let textBboxCrossings = 0;
+  laidOut.pages.forEach((pageEls, idx) => {
+    const sh = plan.slices[idx].height;
+    for (const el of pageEls) {
+      if (el.type === "text" && (el.y < -0.5 || el.y + el.height > sh + 0.5)) textBboxCrossings++;
+    }
+  });
+  if (textBboxCrossings > 0) {
+    pushLoss({ code: "TEXT_BBOX_CROSSING", count: textBboxCrossings, bbox: { x: 0, y: 0, width, height: Math.max(1, Math.round(finalHeight)) }, mechanism: "M6", severity: "warn", reason: `${textBboxCrossings} placed text elements cross their slice bbox bounds` });
+  }
+
+  // Build pages before finalizeLosses so page-level heading/form field cap accounting enters the ledger.
+  let cappedHeadingForms = 0;
+  // #73: headings/formFields are appended AFTER layoutStructuredElements' element-only JSON budget,
+  // so meter their UTF-8 JSON bytes into MAX_STRUCTURED_JSON_BYTES and total Bridge request budget.
+  const pageJsonEncoder = new TextEncoder();
+  const pageJsonBytes = (v: unknown): number => pageJsonEncoder.encode(JSON.stringify(v)).length;
+  // Strip internal tracking tag from contract JSON (and meter bytes on clean output objects).
+  const stripCtlTag = (el: StructuredElement): StructuredElement => {
+    if (!("__ctlIdx" in el)) return el;
+    const copy = { ...(el as unknown as Record<string, unknown>) };
+    delete copy.__ctlIdx;
+    return copy as unknown as StructuredElement;
+  };
+  const elementsJsonBytes = laidOut.pages.reduce((sum, els) => sum + pageJsonBytes(els.map(stripCtlTag)), 0);
+  let linksDestsBytes = 0;
+  for (let i = 0; i < laidOut.pages.length; i++) {
+    linksDestsBytes += pageJsonBytes(linkLayout.links[i] || []) + pageJsonBytes(linkLayout.destinations[i] || []) + 96;
+  }
+  const resourceJsonBytes = pageJsonBytes(resources);
+  const STRUCTURED_REQUEST_SAFE_BYTES = 46 * 1024 * 1024;
+  const remainingBridgeRoom = Math.max(
+    0,
+    STRUCTURED_REQUEST_SAFE_BYTES - resourceJsonBytes - elementsJsonBytes - linksDestsBytes - 2 * 1024 * 1024,
+  );
+  let extrasBudgetLeft = Math.max(0, Math.min(MAX_STRUCTURED_JSON_BYTES - elementsJsonBytes, remainingBridgeRoom));
+  let budgetDroppedForms = 0;
+  let budgetDroppedHeadings = 0;
+  let outOfBoundsFormFields = 0;
+  // #84: unified half-open page ownership [slice.top, nextSlice.top) for every docY (no 0.5px overlap).
+  const ownerSliceIndex = (docY: number): number => ownerSliceIndexInSlices(plan.slices, docY);
+  // OP-1.8: collect visible single-select geometry once (document coordinates) and match an
+  // emitted dropdown field to its owning <select> by x/y within 1.5px. Dropdowns are collected
+  // without a parallel element, so this recovers the owner for static-option-text mutual
+  // exclusion. Buckets are keyed by rounded y (±2 rows to absorb 1.5px rounding); each select is
+  // consumed once, giving linear-ish matching instead of an O(D²) full scan per dropdown.
+  const selectGeometry: Array<{ el: HTMLSelectElement; x: number; y: number; consumed: boolean }> = [];
+  for (const sel of Array.from(document.querySelectorAll("select"))) {
+    if (sel.multiple || sel.disabled || sel.closest(OWN_UI)) continue;
+    const r = sel.getBoundingClientRect();
+    if (r.width < 6 || r.height < 6) continue;
+    selectGeometry.push({ el: sel, x: r.left + view.scrollX, y: r.top + view.scrollY, consumed: false });
+  }
+  const selectByYBucket = new Map<number, Array<{ el: HTMLSelectElement; x: number; y: number; consumed: boolean }>>();
+  for (const s of selectGeometry) {
+    const key = Math.round(s.y);
+    const bucket = selectByYBucket.get(key) ?? [];
+    bucket.push(s);
+    selectByYBucket.set(key, bucket);
+  }
+  const matchSelectOwner = (tx: number, ty: number): HTMLSelectElement | null => {
+    const base = Math.round(ty);
+    for (let k = base - 2; k <= base + 2; k++) {
+      const bucket = selectByYBucket.get(k);
+      if (!bucket) continue;
+      for (const s of bucket) {
+        if (s.consumed) continue;
+        if (Math.abs(s.y - ty) <= 1.5 && Math.abs(s.x - tx) <= 1.5) {
+          s.consumed = true;
+          return s.el;
+        }
+      }
+    }
+    return null;
+  };
+  const pageBlocks = laidOut.pages.map((rawElements, index) => {
+    const slice = plan.slices[index];
+    const sliceTop = slice.top, sliceH = slice.height;
+    const candidateHeadings: LayoutHeading[] = [];
+    for (const h of docHeadings) {
+      if (ownerSliceIndex(h.y) !== index) continue;
+      if (candidateHeadings.length >= 200) { cappedHeadingForms++; continue; }
+      candidateHeadings.push({ level: h.level, text: h.text, y: rounded(Math.max(0, Math.min(sliceH, h.y - sliceTop))) });
+    }
+    const candidateForms: LayoutFormField[] = [];
+    const candidateFormEls: Array<HTMLElement | null> = [];
+    // OP-1.8: document-space top-left of each candidate (parallel to candidateForms), used to recover
+    // the owning <select> for dropdowns which are collected without a parallel element.
+    const candidateFormDoc: Array<{ x: number; y: number } | null> = [];
+    const namesInSlice = new Set<string>();
+    for (let itemIdx = 0; itemIdx < formData.items.length; itemIdx++) {
+      const item = formData.items[itemIdx];
+      // Match text ownership (layoutStructuredElements uses vertical center): label text and widget box stay on same page.
+      if (ownerSliceIndex(item.docY + item.heightCss / 2) !== index) continue;
+      const rawX = item.field.rect.x;
+      const rawW = item.field.rect.width;
+      const ix0 = Math.max(0, rawX);
+      const ix1 = Math.min(width, rawX + rawW);
+      // #146: intersect raw vertical interval [docY, docY+heightCss) with slice [sliceTop, sliceTop+sliceH)
+      // so off-top/bottom controls never create phantom hit areas clamped to page top/bottom.
+      const vTop = Math.max(sliceTop, item.docY);
+      const vBot = Math.min(sliceTop + sliceH, item.docY + item.heightCss);
+      if (ix1 <= ix0 || vBot <= vTop + 1e-6) { outOfBoundsFormFields++; continue; }
+      if (candidateForms.length >= 200) { cappedHeadingForms++; continue; }
+      let fname = item.field.name;
+      let suffix = 2;
+      while (namesInSlice.has(fname)) fname = `${item.field.name.slice(0, 110)}__${suffix++}`;
+      namesInSlice.add(fname);
+      const localY = Math.max(0, Math.min(sliceH - 0.5, vTop - sliceTop));
+      const localH = Math.max(0.5, Math.min(vBot - vTop, sliceH - localY));
+      const fx = Math.max(0, Math.min(rounded(ix0), Math.max(0, Math.round((width - 0.5) * 1000) / 1000)));
+      const fw = Math.min(Math.max(0.5, width - fx), Math.max(0.5, rounded(ix1 - ix0)));
+      candidateForms.push({ ...item.field, name: fname, rect: { x: rounded(fx), y: rounded(localY), width: rounded(fw), height: rounded(localH) } });
+      candidateFormEls.push(formData.itemElements[itemIdx] || null);
+      candidateFormDoc.push({ x: rawX, y: item.docY });
+    }
+    const pageHeadings: LayoutHeading[] = [];
+    for (const h of candidateHeadings) {
+      const entryBytes = pageJsonBytes(h) + 1;
+      if (extrasBudgetLeft < entryBytes) { budgetDroppedHeadings++; continue; }
+      extrasBudgetLeft -= entryBytes;
+      pageHeadings.push(h);
+    }
+    const pageForms: LayoutFormField[] = [];
+    const emittedFieldEls = new Set<Element>();
+    for (let ci = 0; ci < candidateForms.length; ci++) {
+      const entryBytes = pageJsonBytes(candidateForms[ci]) + 1;
+      if (extrasBudgetLeft < entryBytes) { budgetDroppedForms++; continue; }
+      extrasBudgetLeft -= entryBytes;
+      pageForms.push(candidateForms[ci]);
+      const el = candidateFormEls[ci];
+      let ownerEl: Element | null = el;
+      let fieldValue = "";
+      // #147 mutual exclusion removes static text only when it duplicates the emitted field's
+      // value. An empty text field/textarea has an empty native /AP; its static text is the
+      // placeholder (e.g. Font Awesome "Search 65,928 icons..."), which must remain visible.
+      if (el) {
+        const tagName = el.tagName;
+        fieldValue = tagName === "INPUT" || tagName === "TEXTAREA"
+          ? ((el as HTMLInputElement | HTMLTextAreaElement).value || "")
+          : tagName === "SELECT" ? ((el as HTMLSelectElement).value || "") : "";
+      }
+      // OP-1.8: dropdowns are collected without a parallel element, so recover the owning
+      // <select> by document x/y proximity and prefer the exported field value (candidateForms[].value
+      // is the selected option value) over the live DOM value. Only a non-empty value marks the
+      // owner as emitted; the static option text then drops via the existing mutual-exclusion pass.
+      if (!ownerEl && candidateForms[ci].fieldType === "dropdown") {
+        const coords = candidateFormDoc[ci];
+        if (coords) ownerEl = matchSelectOwner(coords.x, coords.y);
+        if (!fieldValue) fieldValue = candidateForms[ci].value || "";
+      }
+      if (ownerEl && fieldValue.trim()) emittedFieldEls.add(ownerEl);
+    }
+    // #147: mutual exclusion — static control value text is omitted only when this control's field
+    // was actually emitted on this page; dropped fields retain their static text on the page.
+    const cleanElements: StructuredElement[] = [];
+    for (const rawEl of rawElements) {
+      const ctlIdx = (rawEl as unknown as { __ctlIdx?: number }).__ctlIdx;
+      const ownerEl = typeof ctlIdx === "number" ? controlStaticTextOwners[ctlIdx] : undefined;
+      if (ownerEl && emittedFieldEls.has(ownerEl)) continue;
+      cleanElements.push(stripCtlTag(rawEl));
+    }
+    return { blocks: [{
+      type: "layout" as const, sourceWidth: width, sourceHeight: slice.height, elements: cleanElements,
+      links: linkLayout.links[index], destinations: linkLayout.destinations[index],
+      headings: pageHeadings, formFields: pageForms,
+    }] };
+  });
+  if (cappedHeadingForms > 0) {
+    pushLoss({ code: "PAGE_BUDGET_REACHED", count: cappedHeadingForms, bbox: null, mechanism: "M5", severity: "warn", reason: `${cappedHeadingForms} headings/form fields exceeded the 200-per-page layout limit and were omitted` });
+    warnings.push(`部分标题/表单字段超出单页 200 上限已省略 ${cappedHeadingForms} 项（PAGE_BUDGET_REACHED）`);
+  }
+  if (budgetDroppedForms > 0) {
+    pushLoss({
+      code: "PAGE_BUDGET_REACHED", count: budgetDroppedForms, bbox: null, mechanism: "M5", severity: "warn",
+      reason: `${budgetDroppedForms} form fields omitted because headings/formFields JSON exceeded the structured request budget`,
+    });
+  }
+  if (budgetDroppedHeadings > 0) {
+    pushLoss({
+      code: "PAGE_BUDGET_REACHED", count: budgetDroppedHeadings, bbox: null, mechanism: "M5", severity: "warn",
+      reason: `${budgetDroppedHeadings} headings omitted because headings/formFields JSON exceeded the structured request budget`,
+    });
+  }
+  if (outOfBoundsFormFields > 0) {
+    pushLoss({
+      code: "PAGE_BUDGET_REACHED", count: outOfBoundsFormFields, bbox: null, mechanism: "M5", severity: "warn",
+      reason: `${outOfBoundsFormFields} form fields outside page horizontal bounds [0, ${rounded(width)}) or vertical slice bounds omitted (empty horizontal or vertical intersection)`,
+    });
+    warnings.push(`超出页面水平边界的表单字段已省略 ${outOfBoundsFormFields} 项（PAGE_BUDGET_REACHED）`);
+  }
+  if (budgetDroppedForms > 0 || budgetDroppedHeadings > 0) {
+    warnings.push(`表单/标题 JSON 超出结构化请求预算，已按确定顺序裁剪省略（表单字段 ${budgetDroppedForms} 项、标题 ${budgetDroppedHeadings} 项，PAGE_BUDGET_REACHED，attestation 非 PASS）`);
+  }
+
+  // OP-1.3: count zero-element layout pages BEFORE finalizeLosses so each blank slice enters the
+  // loss ledger and attStatus can gate on emptyPages. Per-page detail cap bounds entries; the
+  // remainder is one count-conserving BLANK_PAGE summary with a non-empty document bbox.
+  const BLANK_PAGE_DETAIL_CAP = 2_000;
+  let blankPageDetailCount = 0;
+  const blankPageOverflow: number[] = [];
+  for (let i = 0; i < pageBlocks.length; i++) {
+    const block = pageBlocks[i].blocks[0];
+    if (block.type !== "layout" || block.elements.length !== 0) continue;
+    const slice = plan.slices[i];
+    if (blankPageDetailCount < BLANK_PAGE_DETAIL_CAP) {
+      blankPageDetailCount++;
+      pushLoss({
+        code: "BLANK_PAGE", count: 1,
+        bbox: { x: 0, y: Math.max(0, rounded(slice.top)), width: Math.max(1, rounded(width)), height: Math.max(0.5, rounded(slice.height)) },
+        mechanism: "M6", severity: "warn", sliceIndex: i,
+        reason: "Planned slice contains no display-list elements (blank PDF page)",
+      });
+    } else {
+      blankPageOverflow.push(i);
+    }
+  }
+  const emptyPages = blankPageDetailCount + blankPageOverflow.length;
+  if (blankPageOverflow.length > 0) {
+    const firstOverflow = plan.slices[blankPageOverflow[0]];
+    pushLoss({
+      code: "BLANK_PAGE", count: blankPageOverflow.length,
+      bbox: { x: 0, y: Math.max(0, rounded(firstOverflow.top)), width: Math.max(1, rounded(width)), height: Math.max(0.5, rounded(firstOverflow.height)) },
+      mechanism: "M6", severity: "warn",
+      reason: `Summary: ${blankPageOverflow.length} additional planned slices contain no display-list elements (blank PDF page); per-page BLANK_PAGE detail cap reached`,
+    });
+  }
+
+  const finalLosses = finalizeLosses(losses);
+  const coverageRatio = height > 0 ? Math.min(1, finalHeight / height) : 1;
+  const envelope = buildDefaultEnvelope({
+    strategy: envelopeStrategy,
+    stickyMode: "in-flow",
+    fixedMode: "once-ledger",
+    interactionState,
+    hCap, pCap,
+    finalHeightPx: Math.round(finalHeight * 1000) / 1000,
+    coverageRatio: Math.round(coverageRatio * 1_000_000) / 1_000_000,
+    stopReason,
+    frozen: true,
+    snapshotId: fingerprintText(`v4|${envelopeStrategy}|${interactionState}|${width}|${hCap}|${pCap}|${Math.round(finalHeight)}|${document.title}`),
+  });
+  const eligibleLinks = keptCapturedLinks.length + totalSkippedLinks;
+  // Comment #18: numerator is unique captured links actually emitted by linkLayout (after page/total
+  // caps and destination closure), not pre-layout kept links and not per-page duplicate entries.
+  const linkCoverage = eligibleLinks > 0 ? Math.min(1, linkLayout.placedCount / eligibleLinks) : null;
+  // OP-1.3: emptyPages was computed before finalizeLosses and already emitted BLANK_PAGE losses.
+  // Gate PASS on it as a double insurance even though finalLosses would already be non-empty.
+  const attStatus = finalLosses.length === 0 && textBboxCrossings === 0 && emptyPages === 0 ? "PASS" : "PARTIAL";
 
   return {
     contract: {
       contract: "pdf-blitzkrieg/page-content",
-      version: 3,
+      version: 4,
       meta: {
         title: document.title.trim().slice(0, 300) || "Untitled",
-        sourceUrl,
+        sourceUrl: safeSourceUrl(sourceUrl),
         createdAt: new Date().toISOString(),
         layout: "structured",
+        captureMode: "semantic",
+        coverageClass: "U_sem",
+        envelope,
+        ...(options.riskRecord ? { risk: options.riskRecord } : {}),
       },
-      pages: laidOut.pages.map((elements, index) => ({ blocks: [{
-        type: "layout", sourceWidth: width, sourceHeight: plan.slices[index].height, elements,
-        links: linkLayout.links[index], destinations: linkLayout.destinations[index],
-      }] })),
+      pages: pageBlocks,
       resources,
+      losses: finalLosses,
+      attestation: {
+        status: attStatus,
+        scope: "contract-geometry",
+        referenceRasterizer: "",
+        dpi: 0,
+        mad: null,
+        deltaGt8Ratio: null,
+        linkCoverage,
+        textBboxCrossings,
+        blankPages: emptyPages,
+        blankFallbacksAccepted: 0,
+        notes: [
+          "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+          `linesCut (protected-span warnings) = ${plan.linesCut}; rejectedBlankFallbacks = ${rejectedBlankFallbacks}; acceptedBlankFallbacks = 0`,
+        ],
+      },
     },
     images,
     warnings,

@@ -3,6 +3,8 @@
 import { imageResource, imageSource } from "./extractor";
 import type { ExtractionResult } from "./extractor";
 import { rawRequest } from "./bridge";
+import { normalizeFontGlyphs, safeSourceUrl } from "./contract-v4";
+import type { LossItem } from "./contract-v4";
 
 const PDF_CONTENT_RATIO = 746 / 499;
 const MAX_VISUAL_PAGES = 200;
@@ -25,7 +27,7 @@ const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const SVG_NS = "http://www.w3.org/2000/svg";
 // Valid, independently decoded 1×1 transparent PNG.
 export const TRANSPARENT_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg==";
-const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style";
+const OWN_UI = "#pdf-blitzkrieg-generate,#pdf-blitzkrieg-style,#pdf-blitzkrieg-limitations";
 const HIDDEN_SELECTOR = "[hidden],[inert],script,style,noscript,iframe,object,embed";
 
 export interface VisualSlice { top: number; height: number }
@@ -49,12 +51,33 @@ export interface CaptureOptions {
   rootBox?: { width: number; height: number };
   /** Internal: the structured layer already paints this root's background-color separately. */
   omitRootBackgroundColor?: boolean;
+  /** Internal: structured layer applies effectiveOpacity on the image element, so a local root
+   * snapshot must not bake the root's own opacity into the bitmap a second time. */
+  omitRootOpacity?: boolean;
   /**
    * Internal (v0.3.22): ignore aria-hidden ancestry for text/link visibility. Set only when an
    * aria-hidden marker covers nearly all visible text (a focus-trap/modal/reader-mode state that
    * hides nothing on screen); otherwise aria-hidden labels stay excluded as usual.
    */
   ignoreAriaHidden?: boolean;
+  /** Contract v4 optional policy/audit inputs (Workflow attaches risk decision record). */
+  riskRecord?: import("./contract-v4").ModeRiskRecord;
+  envelopeStrategy?: "document" | "viewport-sequence";
+  interactionState?: "visible" | "expand-all";
+  /** User toggle to thoroughly expand inner overflow scroll panels in place instead of appending continuation pages. */
+  thoroughScrollContainerExpansion?: boolean;
+  hCap?: number;
+  colorSpace?: "srgb";
+  /** Per-item LINK_SKIPPED detail ledger cap (default 2000); overflow is recorded as one summary entry. */
+  maxSkippedLinkDetails?: number;
+  /** Internal (#123): explicit style/overflow context element for text nodes without parentElement (e.g. direct ShadowRoot text children). */
+  contextElement?: Element;
+  /** Internal (#114): optional anchor predicate filter (anchors failing the predicate are neither collected nor counted as skipped). */
+  linkFilter?: (anchor: HTMLAnchorElement) => boolean;
+  /** Internal (OP-1.6): semantic link ledger enabled; rewrites anchor URL resolution and budgets skipped anchors. */
+  semanticLinkLedger?: boolean;
+  /** Internal (OP-1.5): prefer continuation-clone targets by id when resolving in-document destinations. */
+  preferContinuationTargets?: boolean;
 }
 
 export interface VisualTextRun {
@@ -72,7 +95,7 @@ export interface TextLine { text: string; rect: LineRect; clipX?: boolean }
 interface VisualTextCollection { runs: VisualTextRun[]; truncated: boolean; hasVisibleText: boolean }
 export interface VisualTextLayout { slices: VisualTextRun[][]; truncated: boolean }
 
-function normalizedText(value: string): string { return value.replace(/\s+/g, " ").trim(); }
+function normalizedText(value: string): string { return normalizeFontGlyphs(value.replace(/\s+/g, " ").trim()); }
 function rounded(value: number): number { return Math.round(value * 1000) / 1000; }
 function centerY(rect: { top: number; bottom?: number; height: number }): number {
   return rect.top + ((rect.bottom ?? rect.top + rect.height) - rect.top) / 2;
@@ -139,9 +162,28 @@ function clipPathHidesAll(style: CSSStyleDeclaration, current: Element): boolean
   return false;
 }
 
+/**
+ * Modern browsers keep closed <details> content in the DOM and hide it through the
+ * `::details-content` pseudo-element (grid-rows 0fr / content-visibility), so neither the
+ * child nor any DOM ancestor reports display:none or visibility:hidden. Walk up to the
+ * owning <details> and treat everything outside its <summary> as hidden while it is closed.
+ */
+function hiddenInsideClosedDetails(element: Element): boolean {
+  let current: Element | null = element.parentElement;
+  while (current) {
+    if (current.tagName === "DETAILS" && !(current as HTMLDetailsElement).open) {
+      const summary = Array.from(current.children).find(child => child.tagName === "SUMMARY") || null;
+      if (!summary || !summary.contains(element)) return true;
+    }
+    if (current === element.ownerDocument.body) break;
+    current = current.parentElement;
+  }
+  return false;
+}
+
 function visibleParent(element: Element, view: Window, allowAriaHidden: boolean, ignoreAriaHidden = false): boolean {
   // closest() includes the element itself; run these once instead of at every ancestor level.
-  if (element.closest(OWN_UI) || element.closest(HIDDEN_SELECTOR)) return false;
+  if (element.closest(OWN_UI) || element.closest(HIDDEN_SELECTOR) || hiddenInsideClosedDetails(element)) return false;
   const inSvg = element.namespaceURI === SVG_NS || Boolean(element.closest("svg"));
   let current: Element | null = element;
   while (current) {
@@ -447,11 +489,18 @@ export function capturePageWidth(document: Document): number {
     (root.scrollWidth || 0) * layoutScale(root).x,
     (body.scrollWidth || 0) * layoutScale(body).x,
   );
-  for (const element of findExpandableScrollContainers(document)) {
+  // Union native expandable shells with ALREADY-expanded pinned shells: after expansion their
+  // overflowY is "visible" so findExpandableScrollContainers alone would miss them and fall back
+  // to the viewport width (Ctrip desktop home: dropped from 1193 back down to 1070, cutting columns).
+  const shells = new Set<Element>([
+    ...findExpandableScrollContainers(document),
+    ...Array.from(document.querySelectorAll(`[${EXPAND_ATTR}="pin"]`)),
+  ]);
+  for (const element of shells) {
     const box = element.getBoundingClientRect();
     const scale = layoutScale(element).x;
     const extent = ((element.clientLeft || 0) + (element.scrollWidth || 0)) * scale;
-    width = Math.max(width, box.left + extent);
+    width = Math.max(width, box.left + extent, box.left + box.width);
   }
   return Math.ceil(width);
 }
@@ -460,8 +509,15 @@ const EXPAND_ATTR = "data-pdf-blitzkrieg-expand";
 const EXPAND_STYLE_ID = "pdf-blitzkrieg-expand-style";
 const EXPAND_WIDTH_VAR = "--pdf-blitzkrieg-expand-width";
 const EXPAND_CSS = [
-  `[${EXPAND_ATTR}="pin"]{height:auto!important;max-height:none!important;overflow-x:clip!important;overflow-y:visible!important;width:var(${EXPAND_WIDTH_VAR})!important}`,
-  `html[${EXPAND_ATTR}="root"],body[${EXPAND_ATTR}="root"]{height:auto!important;max-height:none!important;overflow-x:clip!important;overflow-y:visible!important}`,
+  `[${EXPAND_ATTR}="pin"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;width:var(${EXPAND_WIDTH_VAR})!important}`,
+  `html[${EXPAND_ATTR}="root"],body[${EXPAND_ATTR}="root"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important}`,
+  // A BODY that is itself the page's fixed-viewport scroller (position:absolute/fixed + height:100vh + overflow:auto,
+  // e.g. CSS Zen Garden 219) must leave the containing-block constraint (top:0;bottom:0 would otherwise keep the
+  // height pinned to the viewport) before height:auto can expose the full scrollHeight.
+  // Keep position:relative (not static) so absolutely positioned descendants still resolve against the
+  // body box (static changed their containing block to the initial containing block and shifted
+  // them the wrong side of the canvas), while clearing inset offsets releases the viewport pin.
+  `body[${EXPAND_ATTR}="root-scroll"]{height:auto!important;max-height:none!important;overflow-x:visible!important;overflow-y:visible!important;position:relative!important;top:auto!important;right:auto!important;bottom:auto!important;left:auto!important}`,
 ].join("\n");
 
 export interface ScrollExpansion { count: number; restore: () => void }
@@ -479,25 +535,57 @@ function isFixedPositioned(view: Window, element: Element): boolean {
  * container) otherwise expose only one viewport of content to full-page capture. Temporarily
  * relax those page-level scrollers so the whole document lays out, restoring afterwards.
  */
+/** True when the root document itself handles vertical scrolling normally (not a fixed app shell). */
+function documentScrollsNativelyVertically(view: Window): boolean {
+  const root = view.document?.documentElement;
+  const body = view.document?.body;
+  if (!root || !body) return false;
+  const vh = Math.max(view.innerHeight || 0, root.clientHeight || 0);
+  if (vh < 160) return false;
+  const docHeight = Math.max(root.scrollHeight || 0, body.scrollHeight || 0);
+  if (docHeight <= vh + 40) return false;
+  try {
+    const clipped = (style: CSSStyleDeclaration): boolean => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
+    return !clipped(view.getComputedStyle(root)) && !clipped(view.getComputedStyle(body));
+  } catch { return false; }
+}
+
 function isPageScrollContainer(view: Window, element: Element): boolean {
   if (element.matches(OWN_UI) || element.closest(OWN_UI) || element.closest("svg,canvas")) return false;
+  // On a document whose root already scrolls vertically natively, an overflow:auto subtree is
+  // embedded content (e.g. CSS Zen Garden 110's fixed-height .supporting text panel), not an SPA
+  // page shell. Expanding it in place would push it over bottom landmarks; structured capture
+  // instead keeps page 1 faithful and appends the hidden overflow as a continuation page.
+  if (documentScrollsNativelyVertically(view)) return false;
   const style = view.getComputedStyle(element);
   if (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity || "1") === 0) return false;
+  const overflowX = style.overflowX || style.overflow || "";
   const overflowY = style.overflowY || style.overflow || "";
-  if (!/(auto|scroll|overlay)/.test(overflowY)) return false;
+  const verticalScrollable = /(auto|scroll|overlay)/.test(overflowY);
+  const horizontalScrollable = /(auto|scroll|overlay)/.test(overflowX);
+  if (!verticalScrollable && !horizontalScrollable) return false;
   const root = view.document.documentElement;
   const viewportWidth = Math.max(view.innerWidth || 0, root?.clientWidth || 0);
+  const viewportHeight = Math.max(view.innerHeight || 0, root?.clientHeight || 0);
   const box = element.getBoundingClientRect();
   if (box.width < 160 || box.height < 160) return false;
   if (viewportWidth >= 160 && box.width < viewportWidth * 0.5) return false;
-  const clientHeight = element.clientHeight || 0;
-  const scrollHeight = element.scrollHeight || 0;
-  if (clientHeight <= 0 || scrollHeight <= clientHeight + 40 || scrollHeight < clientHeight * 1.08) return false;
+  const verticalExtent = verticalScrollable &&
+    element.clientHeight > 0 && element.scrollHeight > element.clientHeight + 40 &&
+    element.scrollHeight >= element.clientHeight * 1.08;
+  const horizontalExtent = horizontalScrollable &&
+    element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 40 &&
+    element.scrollWidth >= element.clientWidth * 1.08;
+  if (!verticalExtent && !horizontalExtent) return false;
+  // Apple-style carousels: a normal vertically scrolling page embeds wide horizontal galleries
+  // (`.scroll-container`, 390x510, scrollWidth 2418+). Expanding them as page shells poisoned
+  // capturePageWidth (5189px) and destroyed every downstream slice. Horizontal-only expansion is
+  // reserved for fixed/SPA documents whose root does not vertically scroll natively.
+  if (horizontalExtent && !verticalExtent && documentScrollsNativelyVertically(view)) return false;
   // v0.3.32: only expand page-level app shells, not small scrollable widgets embedded in a
   // normal page. lichess's lobby feed is a fixed 20em (256px) overflow-y:auto card; on touch
   // devices it was mistaken for a page shell and expanded, making its hidden entries spill
   // over the open-tournaments row and footer. A page shell occupies most of the viewport height.
-  const viewportHeight = Math.max(view.innerHeight || 0, root?.clientHeight || 0);
   if (viewportHeight >= 160 && box.height < viewportHeight * 0.6) return false;
   if (isFixedPositioned(view, element)) return false;
   return true;
@@ -508,7 +596,10 @@ function findExpandableScrollContainers(document: Document): Element[] {
   const root = document.documentElement;
   if (!view || !document.body || !root) return [];
   const candidates: Element[] = [];
-  for (const element of Array.from(document.body.querySelectorAll("*"))) {
+  // BODY itself can be the page's scroll shell (CSS Zen Garden 219: html overflow:hidden +
+  // body position:absolute; height:100vh; overflow:auto; body.scrollHeight 4447 vs html 900).
+  // The old descendant-only scan never saw it, so capture silently lost everything below the first fold.
+  for (const element of [document.body, ...Array.from(document.body.querySelectorAll("*"))]) {
     if (isPageScrollContainer(view, element)) candidates.push(element);
   }
   return candidates;
@@ -520,14 +611,50 @@ export function expandScrollContainers(document: Document): ScrollExpansion {
   if (!view || !document.body || !root) return { count: 0, restore: () => {} };
   const candidates = findExpandableScrollContainers(document);
   if (!candidates.length) return { count: 0, restore: () => {} };
-  const saved: Array<{ element: Element; previous: string | null; previousWidth: string }> = [];
+  // v0.4.0-rc.9: SPA shells nest the scrolling panel inside full-viewport overflow-clipping
+  // wrappers (SonarCloud: 623px outer overflow-x:auto with scrollLeft=86 + fixed-height
+  // overflow-y:hidden wrapper around the 1280px vertical scroller). Expanding only the inner
+  // scroller still clipped all children to the outer viewport box, dropping right columns and
+  // leaving giant blank margins. Include large clipping ancestors of page shells and relax
+  // them with the same pin CSS (width pinned to horizontal scroll extent, height auto).
+  const shellSet = new Set<Element>(candidates);
+  const viewportWidth = Math.max(view.innerWidth || 0, root.clientWidth || 0);
+  const viewportHeight = Math.max(view.innerHeight || 0, root.clientHeight || 0);
+  for (const candidate of candidates) {
+    let parent: Element | null = candidate.parentElement;
+    while (parent && parent !== document.body && parent !== root) {
+      if (!parent.matches(OWN_UI) && !parent.closest(OWN_UI) && !parent.closest("svg,canvas")) {
+        const style = view.getComputedStyle(parent);
+        const overflowX = style.overflowX || style.overflow || "";
+        const overflowY = style.overflowY || style.overflow || "";
+        const clips = (overflowX && overflowX !== "visible") || (overflowY && overflowY !== "visible");
+        if (clips) {
+          const box = parent.getBoundingClientRect();
+          const large = box.width >= 160 && box.height >= 160 &&
+            (viewportWidth < 160 || box.width >= viewportWidth * 0.5) &&
+            (viewportHeight < 160 || box.height >= viewportHeight * 0.5);
+          if (large) shellSet.add(parent);
+        }
+      }
+      parent = parent.parentElement;
+    }
+  }
+  const shells = Array.from(shellSet);
+  const saved: Array<{ element: Element; previous: string | null; previousWidth: string; previousScrollLeft?: number; previousScrollTop?: number }> = [];
+  const savedByElement = new Map<Element, (typeof saved)[number]>();
   const mark = (element: Element, value: string, pinnedWidth?: number): void => {
     const htmlElement = element as HTMLElement;
-    saved.push({
-      element,
-      previous: element.getAttribute(EXPAND_ATTR),
-      previousWidth: htmlElement.style?.getPropertyValue(EXPAND_WIDTH_VAR) || "",
-    });
+    if (!savedByElement.has(element)) {
+      const entry = {
+        element,
+        previous: element.getAttribute(EXPAND_ATTR),
+        previousWidth: htmlElement.style?.getPropertyValue(EXPAND_WIDTH_VAR) || "",
+        previousScrollLeft: typeof htmlElement.scrollLeft === "number" ? htmlElement.scrollLeft : undefined,
+        previousScrollTop: typeof htmlElement.scrollTop === "number" ? htmlElement.scrollTop : undefined,
+      };
+      saved.push(entry);
+      savedByElement.set(element, entry);
+    }
     if (pinnedWidth !== undefined) htmlElement.style.setProperty(EXPAND_WIDTH_VAR, `${pinnedWidth}px`);
     element.setAttribute(EXPAND_ATTR, value);
   };
@@ -535,19 +662,35 @@ export function expandScrollContainers(document: Document): ScrollExpansion {
     const box = element.getBoundingClientRect();
     const style = view.getComputedStyle(element);
     const px = (value: string): number => Number.parseFloat(value) || 0;
-    // Authored widths are resolved in visual pixels even under CSS zoom, so only padding and
-    // border (computed in layout pixels) need converting when box-sizing is content-box.
-    if (style.boxSizing === "border-box") return box.width;
     const scale = layoutScale(element).x;
-    return Math.max(1, box.width - (px(style.paddingLeft) + px(style.paddingRight) + px(style.borderLeftWidth) + px(style.borderRightWidth)) * scale);
+    // Page shells also clip horizontal overflow when only their viewport-bound box.width is pinned
+    // (Ctrip's inner app scroller is 993px wide with 1116px of scroll content, hiding the right ~120px).
+    // Widen the pinned box to include the shell's horizontal scroll extent while preserving box-sizing math.
+    const borderPx = px(style.borderLeftWidth) + px(style.borderRightWidth);
+    const padPx = px(style.paddingLeft) + px(style.paddingRight);
+    const fullScrollVisualWidth = ((element.clientLeft || 0) + (element.scrollWidth || 0)) * scale;
+    const targetVisualWidth = Math.max(box.width, fullScrollVisualWidth);
+    if (style.boxSizing === "border-box") return Math.max(1, targetVisualWidth);
+    return Math.max(1, targetVisualWidth - (padPx + borderPx) * scale);
   };
   const styleElement = document.createElement("style");
   styleElement.id = EXPAND_STYLE_ID;
   styleElement.textContent = EXPAND_CSS;
   (document.head || root).appendChild(styleElement);
-  for (const element of candidates) mark(element, "pin", Math.round(pinWidthFor(element) * 100) / 100);
+  const bodyIsScrollShell = shellSet.has(document.body);
+  for (const element of shells) {
+    if (element === document.body) continue;
+    mark(element, "pin", Math.round(pinWidthFor(element) * 100) / 100);
+  }
   mark(root, "root");
-  if (document.body !== root) mark(document.body, "root");
+  if (document.body !== root) mark(document.body, bodyIsScrollShell ? "root-scroll" : "root");
+  // A horizontally shifted app shell (SonarCloud keeps scrollLeft=86 on its outer overflow-x
+  // wrapper) would otherwise leave the first 86px of the widened layout off-canvas.
+  for (const element of shells) {
+    const htmlElement = element as HTMLElement;
+    if (typeof htmlElement.scrollLeft === "number" && htmlElement.scrollLeft !== 0) htmlElement.scrollLeft = 0;
+    if (typeof htmlElement.scrollTop === "number" && htmlElement.scrollTop !== 0) htmlElement.scrollTop = 0;
+  }
   void root.getBoundingClientRect();
   return {
     count: candidates.length,
@@ -555,11 +698,13 @@ export function expandScrollContainers(document: Document): ScrollExpansion {
       for (const item of saved) {
         const htmlElement = item.element as HTMLElement;
         if (item.previous === null) item.element.removeAttribute(EXPAND_ATTR);
-        else item.element.setAttribute(EXPAND_ATTR, item.previous);
+        else if (item.previous !== undefined) item.element.setAttribute(EXPAND_ATTR, item.previous);
         if (htmlElement.style) {
           if (item.previousWidth) htmlElement.style.setProperty(EXPAND_WIDTH_VAR, item.previousWidth);
           else htmlElement.style.removeProperty(EXPAND_WIDTH_VAR);
         }
+        if (item.previousScrollLeft !== undefined) htmlElement.scrollLeft = item.previousScrollLeft;
+        if (item.previousScrollTop !== undefined) htmlElement.scrollTop = item.previousScrollTop;
       }
       styleElement.remove();
     },
@@ -586,6 +731,788 @@ async function settleExpandedPage(document: Document): Promise<void> {
     if (stableTicks >= 2) break;
     await wait(60);
   }
+}
+
+export interface HorizontalRailExpansion {
+  count: number;
+  restore: () => void;
+}
+
+/**
+ * v0.4.0-rc.11 horizontal carousel capture. A card rail keeps only the first 1-2 slides inside
+ * the viewport and clips the rest (Apple's 9 galleries are 3k-6.7k px wide inside a 980 px
+ * column). On a normal vertically scrolling page the rail is content, not an app shell:
+ * temporarily unfold it into a responsive grid so every slide is captured whole. Full-width
+ * media slides keep their original size in one column; narrower cards share two columns with
+ * their fixed-width captions clamped to the new card width. The DOM is restored afterwards.
+ */
+export function linearizeHorizontalRailsForCapture(document: Document): HorizontalRailExpansion {
+  const view = document.defaultView;
+  const body = document.body;
+  if (!view || !body || !documentScrollsNativelyVertically(view)) return { count: 0, restore() {} };
+  type SavedStyle = { element: HTMLElement; style: string | null; scrollLeft: number; scrollTop: number };
+  const saved: SavedStyle[] = [];
+  const savedAttributes: Array<{ element: Element; name: string; value: string | null }> = [];
+  const remembered = new Set<HTMLElement>();
+  const clearAttribute = (element: Element, name: string): void => {
+    if (!element.hasAttribute(name)) return;
+    savedAttributes.push({ element, name, value: element.getAttribute(name) });
+    element.removeAttribute(name);
+  };
+  const remember = (element: Element): HTMLElement | null => {
+    if (!(element instanceof view.HTMLElement)) return null;
+    const html = element as HTMLElement;
+    if (!remembered.has(html)) {
+      remembered.add(html);
+      saved.push({
+        element: html, style: html.getAttribute("style"),
+        scrollLeft: typeof html.scrollLeft === "number" ? html.scrollLeft : 0,
+        scrollTop: typeof html.scrollTop === "number" ? html.scrollTop : 0,
+      });
+    }
+    return html;
+  };
+  const setImportant = (element: Element, properties: Record<string, string>): void => {
+    const html = remember(element);
+    if (!html || !html.style) return;
+    for (const [name, value] of Object.entries(properties)) html.style.setProperty(name, value, "important");
+  };
+  const computed = (element: Element): CSSStyleDeclaration | null => {
+    try { return view.getComputedStyle(element); } catch { return null; }
+  };
+  const shown = (element: Element): boolean => {
+    const style = computed(element);
+    return Boolean(style) && style!.display !== "none" && style!.visibility !== "hidden" &&
+      Number.parseFloat(style!.opacity || "1") !== 0;
+  };
+  const isTableStructure = (element: Element): boolean =>
+    element.matches("table,thead,tbody,tfoot,tr,th,td,[role='table'],[role='grid'],[role='rowgroup'],[role='row'],[role='columnheader'],[role='cell'],[role='gridcell']");
+  const isHorizontalScroller = (element: Element): boolean => {
+    const style = computed(element);
+    if (!style || style.display === "none" || style.visibility === "hidden" ||
+      Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed") return false;
+    if (element.matches(OWN_UI) || element.closest(OWN_UI) ||
+      element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
+    // A horizontally overflowing data table is not a card carousel: rewriting its internal
+    // grid rows into responsive card columns stacks header cells and breaks alignment.
+    if (isTableStructure(element) || element.closest("table,[role='table'],[role='grid']") ||
+      element.querySelector("table,[role='table'],[role='grid']")) return false;
+    const overflowX = style.overflowX || style.overflow || "";
+    if (!/(auto|scroll|overlay)/.test(overflowX)) return false;
+    const width = element.clientWidth || 0;
+    const height = element.clientHeight || 0;
+    if (width < 280 || height < 80) return false;
+    const scrollWidth = element.scrollWidth || 0;
+    return scrollWidth > width + 40 && scrollWidth >= width * 1.08;
+  };
+  const findCardTrack = (rail: Element, railWidth: number): Element | null => {
+    const candidates = [rail, ...Array.from(rail.querySelectorAll("*")).slice(0, 120)];
+    for (const candidate of candidates) {
+      if (isTableStructure(candidate)) continue;
+      if (candidate.children.length < 2 || candidate.children.length > 80) continue;
+      const style = computed(candidate);
+      if (!style) continue;
+      const display = style.display || "";
+      const isGrid = /grid/.test(display);
+      const isFlex = /flex/.test(display);
+      if (!isGrid && !isFlex) continue;
+      if (isFlex && /column/.test(style.flexDirection || "")) continue;
+      const kids = Array.from(candidate.children).filter(child => {
+        const rect = child.getBoundingClientRect();
+        return rect.width >= 80 && rect.height >= 32 && shown(child);
+      });
+      if (kids.length < 2) continue;
+      const rects = kids.map(child => child.getBoundingClientRect());
+      const first = rects[0];
+      const horizontalPair = rects.slice(1).some(rect => {
+        const overlapY = Math.min(first.bottom, rect.bottom) - Math.max(first.top, rect.top);
+        const minHeight = Math.min(first.height, rect.height);
+        const centerDx = Math.abs((rect.left + rect.width / 2) - (first.left + first.width / 2));
+        return overlapY >= minHeight * 0.5 && centerDx >= Math.min(first.width, rect.width) * 0.2;
+      });
+      if (!horizontalPair) continue;
+      const extent = Math.max(...rects.map(rect => rect.right)) - Math.min(...rects.map(rect => rect.left));
+      if (extent <= railWidth + 20) continue;
+      return candidate;
+    }
+    return null;
+  };
+  const rails = Array.from(body.querySelectorAll("*")).filter(isHorizontalScroller);
+  const processed: Element[] = [];
+  let count = 0;
+  const hasRenderableContent = (card: Element): boolean => {
+    for (const child of Array.from(card.children)) {
+      const rect = child.getBoundingClientRect();
+      if (rect.width >= 8 && rect.height >= 8 && shown(child)) return true;
+    }
+    if (card.childElementCount === 0) return (card.textContent || "").trim().length > 0;
+    return false;
+  };
+  for (const rail of rails) {
+    if (processed.some(done => done.contains(rail) || rail.contains(done))) continue;
+    const railWidth = rail.clientWidth || 0;
+    const track = findCardTrack(rail, railWidth);
+    if (!track) continue;
+    const trackStyle = computed(track);
+    if (!trackStyle) continue;
+    const cards = Array.from(track.children).filter(child => {
+      const rect = child.getBoundingClientRect();
+      return rect.width >= 80 && rect.height >= 32 && shown(child) && hasRenderableContent(child);
+    });
+    if (cards.length < 2) continue;
+    const maxCardWidth = Math.max(...cards.map(card => card.getBoundingClientRect().width));
+    const singleColumn = maxCardWidth >= railWidth * 0.72;
+    const columns = singleColumn ? "minmax(0, 1fr)" : "repeat(auto-fit, minmax(300px, 1fr))";
+    const gapValue = (raw: string | undefined, fallback: number): number => {
+      const parsed = Number.parseFloat(raw || "");
+      return Number.isFinite(parsed) && parsed >= 0 && parsed <= 120 ? parsed : fallback;
+    };
+    const rowGap = gapValue(trackStyle.rowGap, 24);
+    const columnGap = gapValue(trackStyle.columnGap, 20);
+    try {
+      let wrapper: Element | null = track.parentElement;
+      while (wrapper && wrapper !== rail) {
+        setImportant(wrapper, {
+          width: "auto", "max-width": "none", height: "auto", "max-height": "none", overflow: "visible",
+        });
+        wrapper = wrapper.parentElement;
+      }
+      setImportant(rail, {
+        overflow: "visible", "overflow-x": "visible", "overflow-y": "visible", height: "auto", "max-height": "none",
+      });
+      setImportant(track, {
+        display: "grid", "grid-template-columns": columns, "grid-auto-flow": "row", "grid-auto-rows": "auto",
+        "row-gap": `${rowGap}px`, "column-gap": `${columnGap}px`,
+        width: "auto", "max-width": "none", height: "auto", "max-height": "none",
+        "align-items": "start", "justify-items": "stretch",
+      });
+      const visibleCards = new Set<Element>(cards);
+      for (const card of Array.from(track.children)) {
+        if (!visibleCards.has(card)) {
+          // Carousels often keep off-screen/placeholder slides with zero opacity or a display:none
+          // card (Apple media gallery keeps 5 uninitialized 576px rows): leaving them in the grid
+          // unfolds into empty pages, so they are removed from flow during capture.
+          setImportant(card, { display: "none" });
+          continue;
+        }
+        // Carousel accessibility marks non-active-but-rendered slides inert/aria-hidden (Apple's
+        // second highlighted slide has a visible .card yet is skipped by capture as inert). The
+        // unfolded slide is real visible content, so lift those two markers while capturing.
+        clearAttribute(card, "inert");
+        if (card.getAttribute("aria-hidden") === "true") clearAttribute(card, "aria-hidden");
+        setImportant(card, {
+          width: "auto", "min-width": "0", "max-width": "none", height: "auto", "max-height": "none", "align-self": "start",
+        });
+        const cardStyle = computed(card);
+        if (cardStyle && /grid/.test(cardStyle.display || "")) {
+          setImportant(card, { "grid-template-columns": "minmax(0, 1fr)", "grid-auto-flow": "row", "grid-auto-rows": "auto" });
+        }
+        if (!singleColumn) {
+          for (const node of Array.from(card.querySelectorAll("*"))) {
+            if (node.namespaceURI === SVG_NS || node.closest("svg")) continue;
+            setImportant(node, { "max-width": "100%", "min-width": "0" });
+          }
+        }
+      }
+      const railHtml = remember(rail);
+      if (railHtml) railHtml.scrollLeft = 0;
+      processed.push(rail);
+      count++;
+    } catch {
+      // A DOM that rejects inline style writes keeps its original layout; restore still runs.
+    }
+  }
+  void body.getBoundingClientRect();
+  let restored = false;
+  return {
+    count,
+    restore: () => {
+      if (restored) return;
+      restored = true;
+      for (let index = saved.length - 1; index >= 0; index--) {
+        const item = saved[index];
+        try {
+          if (item.style === null) item.element.removeAttribute("style");
+          else item.element.setAttribute("style", item.style);
+        } catch { /* detached node */ }
+        try {
+          item.element.scrollLeft = item.scrollLeft;
+          item.element.scrollTop = item.scrollTop;
+        } catch { /* detached node */ }
+      }
+      for (let index = savedAttributes.length - 1; index >= 0; index--) {
+        const item = savedAttributes[index];
+        try {
+          if (item.value === null) item.element.removeAttribute(item.name);
+          else item.element.setAttribute(item.name, item.value);
+        } catch { /* detached node */ }
+      }
+    },
+  };
+}
+
+export interface ScrollablePanelExpansion {
+  count: number;
+  restore: () => void;
+}
+
+/**
+ * v0.4.0-rc.12 inner scroll panels (CSS Zen Garden 110: #zen-supporting is a 630px
+ * overflow:auto box holding 1162px of article + footer links). Screen capture clips the hidden
+ * remainder; print output should keep it. Expand such panels to their scroll height, stretch the
+ * opaque backdrop shell that sits behind the panel, and push bottom-anchored absolute decorations
+ * and footer bars down by the same delta so nothing overlaps. In-flow content below the panel
+ * shifts naturally. The DOM is restored after capture.
+ */
+export function expandScrollablePanelsForCapture(document: Document): ScrollablePanelExpansion {
+  const view = document.defaultView;
+  const body = document.body;
+  const root = document.documentElement;
+  if (!view || !body || !root) return { count: 0, restore() {} };
+  const computed = (element: Element): CSSStyleDeclaration | null => {
+    try { return view.getComputedStyle(element); } catch { return null; }
+  };
+  const rootStyle = computed(root);
+  const bodyStyle = computed(body);
+  if (!rootStyle || !bodyStyle) return { count: 0, restore() {} };
+  const clipped = (style: CSSStyleDeclaration): boolean => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
+  if (clipped(rootStyle) || clipped(bodyStyle)) return { count: 0, restore() {} };
+  type Saved = { element: HTMLElement; style: string | null; scrollTop: number; scrollLeft: number };
+  const saved: Saved[] = [];
+  const remembered = new Set<HTMLElement>();
+  const remember = (element: Element): HTMLElement | null => {
+    if (!(element instanceof view.HTMLElement)) return null;
+    const html = element as HTMLElement;
+    if (!remembered.has(html)) {
+      remembered.add(html);
+      saved.push({
+        element: html, style: html.getAttribute("style"),
+        scrollTop: typeof html.scrollTop === "number" ? html.scrollTop : 0,
+        scrollLeft: typeof html.scrollLeft === "number" ? html.scrollLeft : 0,
+      });
+    }
+    return html;
+  };
+  const setImportant = (element: Element, properties: Record<string, string>): void => {
+    const html = remember(element);
+    if (!html || !html.style) return;
+    for (const [name, value] of Object.entries(properties)) html.style.setProperty(name, value, "important");
+  };
+  const isFixed = (element: Element): boolean => {
+    let current: Element | null = element;
+    while (current && current !== body) {
+      const style = computed(current);
+      if (style && style.position === "fixed") return true;
+      current = current.parentElement;
+    }
+    return false;
+  };
+  const candidates = Array.from(body.querySelectorAll("*")).filter(element => {
+    const tag = element.tagName.toUpperCase();
+    if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO"].includes(tag)) return false;
+    if (element.matches(OWN_UI) || element.closest(OWN_UI) ||
+      element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) return false;
+    if (element.getAttribute(EXPAND_ATTR) !== null) return false;
+    const style = computed(element);
+    if (!style || style.display === "none" || style.visibility === "hidden" ||
+      Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed" || isFixed(element)) return false;
+    const overflowY = style.overflowY || style.overflow || "";
+    if (!/(auto|scroll|overlay)/.test(overflowY)) return false;
+    const width = element.clientWidth || 0;
+    const height = element.clientHeight || 0;
+    const scrollHeight = element.scrollHeight || 0;
+    if (width < 160 || height < 100) return false;
+    if (!(scrollHeight > height + 60 && scrollHeight >= height * 1.12 && scrollHeight <= height * 6 + 400)) return false;
+    let text = "";
+    try { text = ((element as HTMLElement).innerText || element.textContent || "").trim(); } catch { text = (element.textContent || "").trim(); }
+    return text.length >= 80;
+  });
+  const processed: Element[] = [];
+  let count = 0;
+  for (const panel of candidates) {
+    if (processed.some(done => done.contains(panel) || panel.contains(done))) continue;
+    const panelStyle = computed(panel);
+    if (!panelStyle) continue;
+    const panelRect = panel.getBoundingClientRect();
+    const viewScrollY = view.scrollY || 0;
+    const oldTop = panelRect.top + viewScrollY;
+    const oldBottom = panelRect.bottom + viewScrollY;
+    const oldHeight = panel.clientHeight || 0;
+    const targetHeight = Math.max(oldHeight, panel.scrollHeight || 0);
+    const delta = targetHeight - oldHeight;
+    if (delta < 20) continue;
+    // Collect absolute overlays/decorations BEFORE mutating layout so all rects are comparable.
+    const others = Array.from(body.querySelectorAll("*")).filter(other => {
+      if (other === panel || other === body || other === root || panel.contains(other) || other.contains(panel)) return false;
+      const tag = other.tagName.toUpperCase();
+      if (["SCRIPT", "STYLE", "NOSCRIPT", "HTML", "HEAD"].includes(tag)) return false;
+      if (other.matches(OWN_UI) || other.closest(OWN_UI)) return false;
+      const style = computed(other);
+      if (!style || style.display === "none" || style.visibility === "hidden" ||
+        Number.parseFloat(style.opacity || "1") === 0 || style.position !== "absolute" || isFixed(other)) return false;
+      const rect = other.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return false;
+      const hOverlap = Math.min(rect.right, panelRect.right) - Math.max(rect.left, panelRect.left);
+      return hOverlap > 0.5;
+    });
+    const backdrop: Element[] = [];
+    const shifted: Element[] = [];
+    for (const other of others) {
+      const rect = other.getBoundingClientRect();
+      const top = rect.top + viewScrollY;
+      const style = computed(other);
+      if (!style) continue;
+      const containsPanel = rect.left <= panelRect.left + 24 && rect.right >= panelRect.right - 24 &&
+        top <= oldTop + 48 && rect.bottom + viewScrollY >= oldBottom - 24;
+      let hasText = false;
+      try { hasText = ((other as HTMLElement).innerText || "").trim().length > 0; } catch { hasText = (other.textContent || "").trim().length > 0; }
+      const background = (style.backgroundImage && style.backgroundImage !== "none") ||
+        Boolean(androidColorOrNull(style.backgroundColor));
+      if (containsPanel && !hasText && background) {
+        backdrop.push(other);
+        continue;
+      }
+      if (top >= oldBottom - 90 && !hasText) {
+        shifted.push(other);
+        continue;
+      }
+      // Text-bearing absolute elements anchored below the panel (footer/nav bars) also move.
+      if (top >= oldBottom - 90) shifted.push(other);
+    }
+    try {
+      setImportant(panel, {
+        height: `${targetHeight}px`, "max-height": "none", overflow: "visible",
+        "overflow-x": "visible", "overflow-y": "visible",
+      });
+      const htmlPanel = remember(panel);
+      if (htmlPanel) htmlPanel.scrollTop = 0;
+      for (const shell of backdrop) {
+        const style = computed(shell);
+        const rect = shell.getBoundingClientRect();
+        if (!style) continue;
+        const properties: Record<string, string> = { height: `${rect.height + delta}px` };
+        if ((style.backgroundImage || "").includes("url(")) properties["background-size"] = "100% 100%";
+        setImportant(shell, properties);
+      }
+      for (const item of shifted) {
+        if (shifted.some(other => other !== item && other.contains(item))) continue;
+        if (backdrop.some(shell => shell.contains(item))) continue;
+        const style = computed(item);
+        if (!style) continue;
+        const topValue = Number.parseFloat(style.top);
+        if (Number.isFinite(topValue)) {
+          setImportant(item, { top: `${topValue + delta}px` });
+          continue;
+        }
+        const bottomValue = Number.parseFloat(style.bottom);
+        if (Number.isFinite(bottomValue)) {
+          setImportant(item, { bottom: `${bottomValue - delta}px` });
+          continue;
+        }
+        setImportant(item, { transform: `translateY(${delta}px)` });
+      }
+      processed.push(panel);
+      count++;
+    } catch {
+      // Best effort: restore still runs if a host rejects inline styles.
+    }
+  }
+  void body.getBoundingClientRect();
+  let restored = false;
+  return {
+    count,
+    restore: () => {
+      if (restored) return;
+      restored = true;
+      for (let index = saved.length - 1; index >= 0; index--) {
+        const item = saved[index];
+        try {
+          if (item.style === null) item.element.removeAttribute("style");
+          else item.element.setAttribute("style", item.style);
+        } catch { /* detached node */ }
+        try {
+          item.element.scrollTop = item.scrollTop;
+          item.element.scrollLeft = item.scrollLeft;
+        } catch { /* detached node */ }
+      }
+    },
+  };
+}
+
+export interface ScrollPanelContinuation {
+  count: number;
+  forcedBreaks: number[];
+  /** Loss entries for overflow panels that were intentionally skipped (never silently dropped). */
+  losses: LossItem[];
+  restore: () => void;
+}
+
+interface ContinuationInnerPlan {
+  /** Child-index path to the first block fully below the fold (null when nothing can be kept). */
+  path: number[] | null;
+  /** True when a fold-straddling leaf before the retained tail had to be discarded. */
+  discardedStraddler: boolean;
+}
+
+/**
+ * P2-4: find the first block descendant fully below `oldBottom`, descending through wrapper
+ * containers that straddle the fold. Returns the child-index path so the clone can be pruned
+ * down to only hidden content; visible content above the fold is never copied into the
+ * continuation page.
+ */
+function findHiddenDescendantPath(
+  container: Element,
+  oldBottom: number,
+  scrollY: number,
+  computed: (element: Element) => CSSStyleDeclaration | null,
+): ContinuationInnerPlan {
+  const children = Array.from(container.children);
+  let discarded = false;
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index];
+    const style = computed(child);
+    if (!style || style.display === "none") continue;
+    const rect = child.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) continue;
+    const top = rect.top + scrollY;
+    const bottom = rect.bottom + scrollY;
+    if (bottom <= oldBottom - 2) continue;
+    if (top >= oldBottom - 2) return { path: [index], discardedStraddler: discarded };
+    if (child.children.length > 0) {
+      const inner = findHiddenDescendantPath(child, oldBottom, scrollY, computed);
+      if (inner.path && inner.path.length) {
+        return { path: [index, ...inner.path], discardedStraddler: discarded || inner.discardedStraddler };
+      }
+      discarded = true;
+    } else {
+      discarded = true;
+    }
+  }
+  return { path: null, discardedStraddler: discarded };
+}
+
+/** Keep only the child-index path and its following siblings at each level of a cloned panel. */
+function pruneContinuationClone(root: Element, path: number[]): void {
+  let node: Element = root;
+  for (let depth = 0; depth < path.length; depth++) {
+    const children = Array.from(node.children);
+    const keep = path[depth];
+    if (keep < 0 || keep >= children.length) return;
+    for (let index = 0; index < keep; index++) children[index].remove();
+    if (depth < path.length - 1) node = children[keep];
+  }
+}
+
+/**
+ * v0.4.0-rc.13 overflow:auto continuation pages. Screen-faithful capture clips a scroll panel at
+ * its visible border box (CSS Zen Garden #110: #zen-supporting shows 630px of 1162px). Expanding
+ * that box in place moves bottom-anchored decorations and shrinks the whole page to 4pt; instead
+ * keep the original document untouched for page 1 and append only the hidden panel blocks as a
+ * continuation region below a forced slice break. The continuation clone keeps the same width,
+ * typography and links, sits on a natural-size copy of the panel's paper backdrop, and is removed
+ * after capture; original landmarks retain their exact coordinates.
+ */
+export function appendScrollPanelContinuationsForCapture(document: Document): ScrollPanelContinuation {
+  const view = document.defaultView;
+  const body = document.body;
+  const root = document.documentElement;
+  const none: ScrollPanelContinuation = { count: 0, forcedBreaks: [], losses: [], restore() {} };
+  if (!view || !body || !root) return none;
+  const computed = (element: Element): CSSStyleDeclaration | null => {
+    try { return view.getComputedStyle(element); } catch { return null; }
+  };
+  const rootStyle = computed(root);
+  const bodyStyle = computed(body);
+  if (!rootStyle || !bodyStyle) return none;
+  const clipped = (style: CSSStyleDeclaration): boolean => /(hidden|clip)/.test(style.overflowY || style.overflow || "");
+  if (clipped(rootStyle) || clipped(bodyStyle)) return none;
+  const isFixed = (element: Element): boolean => {
+    let current: Element | null = element;
+    while (current && current !== body) {
+      const style = computed(current);
+      if (style && style.position === "fixed") return true;
+      current = current.parentElement;
+    }
+    return false;
+  };
+  const scrollX = view.scrollX || 0;
+  const scrollY = view.scrollY || 0;
+  const skippedLosses: LossItem[] = [];
+  const panels: Element[] = [];
+  const panelBox = (element: Element): { x: number; y: number; width: number; height: number } => {
+    const rect = element.getBoundingClientRect();
+    return {
+      x: Math.max(0, rect.left + scrollX),
+      y: Math.max(0, rect.top + scrollY),
+      width: Math.max(1, rect.width),
+      height: Math.max(1, rect.height),
+    };
+  };
+  const recordSkipped = (element: Element, code: string, reason: string): void => {
+    skippedLosses.push({
+      code, count: 1, bbox: panelBox(element), mechanism: "M5", severity: "warn",
+      reason: cleanContinuationReason(reason),
+    });
+  };
+  for (const element of Array.from(body.querySelectorAll("*"))) {
+    const tag = element.tagName.toUpperCase();
+    if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO"].includes(tag)) continue;
+    if (element.matches(OWN_UI) || element.closest(OWN_UI) ||
+      element.closest("svg,canvas,iframe,object,embed,script,style,noscript")) continue;
+    if (element.getAttribute(EXPAND_ATTR) !== null) continue;
+    const style = computed(element);
+    if (!style || style.display === "none" || style.visibility === "hidden" ||
+      Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed" || isFixed(element)) continue;
+    const overflowY = style.overflowY || style.overflow || "";
+    if (!/(auto|scroll|overlay)/.test(overflowY)) continue;
+    const width = element.clientWidth || 0;
+    const height = element.clientHeight || 0;
+    const scrollHeight = element.scrollHeight || 0;
+    if (width < 160 || height < 40) continue;
+    if (!(scrollHeight > height + 60 && scrollHeight >= height * 1.12)) continue;
+    // P2-5: every visible overflow panel with clipped content is either continued or ledgered.
+    if (height < 100) {
+      recordSkipped(element, "SCROLL_PANEL_OVERFLOW_DROPPED", `overflow panel ${Math.round(width)}x${Math.round(height)} has ${Math.round(scrollHeight)}px scroll content; panel shorter than 100px continuation floor, hidden ${Math.round(scrollHeight - height)}px not captured`);
+      continue;
+    }
+    if (scrollHeight > height * 6 + 400) {
+      recordSkipped(element, "SCROLL_PANEL_OVERFLOW_DROPPED", `overflow panel ${Math.round(width)}x${Math.round(height)} has ${Math.round(scrollHeight)}px scroll content exceeding the 6x+400px continuation cap (${Math.round(height * 6 + 400)}px); hidden ${Math.round(scrollHeight - height)}px not captured`);
+      continue;
+    }
+    if (element.children.length < 1) {
+      recordSkipped(element, "SCROLL_PANEL_OVERFLOW_DROPPED", `overflow panel ${Math.round(width)}x${Math.round(height)} has ${Math.round(scrollHeight)}px scroll content but no child blocks to clip into a continuation; hidden ${Math.round(scrollHeight - height)}px not captured`);
+      continue;
+    }
+    let text = "";
+    try { text = ((element as HTMLElement).innerText || element.textContent || "").trim(); } catch { text = (element.textContent || "").trim(); }
+    if (text.length < 80) {
+      recordSkipped(element, "SCROLL_PANEL_OVERFLOW_DROPPED", `overflow panel ${Math.round(width)}x${Math.round(height)} has ${Math.round(scrollHeight)}px scroll content but under 80 text chars; hidden ${Math.round(scrollHeight - height)}px not captured`);
+      continue;
+    }
+    panels.push(element);
+  }
+  if (!panels.length && !skippedLosses.length) return none;
+  // Original document height from visible element boxes (excluding clipped panel descendants), so
+  // an absolute-only page or a mobile layout viewport taller than its content keeps a tight break.
+  let baseBottom = 0;
+  for (const element of Array.from(body.querySelectorAll("*")).slice(0, 80_000)) {
+    if (element.matches(OWN_UI) || element.closest(OWN_UI)) continue;
+    if (panels.some(panel => panel !== element && panel.contains(element))) continue;
+    const style = computed(element);
+    if (!style || style.display === "none" || style.visibility === "hidden" ||
+      Number.parseFloat(style.opacity || "1") === 0 || style.position === "fixed") continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) baseBottom = Math.max(baseBottom, rect.bottom + scrollY);
+  }
+  if (!(baseBottom >= 1)) baseBottom = Math.max(root.scrollHeight || 0, body.scrollHeight || 0, view.innerHeight || 0);
+  const baseHeight = Math.ceil(baseBottom);
+  if (baseHeight < 16) return none;
+  const created: HTMLElement[] = [];
+  const processed: Element[] = [];
+  const forcedBreaks: number[] = [];
+  let count = 0;
+  let continuationTop = baseHeight + 42;
+  for (const panel of panels) {
+    if (processed.some(done => done.contains(panel) || panel.contains(done))) continue;
+    const panelStyle = computed(panel);
+    if (!panelStyle) continue;
+    const panelRect = panel.getBoundingClientRect();
+    const panelLeft = panelRect.left + scrollX;
+    const panelTop = panelRect.top + scrollY;
+    const oldBottom = panelRect.bottom + scrollY;
+    // Direct children keep the rc.13 selection rule (first block whose bottom passes the fold).
+    // A single wrapper spanning visible + hidden content is descended recursively (P2-4); if no
+    // block fully below the fold exists inside it, the panel is skipped with a loss rather than
+    // copying visible content onto the continuation page.
+    const directChildren = Array.from(panel.children);
+    const keepIndex = directChildren.findIndex(child => {
+      const rect = child.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.bottom + scrollY > oldBottom - 2;
+    });
+    let keepPath: number[] | null = null;
+    if (keepIndex < 0 || keepIndex >= directChildren.length) {
+      recordSkipped(panel, "CONTINUATION_UNSUPPORTED", "overflow panel has no direct block passing the fold; continuation skipped");
+      continue;
+    }
+    const candidate = directChildren[keepIndex];
+    const candidateRect = candidate.getBoundingClientRect();
+    const candidateTop = candidateRect.top + scrollY;
+    if (candidateTop >= oldBottom - 2) {
+      keepPath = [keepIndex];
+    } else if (candidate.children.length > 0) {
+      const innerPlan = findHiddenDescendantPath(candidate, oldBottom, scrollY, computed);
+      if (!innerPlan.path || !innerPlan.path.length) {
+        recordSkipped(panel, "CONTINUATION_UNSUPPORTED", "overflow panel wrapper has no block fully below the fold (all content straddles the clip line); continuation skipped to avoid duplicating visible text");
+        continue;
+      }
+      keepPath = [keepIndex, ...innerPlan.path];
+      if (innerPlan.discardedStraddler) {
+        recordSkipped(panel, "SCROLL_PANEL_OVERFLOW_DROPPED", "overflow panel fold-straddling block was discarded before the hidden tail to avoid duplicating visible text; its hidden remainder is not continued");
+      }
+    } else {
+      // Straddling direct leaf: preserve rc.13 semantics, but never when it starts above the panel.
+      if (candidateTop < panelTop) {
+        recordSkipped(panel, "CONTINUATION_UNSUPPORTED", "overflow panel fold-crossing block starts above the panel box; continuation skipped to avoid misplaced content");
+        continue;
+      }
+      keepPath = [keepIndex];
+    }
+    // Backdrop shells behind the panel (paper texture / card background) are cloned at natural
+    // size on the continuation page instead of stretching the original image.
+    const backdrops: Array<{ element: Element; rect: DOMRect; offsetTop: number; offsetLeft: number }> = [];
+    for (const other of Array.from(body.querySelectorAll("*")).slice(0, 80_000)) {
+      if (other === panel || other === body || other === root || panel.contains(other) || other.contains(panel)) continue;
+      if (created.includes(other as HTMLElement)) continue;
+      const tag = other.tagName.toUpperCase();
+      if (["SCRIPT", "STYLE", "NOSCRIPT", "HTML", "HEAD"].includes(tag)) continue;
+      if (other.matches(OWN_UI) || other.closest(OWN_UI)) continue;
+      const style = computed(other);
+      if (!style || style.display === "none" || style.visibility === "hidden" ||
+        Number.parseFloat(style.opacity || "1") === 0 || style.position !== "absolute" || isFixed(other)) continue;
+      const rect = other.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
+      const top = rect.top + scrollY;
+      const left = rect.left + scrollX;
+      if (left > panelLeft + 24 || left + rect.width < panelLeft + panelRect.width - 24 ||
+        top > panelTop + 48 || top + rect.height < oldBottom - 24) continue;
+      let hasText = false;
+      try { hasText = ((other as HTMLElement).innerText || "").trim().length > 0; } catch { hasText = (other.textContent || "").trim().length > 0; }
+      if (hasText) continue;
+      const background = (style.backgroundImage && style.backgroundImage !== "none") ||
+        Boolean(androidColorOrNull(style.backgroundColor));
+      if (!background) continue;
+      backdrops.push({ element: other, rect, offsetTop: panelTop - top, offsetLeft: left - panelLeft });
+    }
+    const maxBackdropOffset = backdrops.reduce((max, item) => Math.max(max, item.offsetTop), 0);
+    const gapAbove = Math.max(42, maxBackdropOffset + 12);
+    continuationTop = Math.max(continuationTop, baseHeight + gapAbove);
+    const clone = panel.cloneNode(true) as HTMLElement;
+    pruneContinuationClone(clone, keepPath);
+    // Keep the id so id-scoped CSS (#zen-supporting footer, etc.) still applies; the clone is
+    // removed before capture returns and has no anchor link targeting it.
+    clone.setAttribute("data-pdf-blitzkrieg-continuation", "1");
+    const computedPanelStyle = panelStyle;
+    const copyProperties = ["width", "min-width", "max-width", "padding-top", "padding-right", "padding-bottom", "padding-left",
+      "box-sizing", "font-family", "font-size", "line-height", "color", "z-index", "text-align", "letter-spacing"];
+    clone.style.setProperty("position", "absolute", "important");
+    clone.style.setProperty("left", `${rounded(panelLeft)}px`, "important");
+    clone.style.setProperty("top", `${rounded(continuationTop)}px`, "important");
+    clone.style.setProperty("height", "auto", "important");
+    clone.style.setProperty("max-height", "none", "important");
+    clone.style.setProperty("overflow", "visible", "important");
+    clone.style.setProperty("overflow-x", "visible", "important");
+    clone.style.setProperty("overflow-y", "visible", "important");
+    clone.style.setProperty("margin", "0", "important");
+    for (const property of copyProperties) {
+      const value = computedPanelStyle.getPropertyValue(property);
+      if (value && value !== "auto" && value !== "none") clone.style.setProperty(property, value, "important");
+    }
+    for (const backdrop of backdrops) {
+      const shell = backdrop.element.cloneNode(false) as HTMLElement;
+      shell.removeAttribute("id");
+      shell.setAttribute("data-pdf-blitzkrieg-continuation", "1");
+      const style = computed(backdrop.element);
+      const top = continuationTop - backdrop.offsetTop;
+      const left = panelLeft + backdrop.offsetLeft;
+      shell.style.setProperty("position", "absolute", "important");
+      shell.style.setProperty("left", `${rounded(left)}px`, "important");
+      shell.style.setProperty("top", `${rounded(top)}px`, "important");
+      if (style) {
+        for (const property of ["width", "height", "background-image", "background-repeat", "background-position", "background-size", "background-color", "z-index", "opacity", "border-radius"]) {
+          const value = style.getPropertyValue(property);
+          if (value) shell.style.setProperty(property, value);
+        }
+      }
+      body.appendChild(shell);
+      created.push(shell);
+    }
+    body.appendChild(clone);
+    created.push(clone);
+    const cloneRect = clone.getBoundingClientRect();
+    let bottom = cloneRect.bottom + scrollY;
+    for (const shell of created) {
+      const rect = shell.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) bottom = Math.max(bottom, rect.bottom + scrollY);
+    }
+    continuationTop = bottom + 28;
+    processed.push(panel);
+    count++;
+  }
+  if (!count) {
+    for (const element of created) element.remove();
+    return { count: 0, forcedBreaks: [], losses: skippedLosses, restore() {} };
+  }
+  forcedBreaks.push(baseHeight);
+  void body.getBoundingClientRect();
+  let restored = false;
+  return {
+    count,
+    forcedBreaks,
+    losses: skippedLosses,
+    restore: () => {
+      if (restored) return;
+      restored = true;
+      for (let index = created.length - 1; index >= 0; index--) {
+        try { created[index].remove(); } catch { /* detached node */ }
+      }
+    },
+  };
+}
+
+function cleanContinuationReason(value: string): string {
+  return String(value || "").replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 500);
+}
+
+function androidColorOrNull(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const color = String(value).trim().toLowerCase();
+  if (!color || color === "transparent" || color === "rgba(0, 0, 0, 0)") return null;
+  return color;
+}
+
+export interface ExpandedDetailsHandle {
+  count: number;
+  restore: () => void;
+}
+
+/**
+ * Open closed <details> for expand-all capture. HTML allows same-name <details> groups to be
+ * mutually exclusive; without temporarily removing `name` from every group member, opening a
+ * selected closed member closes the previously open member and restore cannot reliably return
+ * the original DOM state (comment #16). Returns exact selected count and an idempotent restore.
+ */
+export function expandClosedDetailsForCapture(document: Document, limit = 500): ExpandedDetailsHandle {
+  const selected = Array.from(document.querySelectorAll("details:not([open])")).slice(0, Math.max(0, limit)) as HTMLDetailsElement[];
+  if (!selected.length) return { count: 0, restore() {} };
+  const allDetails = Array.from(document.querySelectorAll("details")) as HTMLDetailsElement[];
+  const saved = new Map<HTMLDetailsElement, { open: boolean; name: string | null }>();
+  const remember = (d: HTMLDetailsElement): void => { if (!saved.has(d)) saved.set(d, { open: d.open, name: d.getAttribute("name") }); };
+  for (const d of selected) {
+    remember(d);
+    const name = d.getAttribute("name");
+    if (name) {
+      for (const member of allDetails) {
+        if (member.getAttribute("name") !== name) continue;
+        remember(member);
+        try { member.removeAttribute("name"); } catch { /* ignore */ }
+      }
+    }
+    try { d.open = true; } catch { /* ignore */ }
+  }
+  let restored = false;
+  return {
+    count: selected.length,
+    restore(): void {
+      if (restored) return;
+      restored = true;
+      for (const [el, state] of saved) {
+        try {
+          if (state.name === null) el.removeAttribute("name"); else el.setAttribute("name", state.name);
+          el.open = state.open;
+        } catch { /* ignore */ }
+      }
+    },
+  };
 }
 
 export async function withExpandedPage<T>(document: Document, run: (expanded: boolean) => Promise<T>): Promise<T> {
@@ -615,6 +1542,8 @@ interface CharBox { left: number; right: number; top: number; bottom: number; wi
 
 /** Split a text node at browser line boxes using character-centre monotonic binary search. */
 export function textNodeLines(document: Document, node: Text, options: CaptureOptions): { lines: TextLine[]; complete: boolean } {
+  const contextEl = options.contextElement || node.parentElement;
+  if (!contextEl) return { lines: [], complete: false };
   const value = node.textContent || "";
   const range = document.createRange();
   const rectangles = (): DOMRect[] => Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
@@ -659,7 +1588,7 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
   let cssFontSize = 16;
   let directionRtl = false;
   try {
-    const style = document.defaultView?.getComputedStyle(node.parentElement!);
+    const style = document.defaultView?.getComputedStyle(contextEl);
     const parsed = Number.parseFloat(style?.fontSize || "");
     if (Number.isFinite(parsed) && parsed > 0) cssFontSize = parsed;
     directionRtl = style?.direction === "rtl";
@@ -686,7 +1615,7 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
   // `text-overflow: clip` (without line-clamp) cuts the glyph run at the overflow edge and draws
   // no U+2026 marker; only ellipsis/clamp truncation may synthesize one.
   const cssDrawsEllipsis = (): boolean => {
-    let current: Element | null = node.parentElement;
+    let current: Element | null = contextEl;
     let lineClamped = false;
     let ellipsis = false;
     while (current) {
@@ -708,13 +1637,13 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
     return ellipsis || lineClamped;
   };
   const appendEllipsisIfClamped = (): void => {
-    if (!lines.length || !node.parentElement || !lineIndexSpans.length) return;
+    if (!lines.length || !lineIndexSpans.length) return;
     let globalLast = value.length - 1;
     while (globalLast >= 0 && /\s/.test(value[globalLast])) globalLast--;
     if (lastEmittedNonSpace < 0 || lastEmittedNonSpace >= globalLast || !overflowHiddenText) return;
     const last = lines[lines.length - 1];
     if (/…$|\.\.\.$/.test(last.text)) return;
-    const clipBox = ancestorOverflowClipBox(document, node.parentElement);
+    const clipBox = ancestorOverflowClipBox(document, contextEl);
     const maxW = clipBox.right - last.rect.left;
     if (!Number.isFinite(maxW) || maxW < cssFontSize * 1.4) return;
     const [spanStart, spanEnd] = lineIndexSpans[lineIndexSpans.length - 1];
@@ -761,12 +1690,12 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
 
   const pushLine = (from: number, to: number, rects: DOMRect[], refCenter: number, lineStep: number, fallbackChar?: CharBox | null): void => {
     const baseText = normalizedText(value.slice(from, to));
-    if (!baseText || !node.parentElement) return;
+    if (!baseText) return;
     const tolerance = Math.max(2, lineStep * 0.65);
     const kept = rects.filter(rect => Math.abs(centerY(rect) - refCenter) <= tolerance);
     const usable = kept.length ? kept : (fallbackChar ? [fallbackChar] : rects.slice(0, 1));
     if (!usable.length) return;
-    const rect = unionClippedLineRect(document, node.parentElement, usable);
+    const rect = unionClippedLineRect(document, contextEl, usable);
     if (!rect) { overflowHiddenText = true; return; }
 
     // Em-boxes whose centre is outside an overflow-clipped container belong to rows hidden by
@@ -870,65 +1799,81 @@ export function textNodeLines(document: Document, node: Text, options: CaptureOp
     return { lines, complete: true };
   }
 
-  let start = 0;
-  let complete = true;
-  let iterations = 0;
-  while (start < value.length) {
-    checkpoint(options);
-    while (start < value.length && /\s/.test(value[start])) start++;
-    if (start >= value.length) break;
-    if (++iterations > value.length + 8) { complete = false; break; }
-    const remaining = rectsFor(start, value.length);
-    if (!remaining.length) {
-      // Characters without layout boxes are CSS line-clamp/overflow elided (not a budget cut).
-      if (normalizedText(value.slice(start))) overflowHiddenText = true;
-      break;
+  // Cluster the native range client rects into visual line bands once, then walk non-space
+  // glyphs with a forward-only cursor. The former per-line binary search over single-character
+  // centres relied on that centre being monotonic; a space (or an unmeasurable glyph) returning
+  // an empty/zero rect made charCenter() fall back to the anchor, so the search merged a line
+  // break into the previous band and pushLine() then paired text.slice(from,to) (several lines)
+  // with rects filtered to one centre (a single baseline). The text and the same-slice rects
+  // now always come from one band, so a wrapped line cannot leap over its neighbours.
+  const sortedHeights = initial.map(r => r.height).sort((x, y) => x - y);
+  const medianHeight = sortedHeights[Math.floor(sortedHeights.length / 2)] || 1;
+  const normalRects = initial.filter(r => r.height <= medianHeight * 1.6);
+  const wholeRects = (normalRects.length ? normalRects : initial).slice().sort((x, y) => centerY(x) - centerY(y));
+  const bands: Array<{ top: number; bottom: number; cy: number }> = [];
+  for (const r of wholeRects) {
+    const cy = centerY(r);
+    const last = bands[bands.length - 1];
+    if (last && Math.abs(cy - last.cy) <= Math.max(2, Math.min(last.bottom - last.top, r.height) * 0.55) &&
+      r.top < last.bottom - 0.01 && r.bottom > last.top + 0.01) {
+      last.top = Math.min(last.top, r.top);
+      last.bottom = Math.max(last.bottom, r.bottom);
+      last.cy = (last.top + last.bottom) / 2;
+    } else {
+      bands.push({ top: r.top, bottom: r.bottom, cy });
     }
-    if (remaining.length === 1) {
-      const refBox = charBox(start);
-      const refCenter = refBox ? centerY(refBox) : centerY(remaining[0]);
-      pushLine(start, value.length, remaining, refCenter, Math.max(2, remaining[0].height * 0.5), refBox);
-      break;
-    }
+  }
+  bands.sort((x, y) => x.cy - y.cy);
 
-    // Adjacent line em-boxes can overlap (line-height:1, drop caps). Character centre Y is
-    // non-decreasing along document character order, unlike rect.top relative to one band bottom.
-    let fontSize = initial[0].height || 16;
-    try {
-      const parsed = Number.parseFloat(document.defaultView?.getComputedStyle(node.parentElement!).fontSize || "");
-      if (Number.isFinite(parsed) && parsed > 0) fontSize = parsed;
-    } catch { /* keep estimated font size */ }
-    const firstBox = charBox(start);
-    const anchorCenter = firstBox ? centerY(firstBox) : centerY(remaining[0]);
-    let lineStep = Math.max(2, fontSize * 0.5);
-    for (let i = start + 1; i < Math.min(value.length, start + 120); i++) {
-      if (/\s/.test(value[i])) continue;
-      const delta = charCenter(i, anchorCenter) - anchorCenter;
-      if (delta > Math.max(2, fontSize * 0.2)) { lineStep = delta; break; }
+  if (bands.length <= 1) {
+    const band = bands[0] || { top: initial[0].top, bottom: initial[0].bottom, cy: centerY(initial[0]) };
+    const whole = rectsFor(0, value.length).filter(r => r.height <= medianHeight * 1.6);
+    pushLine(0, value.length, whole.length ? whole : initial, band.cy, Math.max(2, band.bottom - band.top), charBox(0));
+    appendEllipsisIfClamped();
+    return { lines, complete: true };
+  }
+
+  const bandBoundary = (k: number): number => (bands[k].cy + bands[k + 1].cy) / 2;
+  const firstNonSpaceInBand: number[] = new Array(bands.length).fill(-1);
+  let curBand = 0;
+  let lastBoxedNonSpace = -1;
+  for (let i = 0; i < value.length; i++) {
+    if (i % 256 === 0) checkpoint(options);
+    if (/\s/.test(value[i])) continue; // spaces never move the band cursor
+    const b = charBox(i);
+    if (!b) {
+      if (firstNonSpaceInBand[curBand] < 0) firstNonSpaceInBand[curBand] = i;
+      continue;
     }
-    const threshold = anchorCenter + lineStep * 0.5;
-    let low = start + 1;
-    let high = value.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (charCenter(middle - 1, anchorCenter) > threshold) high = middle;
-      else low = middle + 1;
+    // A tall ::first-letter drop-cap box is taller than a normal line; keep it on the current
+    // band instead of letting its shifted centre pull following glyphs onto another band.
+    const oversized = b.height > medianHeight * 1.6;
+    if (!oversized) {
+      const effCy = centerY(b);
+      while (curBand + 1 < bands.length && effCy > bandBoundary(curBand)) curBand++;
+      lastBoxedNonSpace = i;
     }
-    const reachedNextLine = low < value.length || charCenter(value.length - 1, anchorCenter) > threshold;
-    let lineEnd = reachedNextLine ? Math.max(start + 1, low - 1) : value.length;
-    while (lineEnd > start + 1 && charCenter(lineEnd - 1, anchorCenter) > threshold) lineEnd--;
-    if (lineEnd > start && lineEnd < value.length && /[\uD800-\uDBFF]/.test(value[lineEnd - 1]) && /[\uDC00-\uDFFF]/.test(value[lineEnd])) {
-      if (charCenter(lineEnd + 1, anchorCenter) <= threshold || lineEnd + 1 >= value.length) lineEnd++;
-      else lineEnd--;
+    if (firstNonSpaceInBand[curBand] < 0) firstNonSpaceInBand[curBand] = i;
+  }
+  if (lastBoxedNonSpace >= 0) {
+    for (let i = lastBoxedNonSpace + 1; i < value.length; i++) {
+      if (!/\s/.test(value[i])) { overflowHiddenText = true; break; }
     }
-    while (lineEnd > start && /\s/.test(value[lineEnd - 1])) lineEnd--;
-    if (lineEnd <= start) lineEnd = Math.min(value.length, start + 1);
-    const lineRects = rectsFor(start, lineEnd);
-    pushLine(start, lineEnd, lineRects, anchorCenter, lineStep, firstBox);
-    start = lineEnd;
+  }
+  for (let k = 0; k < bands.length; k++) {
+    checkpoint(options);
+    let from = -1;
+    let to = value.length;
+    for (let j = k; j < bands.length; j++) if (firstNonSpaceInBand[j] >= 0) { from = firstNonSpaceInBand[j]; break; }
+    if (from < 0) continue;
+    for (let j = k + 1; j < bands.length; j++) if (firstNonSpaceInBand[j] >= 0) { to = firstNonSpaceInBand[j]; break; }
+    if (to <= from) continue;
+    const band = bands[k];
+    const candidates = rectsFor(from, to).filter(r => r.height <= medianHeight * 1.6);
+    pushLine(from, to, candidates.length ? candidates : rectsFor(from, to), band.cy, Math.max(2, band.bottom - band.top), charBox(from));
   }
   appendEllipsisIfClamped();
-  return { lines, complete };
+  return { lines, complete: true };
 }
 
 function hasFixedOffset(element: Element, view: Window): boolean {
@@ -1056,21 +2001,22 @@ export function layoutVisualTextRuns(runs: VisualTextRun[], slices: VisualSlice[
   return { slices: output, truncated };
 }
 
-/** Plan continuous A4-content-shaped slices, preferring real element boundaries. */
-export function planVisualSlices(width: number, height: number, boundaries: number[], maxPages = MAX_VISUAL_PAGES, ratio = PDF_CONTENT_RATIO): VisualPlan {
+/** Plan continuous A4-content-shaped slices, preferring real element boundaries and never exceeding hCap. */
+export function planVisualSlices(width: number, height: number, boundaries: number[], maxPages = MAX_VISUAL_PAGES, ratio = PDF_CONTENT_RATIO, hCap?: number): VisualPlan {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (!Number.isFinite(ratio) || ratio <= 0) throw new Error("EMPTY_PAGE");
   const numericLimit = Number.isFinite(maxPages) ? Math.floor(maxPages) : MAX_VISUAL_PAGES;
   const limit = Math.max(1, Math.min(MAX_VISUAL_PAGES, numericLimit));
+  const effectiveHeight = Number.isFinite(hCap) && (hCap as number) >= 64 ? Math.min(height, Math.floor(hCap as number)) : height;
   const idealHeight = width * ratio;
-  const sorted = Array.from(new Set(boundaries.filter((value) => Number.isFinite(value) && value > 0 && value < height)
+  const sorted = Array.from(new Set(boundaries.filter((value) => Number.isFinite(value) && value > 0 && value < effectiveHeight)
     .map((value) => Math.round(value)))).sort((a, b) => a - b);
   const slices: VisualSlice[] = [];
   let top = 0;
   let cursor = 0;
-  while (top < height - 1 && slices.length < limit) {
-    const remaining = height - top;
-    let end = height;
+  while (top < effectiveHeight - 1 && slices.length < limit) {
+    const remaining = effectiveHeight - top;
+    let end = effectiveHeight;
     if (remaining > idealHeight * 1.08) {
       const ideal = top + idealHeight;
       const minimum = top + idealHeight * 0.55;
@@ -1079,17 +2025,17 @@ export function planVisualSlices(width: number, height: number, boundaries: numb
       let bestDistance = Number.POSITIVE_INFINITY;
       for (let index = cursor; index < sorted.length && sorted[index] <= ideal; index++) {
         const candidate = sorted[index];
-        if (candidate < minimum || height - candidate < 8) continue;
+        if (candidate < minimum || effectiveHeight - candidate < 8) continue;
         const distance = ideal - candidate;
         if (distance < bestDistance) { best = candidate; bestDistance = distance; }
       }
       end = best ?? ideal;
-      if (height - end < 8) end = height;
+      if (effectiveHeight - end < 8) end = effectiveHeight;
     }
     if (end > top) slices.push({ top, height: end - top });
     top = end;
   }
-  return { slices, truncated: top < height - 1 };
+  return { slices, truncated: effectiveHeight < height || top < effectiveHeight - 1 };
 }
 
 export function boundariesOf(document: Document, width: number, ratio = PDF_CONTENT_RATIO, options?: CaptureOptions): number[] {
@@ -1534,6 +2480,11 @@ function cloneVisual(
     // The structured layer records the background color as its own rect; avoid compositing it twice.
     body.setAttribute("style", `${body.getAttribute("style") || ""};background-color:transparent!important`);
   }
+  if (options.omitRootOpacity) {
+    // record() applies effectiveOpacity() to the fallback image element; keep the bitmap's root
+    // opaque so element/ancestor opacity is multiplied exactly once (comment #17).
+    body.setAttribute("style", `${body.getAttribute("style") || ""};opacity:1!important`);
+  }
   if (options.decorationOnly) while (body.firstChild) body.removeChild(body.firstChild);
   const wrapper = document.createElementNS(XHTML_NS, "div");
   const bodyBackground = view.getComputedStyle(document.body).backgroundColor;
@@ -1546,7 +2497,7 @@ function cloneVisual(
 
 /** Normalize browser-only image formats before they enter either PDF contract. */
 export async function normalizeImageResource(document: Document, resource: { mime: string; data: string }, options: CaptureOptions = {}): Promise<{ mime: string; data: string }> {
-  if (resource.mime !== "image/avif") return resource;
+  if (resource.mime !== "image/avif" && resource.mime !== "image/gif") return resource;
   const image = await loadImage(document, `data:${resource.mime};base64,${resource.data}`, options);
   const sourceWidth = image.naturalWidth;
   const sourceHeight = image.naturalHeight;
@@ -1559,6 +2510,15 @@ export async function normalizeImageResource(document: Document, resource: { mim
   canvas.height = Math.max(1, Math.floor(sourceHeight * scale));
   try {
     checkpoint(options);
+    if (resource.mime === "image/gif") {
+      // Classic CSS Zen Garden designs are built from transparent GIF backgrounds; keep the
+      // alpha channel and emit a PNG the core contract accepts instead of flattening to JPEG.
+      const context = canvas.getContext("2d", { alpha: true });
+      if (!context) throw new Error("VISUAL_RENDER_FAILED");
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return encodedPng(document, canvas);
+    }
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) throw new Error("VISUAL_RENDER_FAILED");
     context.fillStyle = "#fff";
@@ -1831,6 +2791,11 @@ function mostlyBlank(document: Document, canvas: HTMLCanvasElement, transparent 
 }
 
 export async function captureVisualDocument(document: Document, options: CaptureOptions = {}): Promise<ExtractionResult> {
+  // Legacy SVG/foreignObject visual-clone only captures one static document clone: it neither
+  // scrolls per viewport nor expands <details>. Reject unsupported envelopes instead of labelling
+  // the output with strategies that were never executed (comment #27).
+  if (options.envelopeStrategy === "viewport-sequence") throw new Error("UNSUPPORTED_ENVELOPE");
+  if (options.interactionState === "expand-all") throw new Error("UNSUPPORTED_INTERACTION");
   const width = capturePageWidth(document);
   return withExpandedPage(document, (expanded) => captureVisualDocumentExpanded(document, options, expanded, width));
 }
@@ -1846,10 +2811,10 @@ async function captureVisualDocumentExpanded(document: Document, options: Captur
   if (width < 16 || height < 1) throw new Error("EMPTY_PAGE");
   if (width > 8192 || height > 2_000_000) throw new Error("TOO_LARGE");
   checkpoint(options);
-  const plan = planVisualSlices(width, height, boundariesOf(document, width, options.contentRatio, options), options.maxPages, options.contentRatio);
+  const hCap = Number.isFinite(options.hCap) && (options.hCap as number) >= 64 ? Math.floor(options.hCap as number) : 20_000;
+  const plan = planVisualSlices(width, height, boundariesOf(document, width, options.contentRatio, options), options.maxPages, options.contentRatio, hCap);
   if (!plan.slices.length) throw new Error("EMPTY_PAGE");
   const warnings: string[] = [];
-  if (plan.truncated) warnings.push("页面过长，视觉快照已达到页数上限");
   const collectedText = collectVisualText(document, options);
   const visualText = layoutVisualTextRuns(collectedText.runs, plan.slices, width);
   if (collectedText.truncated || visualText.truncated) {
@@ -1898,13 +2863,57 @@ async function captureVisualDocumentExpanded(document: Document, options: Captur
     for (const canvas of canvases) { canvas.width = 1; canvas.height = 1; }
   }
   if (!nonBlank && (document.body.textContent || "").trim()) throw new Error("VISUAL_RENDER_FAILED");
+  const lastSlice = plan.slices[plan.slices.length - 1];
+  const capturedHeight = lastSlice ? Math.min(height, lastSlice.top + lastSlice.height) : 0;
+  const hCapTruncated = height > hCap && capturedHeight >= Math.min(height, hCap) - 1;
+  if (plan.truncated) {
+    if (hCapTruncated) warnings.push(`页面已按 H_cap 截断（CONTENT_TRUNCATED）：仅捕获前 ${Math.round(capturedHeight)}px / ${Math.round(height)}px（H_cap=${hCap}px）`);
+    else warnings.push("页面过长，视觉快照已达到页数上限");
+  }
+  const losses: import("./contract-v4").LossItem[] = [];
+  if (plan.truncated) {
+    losses.push({
+      code: "CONTENT_TRUNCATED", count: 1, bbox: null, mechanism: "M5", severity: "warn",
+      reason: hCapTruncated
+        ? `Legacy visual-clone slice plan stopped at H_cap=${hCap}px (captured ${Math.round(capturedHeight)}px of ${Math.round(height)}px)`
+        : "Legacy visual-clone slice plan reached page limit",
+    });
+  }
   return {
     contract: {
       contract: "pdf-blitzkrieg/page-content",
-      version: 1,
-      meta: { title: document.title.trim().slice(0, 300) || "Untitled", sourceUrl: document.location?.href || "", createdAt: new Date().toISOString(), layout: "visual" },
+      version: 4,
+      meta: {
+        title: document.title.trim().slice(0, 300) || "Untitled",
+        sourceUrl: (safeSourceUrl(document.location?.href || document.baseURI || "")),
+        createdAt: new Date().toISOString(), layout: "visual",
+        captureMode: "visual-clone", coverageClass: "U_cur",
+        envelope: {
+          // Actual executed policy for visual-clone: single document clone, visible state only.
+          strategy: "document",
+          interactionState: "visible",
+          colorSpace: "srgb",
+          scrollLazyLoad: true, lazyReturnToTop: true, animationFreeze: true,
+          stickyMode: "in-flow",
+          fixedMode: "once-ledger",
+          hCap,
+          pCap: options.maxPages && options.maxPages > 0 ? Math.min(200, Math.floor(options.maxPages)) : 200,
+          finalHeightPx: capturedHeight,
+          coverageRatio: height > 0 ? Math.min(1, capturedHeight / height) : 1,
+          stopReason: plan.truncated ? (hCapTruncated ? "h-cap" : "p-cap") : "complete",
+          frozen: true,
+          snapshotId: `clone-${Math.round(width)}-${Math.round(capturedHeight)}-${plan.slices.length}`,
+        },
+        ...(options.riskRecord ? { risk: options.riskRecord } : {}),
+      },
       pages,
       resources,
+      losses,
+      attestation: {
+        status: losses.length ? "PARTIAL" : "NOT_RUN", scope: "contract-geometry",
+        referenceRasterizer: "", dpi: 0, mad: null, deltaGt8Ratio: null, blankFallbacksAccepted: 0,
+        notes: ["SVG/foreignObject visual-clone is NOT a trusted raster surface and is never labelled U_ref."],
+      },
     },
     images: [],
     warnings,

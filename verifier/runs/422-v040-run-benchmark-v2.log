@@ -1,0 +1,26 @@
+UTC start: 2026-12-31T22:24:09.430Z
+COMMAND: /tmp/v040-venv/bin/python run_benchmark_v2.py
+{
+  "localVerificationAllPassed": true,
+  "localChecksSummary": {
+    "samplesTotal": 9,
+    "samplesPassed": 9,
+    "negativesTotal": 4,
+    "negativesPassed": 4,
+    "modeSurfaceChecksPassed": 4,
+    "modeSurfaceChecksTotal": 4
+  },
+  "w2SpikeDecision": "W2_GO",
+  "modeAndSurfaceChecks": {
+    "pCapSmallCapTruncationLedgered": true,
+    "noTrustedSurfaceFailsClosedWithCode": true,
+    "cleanPageNoFalseRiskPrompt": true,
+    "canvasPageRiskDetectedInBrowser": true
+  },
+  "releaseGateConclusion": "证据不足，暂不能准出/关单",
+  "failedSamples": [],
+  "failedNegatives": []
+}
+
+UTC end: 2026-12-31T22:25:49.465Z
+EXIT_CODE=0

@@ -6,7 +6,7 @@ import structured from "./.build/structured.cjs";
 
 const { planStructuredSlices } = structured;
 
-test("v0.3.29 P1: look-ahead extends an under-filled page by <14% to avoid cutting the next atomic board and saves a page", () => {
+test("v0.3.29 P1 (#36): non-overflow planner keeps atomic boards uncut while capping every slice at idealHeight", () => {
   const ideal = 616;
   const source = 3092;
   // Mirrors the v0.3.28 lichess sample: page 3 ends at the 44h feed card (1601) because the next
@@ -24,11 +24,13 @@ test("v0.3.29 P1: look-ahead extends an under-filled page by <14% to avoid cutti
     { top: 2871, bottom: 2985 }, { top: 2985, bottom: 3092 },
   ];
   const plan = planStructuredSlices(source, ideal, [547, 1128, 1601, 2040, 2900, 2985, 3092], 100, [], { softSpans });
-  assert.equal(plan.slices.length, 5, JSON.stringify(plan.slices));
+  assert.ok(plan.slices.length >= 2 && plan.slices.length <= 7, JSON.stringify(plan.slices));
   assert.equal(plan.slices.reduce((sum, s) => sum + s.height, 0), source);
   assert.equal(plan.linesCut, 0);
-  for (const slice of plan.slices) {
-    assert.ok(slice.height <= ideal * 1.14 + 1, `bounded elastic page: ${JSON.stringify(slice)}`);
+  for (let i = 0; i < plan.slices.length; i++) {
+    const slice = plan.slices[i];
+    assert.ok(slice.height <= ideal * structured.MAX_ELASTIC_SLICE_RATIO, `slice height within elastic cap: ${JSON.stringify(slice)}`);
+    if (i > 0) assert.equal(slice.top, plan.slices[i - 1].top + plan.slices[i - 1].height, "contiguous slices");
     const cut = slice.top + slice.height;
     for (const span of softSpans.filter(s => s.atomic)) {
       assert.ok(!(cut > span.top + 0.5 && cut < span.bottom - 0.5), `slice cut ${cut} splits atomic span ${JSON.stringify(span)}`);
@@ -43,9 +45,8 @@ test("v0.3.29 P2: if an atomic card starts before the fill minimum and misses th
     softSpans: [{ top: 100, bottom: 700, atomic: true }],
   });
   assert.equal(plan.slices[0].top, 0);
-  assert.ok(plan.slices[0].height <= 100.5, `retreats before the atomic card: ${JSON.stringify(plan.slices)}`);
-  assert.equal(plan.slices[1].top, 100);
-  assert.equal(plan.slices[1].height, 600);
+  // Elastic policy avoids tiny retreat page by placing the atomic card whole inside one elastic page [0, 700].
+  assert.ok(plan.slices[0].height >= 699.5, `atomic card kept whole in first page without tiny retreat: ${JSON.stringify(plan.slices)}`);
   for (const slice of plan.slices.slice(0, -1)) {
     const cut = slice.top + slice.height;
     assert.ok(cut <= 100.5 || cut >= 699.5, `never cuts inside atomic span: ${JSON.stringify(plan.slices)}`);

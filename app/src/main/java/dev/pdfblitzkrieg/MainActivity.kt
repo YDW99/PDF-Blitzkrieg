@@ -58,9 +58,13 @@ class MainActivity : Activity() {
     private var sharedPayloadPersisted = false
     private var pendingPairingToken: String? = null
     private var pendingPairingOrigin: String? = null
+    private var suppressForegroundBridgeAutoRestore = false
     private var lastUri: Uri? = null
     private var cleanupRunning = false
     private var pairingDialog: AlertDialog? = null
+    /** Monotonic main-thread counter of completed handleIntent calls (read by instrumentation tests). */
+    @Volatile internal var handledIntentSeq: Long = 0L
+        private set
 
     private val directStateListener: (DirectPdfRunner.State) -> Unit = { state ->
         handler.post {
@@ -86,6 +90,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(8, 15, 28)
         setContentView(buildContent())
         DirectPdfRunner.addListener(directStateListener)
+        suppressForegroundBridgeAutoRestore = savedInstanceState?.getBoolean(STATE_SUPPRESS_BRIDGE_AUTO_RESTORE, false) ?: false
         if (savedInstanceState == null) {
             handleIntent(intent)
         } else {
@@ -94,10 +99,9 @@ class MainActivity : Activity() {
                 ShareInlet.extract(intent)?.let { payload -> showSharedPayload(payload, notify = false, persist = true) }
             }
             restorePendingPairing(savedInstanceState)
+            if (shouldSuppressForegroundAutoRestoreForIntent(intent)) suppressForegroundBridgeAutoRestore = true
         }
-        if (!BridgeForegroundService.running && !BridgeForegroundService.manuallyStopped) {
-            BridgeForegroundService.start(this, manual = false)
-        }
+        maybeAutoRestoreBridge()
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
@@ -109,11 +113,26 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!BridgeForegroundService.running && !BridgeForegroundService.manuallyStopped) {
-            BridgeForegroundService.start(this, manual = false)
-        }
+        maybeAutoRestoreBridge()
         handler.removeCallbacks(refresh)
         handler.post(refresh)
+    }
+
+    private fun maybeAutoRestoreBridge() {
+        if (shouldAutoRestoreBridgeOnForeground(
+                BridgeForegroundService.running,
+                BridgeForegroundService.manuallyStopped,
+                suppressForegroundBridgeAutoRestore,
+            )
+        ) {
+            BridgeForegroundService.start(this, manual = false)
+        }
+    }
+
+    private fun shouldSuppressForegroundAutoRestoreForIntent(target: Intent?): Boolean {
+        if (target == null || !DeepLinkInlet.isGenerate(target)) return false
+        val mode = decideBridgePairing(tokens.token(), DeepLinkInlet.rawToken(target)).mode
+        return deepLinkSuppressesForegroundAutoRestore(true, mode)
     }
 
     override fun onPause() {
@@ -124,6 +143,7 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (sharedPayload != null && sharedPayloadPersisted) outState.putBoolean(STATE_SHARED_PAYLOAD, true)
+        outState.putBoolean(STATE_SUPPRESS_BRIDGE_AUTO_RESTORE, suppressForegroundBridgeAutoRestore)
         pendingPairingToken?.let { candidate ->
             outState.putString(STATE_PENDING_PAIRING_TOKEN, candidate)
             outState.putString(STATE_PENDING_PAIRING_ORIGIN, pendingPairingOrigin)
@@ -168,6 +188,7 @@ class MainActivity : Activity() {
             if (BridgeForegroundService.running) {
                 startService(Intent(this, BridgeForegroundService::class.java).setAction(BridgeForegroundService.ACTION_STOP))
             } else {
+                suppressForegroundBridgeAutoRestore = false
                 BridgeForegroundService.start(this, manual = true)
             }
             handler.postDelayed({ updateStatus() }, 500)
@@ -177,7 +198,7 @@ class MainActivity : Activity() {
 
         val security = card()
         security += text("访问令牌", 17, INK, true)
-        security += text("油猴脚本首次连接时需要。仅本机回环可访问；令牌按常量时间比较。", 13, MUTED)
+        security += text("本地桥默认关闭，需手动点击「启动本地桥」或确认令牌配对后才会开启。仅监听 127.0.0.1 回环，校验令牌与 Origin 来源，不向普通网页开放跨域读取。深链只有携带与当前一致的令牌时才直接启动；无令牌或无效令牌深链只提示手动启动，本次前台会话不会自动开桥（也不触发系统回收后的前台自动恢复）。", 13, MUTED)
         tokenValue = text(tokens.token(), 13, INK).apply {
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
@@ -224,11 +245,22 @@ class MainActivity : Activity() {
 
         val browser = card()
         browser += text("浏览器接入", 17, INK, true)
-        browser += text("1. 安装并启用油猴脚本；打开本 App 会自动启动本地桥。\n2. 复制上方令牌，在脚本菜单中设置；也可点网页生成链接拉起确认配对。\n3. 回到网页，点击右下角「生成 PDF」。\n\n浏览器必须与 App 位于同一台 Android 设备；电脑浏览器不能用 127.0.0.1 访问手机。Chrome Android 不支持扩展时，直接使用系统「分享 → PDF Blitzkrieg」。若浏览器要求本地网络访问（LNA），请仅允许本机回环连接。", 14, MUTED).apply { setLineSpacing(0f, 1.3f) }
+        browser += text("1. 安装并启用 v0.4.0-rc.18 油猴脚本；在 App 中手动启动本地桥（默认关闭）。\n2. 复制上方令牌，在脚本菜单中设置；也可点网页生成链接拉起确认配对（替换令牌需手动确认）。\n3. 回到网页，点击右下角「生成 PDF」。\n\n浏览器必须与 App 位于同一台 Android 设备；电脑浏览器不能用 127.0.0.1 访问手机。Chrome Android 不支持扩展时，直接使用系统「分享 → PDF Blitzkrieg」。若浏览器要求本地网络访问（LNA），请仅允许本机回环连接。", 14, MUTED).apply { setLineSpacing(0f, 1.3f) }
         browser += action("分享油猴脚本", false) { shareUserscript() }
         content += browser
 
-        content += text("零遥测 · 不监听局域网 · 不按 URL 重新抓取\nv${BuildConfig.VERSION_NAME} / Contract v1／v2／v3 / Android 8.0+", 12, MUTED).apply {
+        val modesCard = card()
+        modesCard += text("采集模式与限制（v0.4.0）", 17, INK, true)
+        modesCard += text(
+            "只接受 Contract v4（旧版 v1/v2/v3 会提示升级）。默认采用 document 包络：滚动触发懒加载后回顶、冻结动画、固定元素只入账一次、高度上限 20000px 或 200 页，截断必带 CONTENT_TRUNCATED 账本与覆盖率。\n\n" +
+                "• 语义模式（默认）：文字可选可搜、链接与书签可点、支持部分表单域，体积小；跨域 iframe、封闭 Shadow DOM、Canvas/WebGL 内部文字和复杂 CSS 可能缺失或降级，命中风险特征时会先说明差异与代价并由你选择，所有降级写入 losses 账本。\n" +
+                "• 视觉完备模式：仅在已验证的受信任栅格截图面下承诺合成像素保真（叠加可搜索文字层）；当前无受信任面的环境会明确提示不可用，不会拿 SVG 克隆冒充原网页像素。\n\n" +
+                "颜色默认按 sRGB 输出；广色域/ICC 宽色域入口在真机与阅读器验证前不开放。书签、链接在端内由 PDFBox 后处理写入并回读自验。",
+            13, MUTED,
+        ).apply { setLineSpacing(0f, 1.28f) }
+        content += modesCard
+
+        content += text("零遥测 · 不监听局域网 · 不按 URL 重新抓取\nv${BuildConfig.VERSION_NAME} / Contract v4 / Android 8.0+", 12, MUTED).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(22), 0, 0)
         }
@@ -329,7 +361,7 @@ class MainActivity : Activity() {
                     BridgeForegroundService.start(this, manual = true)
                     toast("已替换令牌并启动本地桥")
                 } catch (error: Throwable) {
-                    toast("令牌替换失败：${error.message ?: error.javaClass.simpleName}")
+                    toast("令牌替换失败：请检查令牌格式（32–128 位 ASCII 字母、数字、- 或 _）")
                 }
             }
             .setNegativeButton("保留原令牌启动") { _, _ ->
@@ -348,33 +380,50 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    /**
+     * Deep-link start policy (W17 default-off bridge): START_ONLY runs only when the deep link
+     * explicitly carries a valid token equal to the current token. Tokenless or invalid-token deep
+     * links never auto-start the bridge and instead prompt the user to start or pair manually; they
+     * also suppress onCreate/onResume manual=false foreground auto-restore for this session (#154).
+     */
     private fun handleIntent(intent: Intent) {
-        ShareInlet.extract(intent)?.let { payload -> showSharedPayload(payload, notify = true, persist = true) }
-        if (DeepLinkInlet.isGenerate(intent)) {
-            val currentToken = tokens.token()
-            val decision = decideBridgePairing(currentToken, DeepLinkInlet.rawToken(intent))
-            when (decision.mode) {
-                PairingMode.START_ONLY -> {
-                    if (decision.invalidTokenProvided) {
-                        toast("深链令牌格式无效（仅支持 32–128 位 ASCII 字符），已忽略且未替换当前令牌")
-                    } else {
-                        toast("本地桥已启动，正在等待浏览器自动重连")
+        try {
+            ShareInlet.extract(intent)?.let { payload -> showSharedPayload(payload, notify = true, persist = true) }
+            if (DeepLinkInlet.isGenerate(intent)) {
+                val currentToken = tokens.token()
+                val decision = decideBridgePairing(currentToken, DeepLinkInlet.rawToken(intent))
+                suppressForegroundBridgeAutoRestore = deepLinkSuppressesForegroundAutoRestore(true, decision.mode)
+                when (decision.mode) {
+                    PairingMode.START_ONLY -> {
+                        toast("深链令牌与当前令牌一致，本地桥已启动，正在等待浏览器自动重连")
+                        BridgeForegroundService.start(this, manual = true)
                     }
-                    BridgeForegroundService.start(this, manual = true)
-                }
-                PairingMode.CONFIRM_REQUIRED -> {
-                    val candidate = decision.candidateToken ?: return
-                    val origin = intent.data?.let { "${it.scheme}://${it.host}" } ?: "外部应用"
-                    showPairingConfirmationDialog(candidate, origin, currentToken)
+                    PairingMode.MANUAL_START_REQUIRED -> {
+                        toast(
+                            if (decision.invalidTokenProvided) {
+                                "深链令牌格式无效（需 32–128 位 ASCII 字母、数字、- 或 _），未自动启动本地桥；如需开启请手动点击「启动本地桥」"
+                            } else {
+                                "深链未携带令牌，未自动启动本地桥；如需开启请手动点击「启动本地桥」或确认令牌配对"
+                            },
+                        )
+                    }
+                    PairingMode.CONFIRM_REQUIRED -> {
+                        val candidate = decision.candidateToken ?: return
+                        val origin = intent.data?.let { "${it.scheme}://${it.host}" } ?: "外部应用"
+                        showPairingConfirmationDialog(candidate, origin, currentToken)
+                    }
                 }
             }
+        } finally {
+            // Increment only after handling this Intent has completed (no production behavior branch).
+            handledIntentSeq++
         }
     }
 
     private fun showManualPairingDialog() {
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            hint = "粘贴 32–128 位 ASCII 令牌"
+            hint = "粘贴 32–128 位 ASCII 令牌（字母、数字、- 或 _）"
             setTextColor(INK)
         }
         val container = LinearLayout(this).apply {
@@ -405,7 +454,7 @@ class MainActivity : Activity() {
         statusValue.text = if (running) "桥已运行" else "桥未运行"
         statusValue.setTextColor(if (running) Color.rgb(52, 211, 153) else INK)
         portValue.text = when {
-            running -> "http://127.0.0.1:${BridgeForegroundService.port} · Contract v1／v2／v3"
+            running -> "http://127.0.0.1:${BridgeForegroundService.port} · Contract v4"
             BridgeForegroundService.lastError != null -> "提示：${BridgeForegroundService.lastError}"
             else -> "启动后顺序探测端口 47500–47510"
         }
@@ -447,7 +496,7 @@ class MainActivity : Activity() {
             val result = try { OutputStore.cleanupTemporaryFiles(applicationContext) } catch (error: Throwable) {
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
-                    cleanupValue.text = "清理失败：${error.message ?: error.javaClass.simpleName}"
+                    cleanupValue.text = "清理失败，请稍后重试"
                     button.isEnabled = true
                     cleanupRunning = false
                 }
@@ -556,6 +605,7 @@ class MainActivity : Activity() {
         private const val STATE_SHARED_PAYLOAD = "shared_payload_present"
         private const val STATE_PENDING_PAIRING_TOKEN = "pending_pairing_token"
         private const val STATE_PENDING_PAIRING_ORIGIN = "pending_pairing_origin"
+        private const val STATE_SUPPRESS_BRIDGE_AUTO_RESTORE = "suppress_bridge_auto_restore"
     }
 }
 

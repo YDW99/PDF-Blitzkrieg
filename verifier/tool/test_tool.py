@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from clean_build import collect_xml_manifest
-from fingerprint import collect_build_inputs, diff_manifests
+from fingerprint import check_node_modules_lock_consistency, collect_build_inputs, diff_manifests
 from fs_utils import (
     assert_not_symlink_root, atomic_replace_directory, atomic_write_text,
     compare_trees, io_with_deadline,
@@ -136,6 +136,211 @@ class FingerprintTests(unittest.TestCase):
             diff = diff_manifests(manifest, collect_build_inputs(ws))
             self.assertFalse(diff["equal"])
             self.assertIn("app/src/Injected.kt", diff["onlyInActual"])
+
+    def test_lockfiles_included_and_lockfile_only_change_detected(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "repo"
+            ws = Path(d) / "ws"
+            lock_rels = [
+                "app/gradle.lockfile", "core/gradle.lockfile", "bridge/gradle.lockfile",
+                "benchmark/runner/gradle.lockfile", "benchmark/inspector/gradle.lockfile",
+                "userscript/package-lock.json", "userscript/node_modules/.package-lock.json",
+            ]
+            for rel in lock_rels:
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                if rel.endswith(".lockfile"):
+                    p.write_text("g:a:1.0=debugCompileClasspath\n", encoding="utf-8")
+                else:
+                    p.write_text('{"lockfileVersion":3,"packages":{}}\n', encoding="utf-8")
+            import shutil
+            shutil.copytree(repo, ws)
+            m_repo = collect_build_inputs(repo)
+            m_ws = collect_build_inputs(ws)
+            for rel in lock_rels:
+                self.assertIn(rel, m_repo)
+            self.assertTrue(diff_manifests(m_repo, m_ws)["equal"])
+            # Only lockfile content changes (no source/build.gradle edit) -> must fail equivalence.
+            for changed_rel, payload in (
+                ("core/gradle.lockfile", "g:a:2.0=debugCompileClasspath\n"),
+                ("userscript/package-lock.json", '{"lockfileVersion":3,"packages":{"node_modules/a":{"version":"2.0.0"}}}\n'),
+                ("userscript/node_modules/.package-lock.json", '{"lockfileVersion":3,"packages":{"node_modules/a":{"version":"2.0.0"}}}\n'),
+            ):
+                target = ws / changed_rel
+                orig = target.read_bytes()
+                target.write_text(payload, encoding="utf-8")
+                diff = diff_manifests(m_repo, collect_build_inputs(ws))
+                self.assertFalse(diff["equal"])
+                self.assertIn(changed_rel, diff["hashMismatches"])
+                target.write_bytes(orig)
+
+    def test_npm_node_modules_lock_consistency_and_gavs_export_script(self):
+        # #163: unit self-tests ONLY touch temporary directory fixtures (never the real repo's
+        # gitignored userscript/node_modules), so a clean checkout without `npm ci` passes.
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            lock = {
+                "lockfileVersion": 3,
+                "packages": {
+                    "": {"name": "x"},
+                    "node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"},
+                    "node_modules/opt": {"version": "1.0.0", "optional": True},
+                    "node_modules/linked": {"version": "1.0.0", "link": True},
+                },
+            }
+            hidden = {
+                "lockfileVersion": 3,
+                "packages": {"node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"}},
+            }
+            (repo / "userscript/node_modules/a").mkdir(parents=True)
+            (repo / "userscript/package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+            (repo / "userscript/node_modules/.package-lock.json").write_text(json.dumps(hidden), encoding="utf-8")
+            (repo / "userscript/node_modules/a/package.json").write_text(json.dumps({"name": "a", "version": "1.0.0"}), encoding="utf-8")
+            ok = check_node_modules_lock_consistency(repo)
+            self.assertTrue(ok["checked"], ok)
+            self.assertEqual(ok["packagesChecked"], 1)
+
+            hidden["packages"]["node_modules/a"]["version"] = "1.0.1"
+            (repo / "userscript/node_modules/.package-lock.json").write_text(json.dumps(hidden), encoding="utf-8")
+            bad = check_node_modules_lock_consistency(repo)
+            self.assertFalse(bad["checked"])
+            self.assertEqual(bad["mismatches"][0]["reason"], "version-mismatch")
+
+            # #151: locks stay consistent with each other but package dir missing or version differs -> must FAIL.
+            hidden["packages"]["node_modules/a"]["version"] = "1.0.0"
+            (repo / "userscript/node_modules/.package-lock.json").write_text(json.dumps(hidden), encoding="utf-8")
+            pkg_json = repo / "userscript/node_modules/a/package.json"
+            saved_pkg = pkg_json.read_bytes()
+            pkg_json.unlink()
+            missing_pkg = check_node_modules_lock_consistency(repo)
+            self.assertFalse(missing_pkg["checked"])
+            self.assertIn("package-json-missing", [m["reason"] for m in missing_pkg["mismatches"]])
+
+            pkg_json.write_text(json.dumps({"name": "a", "version": "9.9.9"}), encoding="utf-8")
+            wrong_ver = check_node_modules_lock_consistency(repo)
+            self.assertFalse(wrong_ver["checked"])
+            self.assertIn("installed-package-version-mismatch", [m["reason"] for m in wrong_ver["mismatches"]])
+            pkg_json.write_bytes(saved_pkg)
+            self.assertTrue(check_node_modules_lock_consistency(repo)["checked"])
+
+            # Missing hidden lock or node_modules raises FileNotFoundError (never silently passes).
+            (repo / "userscript/node_modules/.package-lock.json").unlink()
+            with self.assertRaises(FileNotFoundError):
+                check_node_modules_lock_consistency(repo)
+
+        # #150: offline test of Python fail-closed wrapper using a stub gradle binary (no real Gradle run).
+        from export_runtime_gavs import export_runtime_gavs
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            out_file = tdp / "runtime-gavs.json"
+            sentinel = b'["KEEP:ME:1.0"]\n'
+            out_file.write_bytes(sentinel)
+
+            stub = tdp / "fake_gradle.py"
+            stub.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "raw = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('-PexportGavsOut='))\n"
+                "open(raw, 'w').write(json.dumps(['g:a:1.0']))\n"
+                "sys.exit(1)\n",
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            with self.assertRaises(RuntimeError):
+                export_runtime_gavs(Path(td), out_file, gradle_bin=str(stub))
+            self.assertEqual(out_file.read_bytes(), sentinel, "#150 failed Gradle export must never write/overwrite out file")
+
+            stub.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "raw = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('-PexportGavsOut='))\n"
+                "open(raw, 'w').write(json.dumps(['g:a:1.0', 'g:b:2.0']))\n"
+                "sys.exit(0)\n",
+                encoding="utf-8",
+            )
+            info = export_runtime_gavs(Path(td), out_file, gradle_bin=str(stub))
+            self.assertEqual(json.loads(out_file.read_text(encoding="utf-8")), ["g:a:1.0", "g:b:2.0"])
+            self.assertEqual(info["count"], 2)
+
+        script_text = (Path(__file__).resolve().parent / "export_runtime_gavs.py").read_text(encoding="utf-8")
+        self.assertIn("UnresolvedDependencyResult", script_text)
+        self.assertIn("GradleException", script_text)
+
+        repo_root = Path(__file__).resolve().parents[2]
+        script = repo_root / "verifier/tool/export_runtime_gavs.py"
+        self.assertTrue(script.is_file())
+        readme = (repo_root / "verifier/README.md").read_text(encoding="utf-8")
+        self.assertIn("python3 verifier/tool/export_runtime_gavs.py", readme)
+
+    @unittest.skipIf(os.environ.get("PDFB_NESTED_TOOL_SELFTEST") == "1", "nested clean-checkout self-test subprocess")
+    def test_163_clean_checkout_without_node_modules_and_explicit_install_gate(self):
+        import json
+        import shutil
+        import subprocess
+        from verify_node_modules_install import run_explicit_install_check
+
+        tool_dir = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as d:
+            clean_repo = Path(d) / "clean-repo"
+            clean_tools = clean_repo / "verifier/tool"
+            clean_tools.mkdir(parents=True)
+            for py in tool_dir.glob("*.py"):
+                shutil.copy2(py, clean_tools / py.name)
+            # verifier/README.md is git-tracked (present in every clean checkout); node_modules is not.
+            shutil.copy2(tool_dir.parent / "README.md", clean_repo / "verifier/README.md")
+            (clean_repo / "userscript").mkdir()
+            pkg_lock = {"lockfileVersion": 3, "packages": {"": {"name": "x"}, "node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"}}}
+            (clean_repo / "userscript/package-lock.json").write_text(json.dumps(pkg_lock), encoding="utf-8")
+            self.assertFalse((clean_repo / "userscript/node_modules").exists())
+
+            # 1. Full test_tool.py run in a clean checkout without node_modules must pass.
+            env = dict(os.environ, PDFB_NESTED_TOOL_SELFTEST="1")
+            r = subprocess.run(
+                [sys.executable, "-m", "unittest", "test_tool.py", "-v"],
+                cwd=clean_tools, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, f"test_tool.py failed in clean checkout:\n{r.stderr[-2000:]}")
+            self.assertIn("Ran ", r.stderr)
+            self.assertIn("OK", r.stderr)
+
+            # 2. Explicit real-install-tree runner must hard-fail (non-zero, RuntimeError) without npm ci.
+            with self.assertRaises(RuntimeError) as cm:
+                run_explicit_install_check(clean_repo)
+            self.assertIn("npm ci", str(cm.exception))
+            r_gate = subprocess.run(
+                [sys.executable, str(clean_tools / "verify_node_modules_install.py"), "--repo", str(clean_repo)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(r_gate.returncode, 0, "explicit install gate must not exit 0 without node_modules")
+            self.assertIn("npm ci", r_gate.stderr)
+
+            # 3. With a simulated npm ci install tree it passes; version drift fails hard again.
+            nm_a = clean_repo / "userscript/node_modules/a"
+            nm_a.mkdir(parents=True)
+            (clean_repo / "userscript/node_modules/.package-lock.json").write_text(
+                json.dumps({"lockfileVersion": 3, "packages": {"node_modules/a": {"version": "1.0.0", "integrity": "sha512-aaa"}}}),
+                encoding="utf-8",
+            )
+            (nm_a / "package.json").write_text(json.dumps({"name": "a", "version": "1.0.0"}), encoding="utf-8")
+            ok = run_explicit_install_check(clean_repo)
+            self.assertTrue(ok["checked"])
+            self.assertEqual(ok["packagesChecked"], 1)
+            r_ok = subprocess.run(
+                [sys.executable, str(clean_tools / "verify_node_modules_install.py"), "--repo", str(clean_repo)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+            self.assertIn('"status": "PASSED"', r_ok.stdout)
+
+            (nm_a / "package.json").write_text(json.dumps({"name": "a", "version": "9.9.9"}), encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                run_explicit_install_check(clean_repo)
+            r_bad = subprocess.run(
+                [sys.executable, str(clean_tools / "verify_node_modules_install.py"), "--repo", str(clean_repo)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(r_bad.returncode, 0)
 
     def test_symlink_inside_source_root_rejected(self):
         with tempfile.TemporaryDirectory() as d:

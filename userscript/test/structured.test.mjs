@@ -60,7 +60,7 @@ test("structured capture emits independent text, image and decoration rather tha
   const { document } = dom.window;
   mockLayout(document);
   const result = await captureStructuredDocument(document);
-  assert.equal(result.contract.version, 3);
+  assert.equal(result.contract.version, 4);
   assert.equal(result.contract.meta.layout, "structured");
   assert.equal(result.images.length, 1);
   const block = result.contract.pages[0].blocks[0];
@@ -123,7 +123,7 @@ test("collectStructuredLinks uses per-line client rects for multi-line anchors",
   dom.window.close();
 });
 
-test("collectStructuredLinks rejects dangerous URL schemes", () => {
+test("collectStructuredLinks rejects dangerous URL schemes while keeping mailto/tel actions", () => {
   const dom = new JSDOM(`<body>
     <a href="javascript:alert(1)">js</a>
     <a href="data:text/html,test">data</a>
@@ -139,12 +139,12 @@ test("collectStructuredLinks rejects dangerous URL schemes", () => {
     anchor.getBoundingClientRect = () => rect(10, 10, 50, 20);
   }
   const result = collectStructuredLinks(document, view, 390, 200);
-  assert.equal(result.links.length, 0);
-  assert.equal(result.skipped, 7);
+  assert.deepEqual(result.links.map(l => l.action.uri), ["mailto:test@example.com", "tel:+123"]);
+  assert.equal(result.skipped, 5);
   dom.window.close();
 });
 
-test("collectStructuredLinks rejects control characters in href", () => {
+test("collectStructuredLinks rejects control characters in href but encodes legal internal spaces", () => {
   const dom = new JSDOM(`<body><a href="https://example.test/path\x1ffile">ctrl</a><a href="https://example.test/path file">space</a></body>`, { url: "https://example.test/", pretendToBeVisual: true });
   const { document } = dom.window;
   const view = dom.window;
@@ -152,8 +152,10 @@ test("collectStructuredLinks rejects control characters in href", () => {
     anchor.getBoundingClientRect = () => rect(10, 10, 50, 20);
   }
   const result = collectStructuredLinks(document, view, 390, 200);
-  assert.equal(result.links.length, 0);
-  assert.ok(result.skipped >= 2);
+  assert.equal(result.links.length, 1, "internal spaces are legal in href (e.g. Google Maps city links) and get percent-encoded");
+  assert.equal(result.links[0].action.uri, "https://example.test/path%20file");
+  assert.equal(result.skipped, 1);
+  assert.equal(result.skippedItems[0].reason, "empty or control-character href");
   dom.window.close();
 });
 
@@ -297,7 +299,7 @@ test("structured capture preserves links as block metadata, not draw operations"
     getClientRects() { return [rect(12, 25, 160, 20)]; },
   });
   const result = await captureStructuredDocument(document);
-  assert.equal(result.contract.version, 3);
+  assert.equal(result.contract.version, 4);
   const block = result.contract.pages[0].blocks[0];
   assert.equal(block.type, "layout");
   assert.ok(Array.isArray(block.links));
@@ -572,9 +574,8 @@ test("planStructuredSlices never cuts through protected text lines even when car
   const plan = planStructuredSlices(900, 300, [290, 600], 10, protectedSpans);
   assert.ok(plan.slices.length >= 3, JSON.stringify(plan.slices));
   for (const slice of plan.slices) {
-    // v0.3.29: the look-ahead planner may use a bounded elastic page (up to +14%, uniformly
-    // scaled by the native renderer) when that avoids a later atomic cut or an extra page.
-    assert.ok(slice.height <= 300 * 1.14 + 1, `slice exceeds bounded elastic height: ${JSON.stringify(slice)}`);
+    // Elastic policy: slices stay within the elastic ceiling and never cut protected text lines.
+    assert.ok(slice.height <= 300 * structured.MAX_ELASTIC_SLICE_RATIO, `slice exceeds elastic cap: ${JSON.stringify(slice)}`);
     for (const span of protectedSpans) {
       const cut = span.top < slice.top + slice.height - 0.01 && span.bottom > slice.top + slice.height + 0.01;
       assert.equal(cut, false, `slice boundary ${slice.top + slice.height} cuts text line ${JSON.stringify(span)}`);

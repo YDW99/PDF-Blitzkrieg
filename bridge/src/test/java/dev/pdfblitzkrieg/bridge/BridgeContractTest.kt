@@ -30,22 +30,33 @@ class BridgeContractTest {
         val response = request("GET", "/v1/health")
         assertEquals(200, response.status)
         assertTrue(response.body.contains("\"appVersion\":\"0.1.0-test\""))
-        assertTrue(response.body.contains("\"contractVersions\":[1,2,3]"))
+        assertTrue(response.body.contains("\"contractVersions\":[4]"))
         assertTrue(!response.body.contains(token))
-        assertEquals("*", response.headers["access-control-allow-origin"])
+        assertEquals(null, response.headers["access-control-allow-origin"])
     }
 
-    @Test fun fetchPreflightSupportsTokenAndPrivateNetworkWithoutAuthenticationBypass() {
-        val response = request("OPTIONS", "/v1/generate", extraHeaders = mapOf(
+    @Test fun preflightAllowsOnlyExactExtensionOriginAndRejectsWebOrigin() {
+        val extOrigin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+        val webPreflight = request("OPTIONS", "/v1/generate", extraHeaders = mapOf(
             "Origin" to "https://example.com",
             "Access-Control-Request-Method" to "POST",
             "Access-Control-Request-Headers" to "content-type,x-blitzkrieg-token",
             "Access-Control-Request-Private-Network" to "true",
         ))
-        assertEquals(204, response.status)
-        assertEquals("*", response.headers["access-control-allow-origin"])
-        assertEquals("true", response.headers["access-control-allow-private-network"])
-        assertTrue(response.headers["access-control-allow-headers"]!!.contains("X-Blitzkrieg-Token"))
+        assertEquals(403, webPreflight.status)
+        assertEquals(null, webPreflight.headers["access-control-allow-origin"])
+        assertEquals(null, webPreflight.headers["access-control-allow-private-network"])
+
+        val extPreflight = request("OPTIONS", "/v1/generate", extraHeaders = mapOf(
+            "Origin" to extOrigin,
+            "Access-Control-Request-Method" to "POST",
+            "Access-Control-Request-Headers" to "content-type,x-blitzkrieg-token",
+            "Access-Control-Request-Private-Network" to "true",
+        ))
+        assertEquals(204, extPreflight.status)
+        assertEquals(extOrigin, extPreflight.headers["access-control-allow-origin"])
+        assertEquals("true", extPreflight.headers["access-control-allow-private-network"])
+        assertTrue(extPreflight.headers["access-control-allow-headers"]!!.contains("X-Blitzkrieg-Token"))
         assertEquals(401, request("POST", "/v1/generate", body = "{}", token = "wrong").status)
     }
 
@@ -60,14 +71,19 @@ class BridgeContractTest {
     }
 
     @Test fun unknownVersionReturns415AndSupportList() {
-        val response = request("POST", "/v1/generate", body = contract(version = 4), token = token)
-        assertEquals(415, response.status)
-        assertTrue(response.body.contains("supportedVersions"))
+        listOf(1, 2, 3, 99).forEach { old ->
+            val response = request("POST", "/v1/generate", body = contract(version = old), token = token)
+            assertEquals(415, response.status)
+            assertTrue(response.body, response.body.contains("supportedVersions"))
+            assertTrue(response.body, response.body.contains("\"code\":\"UNSUPPORTED_CONTRACT_VERSION\""))
+            assertTrue(response.body, response.body.contains("upgrade"))
+            assertTrue(response.body, response.body.contains("v4"))
+        }
     }
 
-    @Test fun structuredV2ContractIsAccepted() {
+    @Test fun structuredV4ContractIsAccepted() {
         val structured = """
-            {"contract":"pdf-blitzkrieg/page-content","version":2,
+            {"contract":"pdf-blitzkrieg/page-content","version":4,
              "meta":{"title":"Structured","layout":"structured"},
              "pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
                {"type":"text","text":"Independent","x":10,"y":10,"width":100,"height":20,"fontSize":14}
@@ -115,7 +131,7 @@ class BridgeContractTest {
         })
         server.start()
         val body = """
-            {"contract":"pdf-blitzkrieg/page-content","version":1,
+            {"contract":"pdf-blitzkrieg/page-content","version":4,
              "meta":{"title":"中文标题"},"pages":[{"blocks":[{"type":"heading","level":1,"text":"$expected"}]}],"resources":{}}
         """.trimIndent().toByteArray(StandardCharsets.UTF_8)
         Socket(BridgeServer.LOOPBACK, server.boundPort!!).use { socket ->
@@ -142,7 +158,7 @@ class BridgeContractTest {
     }
 
     @Test fun malformedUtf8IsRejectedWithoutQueueingJob() {
-        val prefix = """{"contract":"pdf-blitzkrieg/page-content","version":1,"meta":{"title":"x"},"pages":[{"blocks":[{"type":"heading","level":1,"text":"""".toByteArray(StandardCharsets.UTF_8)
+        val prefix = """{"contract":"pdf-blitzkrieg/page-content","version":4,"meta":{"title":"x"},"pages":[{"blocks":[{"type":"heading","level":1,"text":"""".toByteArray(StandardCharsets.UTF_8)
         val suffix = """"}]}],"resources":{}}""".toByteArray(StandardCharsets.UTF_8)
         val bytes = prefix + byteArrayOf(0xE4.toByte(), 0xB8.toByte(), 0x28.toByte()) + suffix
         val response = rawRequest(bytes)
@@ -168,7 +184,7 @@ class BridgeContractTest {
         }
     }
 
-    private fun contract(version: Int = 1) = """
+    private fun contract(version: Int = 4) = """
         {"contract":"pdf-blitzkrieg/page-content","version":$version,
          "meta":{"title":"Bridge test"},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"Hello"}]}]}],"resources":{}}
     """.trimIndent()

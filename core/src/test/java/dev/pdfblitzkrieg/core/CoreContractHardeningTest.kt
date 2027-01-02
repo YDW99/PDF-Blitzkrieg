@@ -11,7 +11,7 @@ import org.junit.Test
 
 /** Pure JVM tests for JSON type strictness, shared semantic budgets and base64 prechecks. */
 class CoreContractHardeningTest {
-    private fun doc(version: String = "1", blocks: String = """{"type":"heading","level":1,"text":"Hi"}""", resources: String = ""): String {
+    private fun doc(version: String = "4", blocks: String = """{"type":"heading","level":1,"text":"Hi"}""", resources: String = ""): String {
         val pageObject = org.json.JSONObject().put("blocks", org.json.JSONArray("[$blocks]"))
         val pagesArray = org.json.JSONArray().put(pageObject)
         val root = org.json.JSONObject()
@@ -41,11 +41,11 @@ class CoreContractHardeningTest {
     }
 
     @Test fun sharedSupportedVersionsConstantMatchesFrozenContract() {
-        assertEquals(setOf(1, 2, 3), ContractParser.SUPPORTED_VERSIONS)
+        assertEquals(setOf(4), ContractParser.SUPPORTED_VERSIONS)
     }
 
     @Test fun strictVersionRejectsStringsFloatsBooleansAndMissingAs400Not415() {
-        listOf("\"2\"", "2.9", "true", "false", "null", "\"abc\"").forEach { raw ->
+        listOf("\"4\"", "\"2\"", "4.5", "2.9", "true", "false", "null", "\"abc\"").forEach { raw ->
             val error = expectContractError(doc(version = raw))
             assertFalse("Expected 400-style ContractException, got ${error.javaClass}", error is UnsupportedContractVersion)
         }
@@ -54,35 +54,37 @@ class CoreContractHardeningTest {
         )
         assertFalse(missing is UnsupportedContractVersion)
 
-        val unsupported = try {
-            ContractParser.parse(doc(version = "4"))
-            fail("Version 4 must be UnsupportedContractVersion")
-        } catch (error: UnsupportedContractVersion) {
-            assertEquals(4, error.requested)
+        listOf(1, 2, 3, 99).forEach { version ->
+            val error = try {
+                ContractParser.parse(doc(version = version.toString()))
+                throw AssertionError("Version $version must be UnsupportedContractVersion")
+            } catch (unsupported: UnsupportedContractVersion) { unsupported }
+            assertEquals(version, error.requested)
+            assertTrue(error.message!!.contains("upgrade", ignoreCase = true))
         }
-        assertEquals(setOf(1, 2, 3), ContractParser.SUPPORTED_VERSIONS)
+        assertEquals(setOf(4), ContractParser.SUPPORTED_VERSIONS)
     }
 
     @Test fun strictLevelAndWidthHintRejectStringsAndFractionalValues() {
         expectContractError(doc(blocks = """{"type":"heading","level":"2","text":"Hi"}"""))
         expectContractError(doc(blocks = """{"type":"heading","level":2.5,"text":"Hi"}"""))
         val resource = """"img://p":{"mime":"image/png","data":"AA=="}"""
-        expectContractError(doc("1", """{"type":"image","ref":"img://p","widthHint":"800"}""", resource))
-        expectContractError(doc("1", """{"type":"image","ref":"img://p","widthHint":16.9}""", resource))
+        expectContractError(doc("4", """{"type":"image","ref":"img://p","widthHint":"800"}""", resource))
+        expectContractError(doc("4", """{"type":"image","ref":"img://p","widthHint":16.9}""", resource))
         assertEquals(2, ContractParser.parse(doc(blocks = """{"type":"heading","level":2,"text":"Hi"}"""))
             .pages.single().blocks.filterIsInstance<Block.Heading>().single().level)
     }
 
     @Test fun jsonTypeErrorsBecomeContractExceptionInsteadOfLeakingJsonException() {
         val payloads = listOf(
-            """{"contract":"pdf-blitzkrieg/page-content","version":1,"pages":[[]],"resources":{}}""",
-            """{"contract":"pdf-blitzkrieg/page-content","version":1,"pages":[{"blocks":[123]}],"resources":{}}""",
-            """{"contract":"pdf-blitzkrieg/page-content","version":1,"pages":[{"blocks":[]}],"resources":{"img://a":"not-object"}}""",
-            """{"contract":"pdf-blitzkrieg/page-content","version":1,"pages":[{"blocks":[{"type":"table","rows":[["数量",12]]}]}],"resources":{}}""",
-            """{"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":{"0":{}}}]}],"resources":{}}""",
-            """{"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":"https://example.test"}]}],"resources":{}}""",
-            """{"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"destinations":{}}]}],"resources":{}}""",
-            """{"contract":"pdf-blitzkrieg/page-content","version":2,"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":"bad"}]}],"resources":{}}""",
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[[]],"resources":{}}""",
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[123]}],"resources":{}}""",
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[]}],"resources":{"img://a":"not-object"}}""",
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[{"type":"table","rows":[["数量",12]]}]}],"resources":{}}""",
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":{"0":{}}}]}],"resources":{}}""",
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":"https://example.test"}]}],"resources":{}}""",
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"destinations":{}}]}],"resources":{}}""",
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":"bad"}]}],"resources":{}}""",
         )
         payloads.forEach { json ->
             val error = expectContractError(json)
@@ -110,7 +112,7 @@ class CoreContractHardeningTest {
         assertTrue(overError is ContractException)
 
         // Malformed padding or embedded non-alphabet characters are rejected, whitespace accepted.
-        expectContractError(doc("1", """{"type":"image","ref":"img://b","widthHint":100}""",
+        expectContractError(doc("4", """{"type":"image","ref":"img://b","widthHint":100}""",
             """"img://b":{"mime":"image/png","data":"A===AA=="}"""))
         assertEquals(1L, precheckBase64ImageSize("AA==\r\n", "img://tiny"))
     }
@@ -125,16 +127,17 @@ class CoreContractHardeningTest {
     @Test fun directValidateContractEnforcesVersionBudgetsGeometryTablesAndResources() {
         val validLayout = Block.Layout(390f, 800f, listOf(LayoutElement.Text("ok", 1f, 1f, 50f, 20f, 12f)))
         fun direct(
-            version: Int = 1,
+            version: Int = 4,
             pages: List<PageContent> = listOf(PageContent(listOf(Block.Paragraph(listOf(TextRun("ok")))))),
             resources: Map<String, ImageResource> = emptyMap(),
         ) = PageContentContract(Meta("Direct"), pages, resources, version)
 
         validateContract(direct())
         assertTrue(expectUnsupportedOrError { validateContract(direct(version = 99)) } is UnsupportedContractVersion)
-        assertTrue(expectUnsupportedOrError {
-            validateContract(direct(version = 1, pages = listOf(PageContent(listOf(validLayout)))))
-        } is ContractException)
+        assertTrue(expectUnsupportedOrError { validateContract(direct(version = 1)) } is UnsupportedContractVersion)
+        assertTrue(expectUnsupportedOrError { validateContract(direct(version = 2)) } is UnsupportedContractVersion)
+        assertTrue(expectUnsupportedOrError { validateContract(direct(version = 3)) } is UnsupportedContractVersion)
+        validateContract(direct(version = 4, pages = listOf(PageContent(listOf(validLayout)))))
         assertTrue(expectUnsupportedOrError { validateContract(direct(pages = emptyList())) } is ContractException)
         assertTrue(expectUnsupportedOrError {
             validateContract(direct(pages = List(501) { PageContent(emptyList()) }))
@@ -164,11 +167,12 @@ class CoreContractHardeningTest {
         assertTrue(expectUnsupportedOrError {
             validateContract(direct(resources = resource, pages = listOf(PageContent(listOf(Block.Image("img://ok", -100))))))
         } is ContractException)
-        assertTrue(expectUnsupportedOrError {
-            validateContract(direct(version = 2, resources = resource, pages = listOf(PageContent(listOf(
+        val missingResource = expectUnsupportedOrError {
+            validateContract(direct(version = 4, resources = resource, pages = listOf(PageContent(listOf(
                 validLayout.copy(elements = listOf(LayoutElement.Image("img://absent", 1f, 1f, 20f, 20f))),
             )))))
-        } is ContractException)
+        }
+        assertTrue(missingResource is ContractException && missingResource !is UnsupportedContractVersion)
     }
 
     @Test fun uriUserInfoAndLinkDescriptionControlCharactersAreRejected() {
@@ -179,7 +183,7 @@ class CoreContractHardeningTest {
                 links = listOf(LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), action, description)),
             )))),
             emptyMap(),
-            version = 3,
+            version = 4,
         )
         assertTrue(expectUnsupportedOrError {
             validateContract(contractWithLink(LayoutAction.Uri("https://user:pass@example.com/")))
@@ -193,7 +197,7 @@ class CoreContractHardeningTest {
         // IPv6, normal Chinese description and allowed tab/LF whitespace remain valid.
         validateContract(contractWithLink(LayoutAction.Uri("https://[::1]:8443/a"), "说明\t\nok"))
         // JSON parser and direct validator agree.
-        val goodJson = """{"contract":"pdf-blitzkrieg/page-content","version":3,"pages":[{"blocks":[
+        val goodJson = """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":[{"blocks":[
             {"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":[
               {"fragments":[{"x":1,"y":1,"width":20,"height":10}],"action":{"type":"uri","uri":"https://example.com/a"}}
             ]}
@@ -212,7 +216,7 @@ class CoreContractHardeningTest {
         val pages = (0 until layoutCount).joinToString(",", prefix = "[", postfix = "]") {
             """{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":$perLayoutLinks}]}"""
         }
-        val json = """{"contract":"pdf-blitzkrieg/page-content","version":3,"pages":$pages,"resources":{}}"""
+        val json = """{"contract":"pdf-blitzkrieg/page-content","version":4,"pages":$pages,"resources":{}}"""
         val error = expectContractError(json)
         assertTrue(error.message!!.contains("links", ignoreCase = true))
     }

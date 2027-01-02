@@ -1,0 +1,60 @@
+{
+  "evidenceBasis": "非原始证据包重跑（按 v4 文字描述重建；原始 v0.4.0-plan 证据目录不在本机）",
+  "sRGBProbe6Items": {
+    "1_c1_hex": true,
+    "2_c2_oklch": true,
+    "3_c3_displayP3_srgbWithL2Ledger": true,
+    "4_c4_colorMix": true,
+    "5_c5_groupOpacityExpressed": true,
+    "6_c6_elementAlpha": true
+  },
+  "sRGBProbePassCount": 6,
+  "sRGBProbeTotalCount": 6,
+  "sRGBProbeRatio": 1.0,
+  "measuredColorsVsBrowserCanvas": {
+    "c1": {
+      "contract": "#FF0000",
+      "canvasExpected": "#FF0000"
+    },
+    "c2": {
+      "contract": "#00BF54",
+      "canvasExpected": "#00BF54"
+    },
+    "c3": {
+      "contract": "#FF0000",
+      "canvasExpected": "#FF0000"
+    },
+    "c4": {
+      "contract": "#800080",
+      "canvasExpected": "#800080"
+    },
+    "c6": {
+      "contract": "#80FF0000",
+      "canvasExpected": "#80FF0000"
+    }
+  },
+  "v4ReferenceHexComparison": {
+    "c2MatchesV4_00BF54": true,
+    "c3MatchesV4_FF0000": true,
+    "c4MatchesV4_800080": true
+  },
+  "c5Details": {
+    "rectOpacity": 0.45,
+    "rectFill": "#00FF00",
+    "textOpacity": 0.45,
+    "textColor": "#000000"
+  },
+  "stack": {
+    "rectHighIdx": 12,
+    "rectLowIdx": 10,
+    "textHighIdx": 13,
+    "textLowIdx": 11,
+    "lowTextBeforeHighRect": true,
+    "consistent": true
+  },
+  "textBboxCrossings": 0,
+  "linesCutProtectedSpanWarnings": [
+    "Contract-geometry attestation only (placed text bbox + link ledger + budget closure). Pixel MAD/delta>8 and Android Skia PDF bytes require external/device render-back.",
+    "linesCut (protected-span warnings) = 0; rejectedBlankFallbacks = 0; acceptedBlankFallbacks = 0"
+  ]
+}

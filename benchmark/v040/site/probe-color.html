@@ -1,0 +1,28 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>probe-color v4 reconstructed</title>
+<style>
+  body { margin:0; width:390px; font-family:sans-serif; background:#ffffff; color:#111111; }
+  p { font-size:16px; line-height:22px; margin:4px 0; }
+  .stack { position:relative; width:300px; height:140px; margin:16px 0; }
+  .stack .box { position:absolute; left:0; top:0; width:220px; height:90px; }
+</style></head>
+<body>
+<h1>Color, alpha, group opacity and stack probe</h1>
+<p id="c1" style="color:#ff0000">c1 pure red hex</p>
+<p id="c2" style="color:oklch(0.7 0.2 150)">c2 oklch modern color</p>
+<p id="c3" style="color:color(display-p3 1 0 0)">c3 display-p3 red under sRGB</p>
+<p id="c4" style="color:color-mix(in srgb, red 50%, blue)">c4 color-mix red blue</p>
+<div id="c5" style="opacity:.45;background-color:#00ff00;width:220px;height:40px;margin:8px 0">
+  <span id="c5t" style="color:#000000;font-size:16px">c5 group opacity</span>
+</div>
+<p id="c6" style="color:rgba(255,0,0,.5)">c6 element rgba alpha</p>
+
+<div class="stack">
+  <div id="stackHi" class="box" style="z-index:9;background-color:#0055ff"><span id="stackHiText" style="font-size:18px;color:#ffffff">HIGH</span></div>
+  <div id="stackLo" class="box" style="z-index:1;background-color:#00cc44"><span id="stackLoText" style="font-size:18px;color:#000000">LOW</span></div>
+</div>
+<div style="height:220px"></div>
+</body></html>

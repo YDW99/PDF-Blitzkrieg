@@ -6,6 +6,7 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -55,28 +56,31 @@ internal class ImageOp(
     }
 }
 
-private data class StructuredTransform(
+internal data class StructuredTransform(
     val left: Float,
     val top: Float,
     val scale: Float,
     val clip: RectF,
 )
 
-private fun structuredTransform(
+internal fun structuredTransform(
     sourceWidth: Float,
     sourceHeight: Float,
     geometry: PageGeometry,
 ): StructuredTransform {
-    // One constant scale for every slice: contentWidth / sourceWidth. Per-slice min()
-    // scaling used to shrink taller slices, drifting text baselines and link rectangles
-    // out of alignment across pages of the same capture.
-    // A final slice may be slightly taller than one ideal page (e.g. a tall footer). Shrink
-    // that slice uniformly so it fits on a single page instead of spawning a phantom page.
-    // Normal slices keep the constant contentWidth/sourceWidth scale.
-    val scale = minOf(geometry.contentWidth / sourceWidth, geometry.contentHeight / sourceHeight)
+    // INV-4: ordinary slices keep contentWidth / sourceWidth regardless of slice height. Earlier
+    // builds used min(widthScale, heightScale) per slice, which shrank a page whose slice exceeded
+    // the page height in isolation and made the same source bitmap change width from page to page.
+    // The JS slice planner now hard-caps every normal slice within contentHeight, so a slice that
+    // fits at the constant width scale (0.2% tolerance for float/pt rounding) keeps left aligned to
+    // contentLeft. A legacy or external over-tall slice (sourceHeight * widthScale > contentHeight
+    // beyond tolerance) still scales down uniformly so its bottom is never silently clipped.
+    val widthScale = geometry.contentWidth / sourceWidth
+    val fitsAtWidthScale = sourceHeight * widthScale <= geometry.contentHeight * 1.002f
+    val scale = if (fitsAtWidthScale) widthScale else minOf(widthScale, geometry.contentHeight / sourceHeight)
     val width = sourceWidth * scale
     val height = sourceHeight * scale
-    val left = geometry.contentLeft + (geometry.contentWidth - width) / 2f
+    val left = if (fitsAtWidthScale) geometry.contentLeft else geometry.contentLeft + (geometry.contentWidth - width) / 2f
     val top = geometry.contentTop
     val clipRight = minOf(left + width, geometry.contentRight)
     val clipBottom = minOf(top + height, geometry.contentBottom)
@@ -97,6 +101,61 @@ internal data class PreparedLink(
 )
 
 internal data class PreparedDestination(val id: String, val top: Float)
+
+internal data class PreparedOutline(val level: Int, val title: String, val top: Float)
+
+internal data class PreparedFormField(
+    val name: String,
+    val fieldType: String,
+    val value: String,
+    val options: List<String>,
+    val label: String,
+    val rect: RectF,
+    val fontSizePt: Float = 0f,
+    val colorHex: String = "",
+    val align: String = "left",
+)
+
+/** Outline coordinates share the exact affine slice transform used for visible elements. */
+internal fun prepareLayoutOutlineMetadata(
+    layout: Block.Layout,
+    geometry: PageGeometry = PageGeometry.DEFAULT,
+): List<PreparedOutline> {
+    val transform = structuredTransform(layout.sourceWidth, layout.sourceHeight, geometry)
+    return layout.headings.map { heading ->
+        val top = (transform.top + heading.y * transform.scale).coerceIn(transform.clip.top, transform.clip.bottom)
+        PreparedOutline(heading.level, truncateUtf16Safe(heading.text, Limits.MAX_OUTLINE_TITLE_CHARS), top)
+    }
+}
+
+/** Form field rectangles use the same transform and visible clip box as links; never enter the footer. */
+internal fun prepareLayoutFormMetadata(
+    layout: Block.Layout,
+    geometry: PageGeometry = PageGeometry.DEFAULT,
+): List<PreparedFormField> {
+    val transform = structuredTransform(layout.sourceWidth, layout.sourceHeight, geometry)
+    return layout.formFields.mapNotNull { field ->
+        val r = field.rect
+        val left = maxOf(0f, r.x)
+        val top = maxOf(0f, r.y)
+        val right = minOf(layout.sourceWidth, r.x + r.width)
+        val bottom = minOf(layout.sourceHeight, r.y + r.height)
+        val mapped = RectF(
+            transform.left + left * transform.scale,
+            transform.top + top * transform.scale,
+            transform.left + right * transform.scale,
+            transform.top + bottom * transform.scale,
+        )
+        if (!mapped.intersect(transform.clip)) null
+        else if (mapped.width() <= 0.5f || mapped.height() <= 0.5f) null
+        else PreparedFormField(
+            field.name, field.fieldType, field.value, field.options, field.label, mapped,
+            fontSizePt = field.fontSize?.let { (it * transform.scale).toFloat() } ?: 0f,
+            colorHex = field.color ?: "",
+            align = field.align ?: "left",
+        )
+    }
+}
 
 /** Link geometry is metadata only: it never becomes a DrawOp or a visible PDF appearance. */
 internal fun prepareStructuredLinkMetadata(
@@ -146,19 +205,58 @@ internal class StructuredRectOp(
         canvas.clipRect(transform.clip)
         val radius = element.radius * transform.scale
         element.fill?.let { color ->
+            val parsedColor = Style.parseColor(color)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = Style.parseColor(color)
+                this.color = parsedColor
+                alpha = (Color.alpha(parsedColor) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
                 style = Paint.Style.FILL
             }
             canvas.drawRoundRect(destination, radius, radius, paint)
         }
         if (element.stroke != null && element.strokeWidth > 0f) {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Style.parseColor(element.stroke)
-                style = Paint.Style.STROKE
-                strokeWidth = element.strokeWidth * transform.scale
+            val parsedStroke = Style.parseColor(element.stroke)
+            val strokeWidth = element.strokeWidth * transform.scale
+            val alpha = (Color.alpha(parsedStroke) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
+            val style = element.strokeStyle.ifEmpty { "solid" }
+            if (style == "double" && strokeWidth > 0.6f) {
+                val lineWidth = strokeWidth / 3f
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = parsedStroke
+                    this.alpha = alpha
+                    this.style = Paint.Style.STROKE
+                    this.strokeWidth = lineWidth
+                }
+                val outerInset = lineWidth / 2f
+                canvas.drawRoundRect(
+                    RectF(destination.left + outerInset, destination.top + outerInset, destination.right - outerInset, destination.bottom - outerInset),
+                    maxOf(0f, radius - outerInset), maxOf(0f, radius - outerInset), paint,
+                )
+                val innerInset = lineWidth * 2.5f
+                if (destination.width() > innerInset * 2f && destination.height() > innerInset * 2f) {
+                    canvas.drawRoundRect(
+                        RectF(destination.left + innerInset, destination.top + innerInset, destination.right - innerInset, destination.bottom - innerInset),
+                        maxOf(0f, radius - innerInset), maxOf(0f, radius - innerInset), paint,
+                    )
+                }
+            } else {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = parsedStroke
+                    this.alpha = alpha
+                    this.style = Paint.Style.STROKE
+                    this.strokeWidth = strokeWidth
+                    when (style) {
+                        "dotted" -> {
+                            strokeCap = Paint.Cap.ROUND
+                            pathEffect = DashPathEffect(floatArrayOf(strokeWidth * 0.08f, strokeWidth * 1.85f), 0f)
+                        }
+                        "dashed" -> {
+                            strokeCap = Paint.Cap.BUTT
+                            pathEffect = DashPathEffect(floatArrayOf(strokeWidth * 3f, strokeWidth * 2f), 0f)
+                        }
+                    }
+                }
+                canvas.drawRoundRect(destination, radius, radius, paint)
             }
-            canvas.drawRoundRect(destination, radius, radius, paint)
         }
         canvas.restoreToCount(save)
     }
@@ -173,7 +271,9 @@ internal class StructuredImageOp(
     geometry: PageGeometry = PageGeometry.DEFAULT,
 ) : DrawOp {
     private val transform = structuredTransform(sourceWidth, sourceHeight, geometry)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
+        alpha = (255f * element.opacity + 0.5f).toInt().coerceIn(0, 255)
+    }
     override fun draw(canvas: Canvas) {
         if (bitmap.isRecycled) return
         var destination = transform.rect(element)
@@ -266,6 +366,19 @@ internal class StructuredImageOp(
     }
 }
 
+/**
+ * Skia's PDF text path enables common/discretionary ligatures by default. Per-glyph placement
+ * and PDF text extraction need the original character sequence: with `fi` ligature substitution
+ * active, `getTextWidths("file")` folds `fi` into one glyph (advance for `i` becomes 0) while
+ * single-character drawText calls still paint `f` and `i`, so `i` shares x with the next letter
+ * and ToUnicode extraction breaks words (CSS Zen Garden 189/216).
+ */
+internal const val PDF_TEXT_NO_LIGATURES = "'liga' 0, 'clig' 0, 'dlig' 0, 'hlig' 0"
+
+internal fun newPdfTextPaint(): Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+    fontFeatureSettings = PDF_TEXT_NO_LIGATURES
+}
+
 /** Real selectable PDF text at the browser's own line-box coordinates. */
 internal class StructuredTextOp(
     private val element: LayoutElement.Text,
@@ -275,7 +388,7 @@ internal class StructuredTextOp(
     geometry: PageGeometry = PageGeometry.DEFAULT,
 ) : DrawOp {
     private val transform = structuredTransform(sourceWidth, sourceHeight, geometry)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    private val paint = newPdfTextPaint()
     override fun draw(canvas: Canvas) {
         val save = canvas.save()
         try {
@@ -284,13 +397,21 @@ internal class StructuredTextOp(
             // Skia embeds as fragmented Type3 subsets (which also mis-shaped U+FFFD glyphs).
             // Missing bundled font for CJK must fail explicitly, never silently fall back.
             val bundled = VisualTextFont.regular(assets)
-            if (bundled == null && VisualTextFont.needsDeduplicatedCjk(element.text)) {
+            val family = element.fontFamily
+            if (bundled == null && (family.isEmpty() || family == "sans-serif") && VisualTextFont.needsDeduplicatedCjk(element.text)) {
                 throw ContractException("Bundled visual text font is unavailable")
             }
             val style = (if (element.bold) Typeface.BOLD else Typeface.NORMAL) or
                 (if (element.italic) Typeface.ITALIC else Typeface.NORMAL)
-            paint.typeface = if (bundled != null) Typeface.create(bundled, style) else Typeface.create(Typeface.DEFAULT, style)
-            paint.color = Style.parseColor(element.color)
+            paint.typeface = when (family) {
+                "serif" -> Typeface.create(Typeface.SERIF, style)
+                "monospace" -> Typeface.create(Typeface.MONOSPACE, style)
+                else -> if (bundled != null) Typeface.create(bundled, style) else Typeface.create(Typeface.DEFAULT, style)
+            }
+            val parsedTextColor = Style.parseColor(element.color)
+            paint.color = parsedTextColor
+            paint.alpha = (Color.alpha(parsedTextColor) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
+            paint.letterSpacing = if (element.letterSpacing != 0f) element.letterSpacing / element.fontSize else 0f
             paint.textSize = element.fontSize * transform.scale
             paint.textScaleX = 1f
             // Unhinted outlines: hinted advances are integers at small text sizes (the v0.3.14
@@ -342,15 +463,60 @@ private fun drawTextDecoration(
     val thickness = maxOf(em * 0.055f, 0.45f)
     val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
+        alpha = (Color.alpha(color) * element.opacity + 0.5f).toInt().coerceIn(0, 255)
         style = Paint.Style.FILL
     }
+    val style = element.textDecorationStyle.ifEmpty { "solid" }
     if (decoration.split(" ").contains("line-through")) {
         val y = baseline - em * 0.30f
-        canvas.drawRect(left, y - thickness / 2f, left + width, y + thickness / 2f, linePaint)
+        drawTextDecorationSegment(canvas, left, width, y, thickness, style, linePaint)
     }
     if (decoration.split(" ").contains("underline")) {
         val y = baseline + em * 0.10f
-        canvas.drawRect(left, y, left + width, y + thickness, linePaint)
+        drawTextDecorationSegment(canvas, left, width, y, thickness, style, linePaint)
+    }
+}
+
+private fun drawTextDecorationSegment(
+    canvas: Canvas,
+    left: Float,
+    width: Float,
+    y: Float,
+    thickness: Float,
+    style: String,
+    paint: Paint,
+) {
+    val right = left + width
+    when (style) {
+        "dotted" -> {
+            val dot = maxOf(thickness, 0.5f)
+            val gap = maxOf(dot * 1.5f, 0.8f)
+            val cy = y + thickness / 2f
+            var x = left + dot / 2f
+            while (x <= right) {
+                canvas.drawCircle(x, cy, dot / 2f, paint)
+                x += dot + gap
+            }
+        }
+        "dashed" -> {
+            val dash = maxOf(thickness * 2.6f, 1f)
+            val gap = maxOf(thickness * 1.7f, 0.8f)
+            var x = left
+            while (x < right) {
+                canvas.drawRect(x, y, minOf(x + dash, right), y + thickness, paint)
+                x += dash + gap
+            }
+        }
+        "double" -> {
+            // Double decorations need their own total height: reusing the single-line thickness
+            // made the two rules overlap into one solid line at normal body sizes (em <= 12pt).
+            // Do not raise the shared `thickness` floor (it would thicken solid/dashed rules).
+            val total = maxOf(thickness, 0.9f)
+            val line = total / 3f
+            canvas.drawRect(left, y, right, y + line, paint)
+            canvas.drawRect(left, y + total - line, right, y + total, paint)
+        }
+        else -> canvas.drawRect(left, y, right, y + thickness, paint)
     }
 }
 
@@ -367,7 +533,7 @@ private fun drawTextDecoration(
  * Complex scripts (RTL, combining marks, Indic/Arabic shaping, emoji) keep the single-run path
  * so HarfBuzz shaping stays intact.
  */
-internal fun usesSimpleGlyphAdvances(text: String): Boolean {
+internal fun usesSimpleGlyphAdvances(text: String, paint: Paint? = null): Boolean {
     if (text.length < 2 || text.length > 512) return false
     for (ch in text) {
         val code = ch.code
@@ -377,6 +543,10 @@ internal fun usesSimpleGlyphAdvances(text: String): Boolean {
             code in 0x0E00..0x0E7F || code in 0x200B..0x200F || code in 0x202A..0x202E ||
             code in 0x2060..0x206F || code in 0xFE00..0xFE0F || code == 0xFEFF
         ) return false
+        // The bundled CFF face has no glyph for some symbols (① ✓ ★ ⌘ …). Drawing those one by
+        // one falls back per glyph while width measurement may use a different fallback advance,
+        // so a missing glyph anywhere in the run keeps the single shaped drawText path.
+        if (paint != null && ch != ' ' && !paint.hasGlyph(ch.code.toString())) return false
     }
     return true
 }
@@ -388,23 +558,33 @@ private const val MAX_FIT_RATIO = 1.7f
 /** Per-character advances (pt) measured at [ADVANCE_MEASURE_SCALE]x so integer rounding is 1/64 pt. */
 internal fun exactGlyphAdvances(text: String, paint: Paint): FloatArray? {
     val widths = FloatArray(text.length)
+    val tracking = paint.letterSpacing * paint.textSize
+    // Copy the whole paint so every property that affects glyph advances (fake bold, skew,
+    // flags, typeface variation, feature settings…) is preserved; only tracking is zeroed while
+    // measuring and added back per character below.
     val measurePaint = Paint(paint)
     try {
+        measurePaint.letterSpacing = 0f
         measurePaint.textSize = paint.textSize * ADVANCE_MEASURE_SCALE
-        measurePaint.textScaleX = 1f
         val measured = measurePaint.getTextWidths(text, widths)
         if (measured <= 0) return null
     } finally {
         measurePaint.reset()
     }
     var total = 0f
+    val minAdvance = paint.textSize * 0.08f
     for (index in widths.indices) {
-        val advance = widths[index] / ADVANCE_MEASURE_SCALE
+        val advance = widths[index] / ADVANCE_MEASURE_SCALE + tracking
         if (!advance.isFinite() || advance < 0f) return null
+        // A collapsed ligature/zero advance for a visible glyph means per-glyph drawText would
+        // overprint neighbours (or hasGlyph fallback width disagrees); decline and shape the run.
+        val ch = text[index]
+        if (ch != ' ' && ch != '\u00A0' && (advance <= 0f || advance < minAdvance)) return null
         widths[index] = advance
         total += advance
     }
-    return if (total > 0f) widths else null
+    if (total <= 0f) return null
+    return widths
 }
 
 /**
@@ -419,19 +599,31 @@ internal fun drawWithExactGlyphPositions(
     paint: Paint,
     targetWidth: Float = 0f,
 ): Float? {
-    if (!usesSimpleGlyphAdvances(text)) return null
+    if (!usesSimpleGlyphAdvances(text, paint)) return null
     val advances = exactGlyphAdvances(text, paint) ?: return null
+    // Trailing spaces (including inline-gap spaces appended by the collector) are not part of
+    // the browser's visible run box: fit only the visible glyphs and advance the spaces un-fitted.
+    var visible = text.length
+    while (visible > 0 && text[visible - 1] == ' ') visible--
     var total = 0f
     for (advance in advances) total += advance
     if (total <= 0f) return null
-    val ratio = if (targetWidth > 0f) targetWidth / total else 0f
+    var visibleTotal = 0f
+    for (index in 0 until visible) visibleTotal += advances[index]
+    if (visible == 0) return total
+    val ratio = if (targetWidth > 0f) targetWidth / visibleTotal else 0f
     val fit = ratio in MIN_FIT_RATIO..MAX_FIT_RATIO
     var x = left
     for (index in text.indices) {
+        // Trailing spaces are painted as real space glyphs (invisible) so the PDF text layer
+        // keeps inline word boundaries; only the visible glyphs are width-fitted.
         canvas.drawText(text[index].toString(), x, baseline, paint)
-        x += if (fit) advances[index] * ratio else advances[index]
+        x += if (fit && index < visible) advances[index] * ratio else advances[index]
     }
-    return if (fit) targetWidth else total
+    val fittedWidth = if (fit) targetWidth else visibleTotal
+    var trailing = 0f
+    for (index in visible until text.length) trailing += advances[index]
+    return fittedWidth + trailing
 }
 
 internal object VisualTextFont {
@@ -466,7 +658,7 @@ internal class VisualTextOp(
 ) : DrawOp {
     private val scaleX = width / sourceWidth
     private val scaleY = height / sourceHeight
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { color = Color.BLACK }
+    private val paint = newPdfTextPaint().apply { color = Color.BLACK }
 
     override fun draw(canvas: Canvas) {
         val save = canvas.save()
@@ -540,6 +732,8 @@ internal data class PreparedPage(
     val estimatedBytes: Long,
     val links: List<PreparedLink> = emptyList(),
     val destinations: List<PreparedDestination> = emptyList(),
+    val outlines: List<PreparedOutline> = emptyList(),
+    val formFields: List<PreparedFormField> = emptyList(),
 ) {
     private val closed = AtomicBoolean(false)
     fun close() {

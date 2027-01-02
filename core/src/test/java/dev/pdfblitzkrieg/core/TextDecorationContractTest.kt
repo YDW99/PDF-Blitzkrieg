@@ -11,7 +11,7 @@ import org.junit.Test
 /** v0.3.16: structured text carries the browser's CSS text-decoration painting hints. */
 class TextDecorationContractTest {
     private fun contract(extraJson: String) = """
-        {"contract":"pdf-blitzkrieg/page-content","version":3,
+        {"contract":"pdf-blitzkrieg/page-content","version":4,
          "meta":{"title":"Decoration","layout":"structured"},
          "pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[
            {"type":"text","text":"¥268","x":10,"y":20,"width":40,"height":18,"fontSize":12,

@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>B1 reconstructed semantic fixture</title>
+<style>body{margin:0;width:390px;font:15px/1.5 system-ui,sans-serif;background:#fff;color:#172033;padding:10px} section{margin:10px 0;padding:10px;border:1px solid #ccd;border-radius:6px}</style>
+</head>
+<body>
+<h1 id="top">语义回归标题 Semantic Title</h1>
+<p><a href="#sec2">跳到第二章</a> <a href="https://example.test/external?q=1">外部链接</a> <a href="https://example.test/">示例首页</a></p>
+<section id="sec1"><h2>第一章 文本与表格</h2><p>第一段可访问文字 Alpha Beta Gamma 123。第二句中文混排用于召回对账。</p>
+<table style="border-collapse:collapse"><tr><th style="border:1px solid #888;padding:4px">名称</th><th style="border:1px solid #888;padding:4px">值</th></tr><tr><td style="border:1px solid #888;padding:4px">甲</td><td style="border:1px solid #888;padding:4px">42</td></tr></table></section>
+<section style="height:520px;background:#f4f7fb"><p>中间留白分隔区保证跨页与锚点几何</p></section>
+<section id="sec2"><h2>第二章 表单与书签</h2>
+<label>姓名 <input type="text" name="user_name" value="Lily" style="width:160px;height:24px"></label><br><br>
+<label><input type="checkbox" name="subscribe_ok" checked> 同意订阅</label><br><br>
+<label>城市 <select name="city_sel"><option value="bj">北京</option><option value="sh" selected>上海</option></select></label><br><br>
+<label><input type="password" name="user_pw" value="DO_NOT_LEAK_PW_123"> 密码框</label><br><br>
+<label><input type="radio" name="gender_grp" value="A" checked> 选项A</label><label><input type="radio" name="gender_grp" value="B"> 选项B</label>
+</section>
+<script>
+  // Verify JS canvas/text measurements exist; no external network required.
+  document.getElementById("sec1").setAttribute("data-ready", "1");
+</script>
+</body></html>

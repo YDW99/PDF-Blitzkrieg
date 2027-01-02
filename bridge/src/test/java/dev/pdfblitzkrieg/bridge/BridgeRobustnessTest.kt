@@ -36,11 +36,11 @@ class BridgeRobustnessTest {
     @Test fun malformedJsonStructuresOverRealSocketNeverReturn500() {
         val server = newServer()
         val cases = listOf(
-            """{"contract":"pdf-blitzkrieg/page-content","version":1,"meta":{"title":"x"},"pages":[[]],"resources":{}}""" to 400,
-            """{"contract":"pdf-blitzkrieg/page-content","version":1,"meta":{"title":"x"},"pages":[{"blocks":[123]}],"resources":{}}""" to 400,
-            """{"contract":"pdf-blitzkrieg/page-content","version":1,"meta":{"title":"x"},"pages":[],"resources":{"img://a":"not-object"}}""" to 400,
-            """{"contract":"pdf-blitzkrieg/page-content","version":1,"meta":{"title":"x"},"pages":[{"blocks":[{"type":"table","rows":[["数量",12]],"headerRow":true}]}],"resources":{}}""" to 400,
-            """{"contract":"pdf-blitzkrieg/page-content","version":1,"meta":{"title":"unclosed,"pages":[]""" to 400,
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"meta":{"title":"x"},"pages":[[]],"resources":{}}""" to 400,
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"meta":{"title":"x"},"pages":[{"blocks":[123]}],"resources":{}}""" to 400,
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"meta":{"title":"x"},"pages":[],"resources":{"img://a":"not-object"}}""" to 400,
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"meta":{"title":"x"},"pages":[{"blocks":[{"type":"table","rows":[["数量",12]],"headerRow":true}]}],"resources":{}}""" to 400,
+            """{"contract":"pdf-blitzkrieg/page-content","version":4,"meta":{"title":"unclosed,"pages":[]""" to 400,
         )
         for ((body, expected) in cases) {
             val response = rawHttp("POST", "/v1/generate", body.toByteArray(StandardCharsets.UTF_8), mapOf(
@@ -51,20 +51,20 @@ class BridgeRobustnessTest {
             assertTrue(response.body.isNotEmpty())
         }
         // Non-integer version types ("2" string, 2.9 float) and non-array links are client syntax errors -> 400.
-        val stringVersion = """{"contract":"pdf-blitzkrieg/page-content","version":"2","meta":{},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"a"}]}]}]}"""
+        val stringVersion = """{"contract":"pdf-blitzkrieg/page-content","version":"4","meta":{},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"a"}]}]}]}"""
         val versionResponse = rawHttp("POST", "/v1/generate", stringVersion.toByteArray(), mapOf(
             "X-Blitzkrieg-Token" to token, "Connection" to "close",
         ), server.boundPort!!)
         assertEquals("body=${versionResponse.body}", 400, versionResponse.status)
         assertTrue(versionResponse.body.contains("error"))
 
-        val linksObject = """{"contract":"pdf-blitzkrieg/page-content","version":3,"meta":{"title":"L","layout":"structured"},"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":{"bad":1}}]}],"resources":{}}"""
+        val linksObject = """{"contract":"pdf-blitzkrieg/page-content","version":4,"meta":{"title":"L","layout":"structured"},"pages":[{"blocks":[{"type":"layout","sourceWidth":390,"sourceHeight":800,"elements":[],"links":{"bad":1}}]}],"resources":{}}"""
         val linksResponse = rawHttp("POST", "/v1/generate", linksObject.toByteArray(), mapOf(
             "X-Blitzkrieg-Token" to token, "Connection" to "close",
         ), server.boundPort!!)
         assertEquals("body=${linksResponse.body}", 400, linksResponse.status)
 
-        val fractional = """{"contract":"pdf-blitzkrieg/page-content","version":2.9,"meta":{},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"a"}]}]}]}"""
+        val fractional = """{"contract":"pdf-blitzkrieg/page-content","version":4.9,"meta":{},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"a"}]}]}]}"""
         val fractionalResponse = rawHttp("POST", "/v1/generate", fractional.toByteArray(), mapOf(
             "X-Blitzkrieg-Token" to token, "Connection" to "close",
         ), server.boundPort!!)
@@ -74,7 +74,7 @@ class BridgeRobustnessTest {
     @Test fun oversizedImageOverRealSocketReturns413() {
         val server = newServer()
         val hugeData = "A".repeat(7_200_000)
-        val payload = """{"contract":"pdf-blitzkrieg/page-content","version":1,"meta":{"title":"big"},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"a"}]}]}],"resources":{"img://big":{"mime":"image/png","data":"$hugeData"}}}"""
+        val payload = """{"contract":"pdf-blitzkrieg/page-content","version":4,"meta":{"title":"big"},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"a"}]}]}],"resources":{"img://big":{"mime":"image/png","data":"$hugeData"}}}"""
         val response = rawHttp("POST", "/v1/generate", payload.toByteArray(StandardCharsets.UTF_8), mapOf(
             "X-Blitzkrieg-Token" to token, "Connection" to "close",
         ), server.boundPort!!)
@@ -261,7 +261,7 @@ class BridgeRobustnessTest {
     private fun sampleContract() = ContractParser.parse(contractJson())
 
     private fun contractJson() = """
-        {"contract":"pdf-blitzkrieg/page-content","version":1,
+        {"contract":"pdf-blitzkrieg/page-content","version":4,
          "meta":{"title":"Bridge robustness"},"pages":[{"blocks":[{"type":"paragraph","runs":[{"text":"Hello"}]}]}],"resources":{}}
     """.trimIndent()
 

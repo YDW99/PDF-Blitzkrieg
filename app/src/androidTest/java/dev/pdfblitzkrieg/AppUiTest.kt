@@ -61,17 +61,21 @@ class AppUiTest {
         }
     }
 
-    @Test fun ordinaryColdStartServesRealBridgeHealth() {
-        context.stopService(Intent(context, BridgeForegroundService::class.java))
-        eventually { assertFalse(BridgeForegroundService.running) }
+    @Test fun coldStartKeepsBridgeOffUntilManualStartThenServesV4Health() {
+        context.startService(Intent(context, BridgeForegroundService::class.java).setAction(BridgeForegroundService.ACTION_STOP))
+        eventually { assertFalse(BridgeForegroundService.running); assertTrue(BridgeForegroundService.manuallyStopped) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            Thread.sleep(1_500)
+            assertFalse("Bridge must stay off on ordinary cold start until user starts it", BridgeForegroundService.running)
+            scenario.onActivity { activity ->
+                val toggle = findButton(activity, "启动本地桥")
+                assertNotNull(toggle)
+                assertTrue(toggle!!.isShown)
+                toggle.performClick()
+            }
             eventually {
                 assertTrue(BridgeForegroundService.running)
-                scenario.onActivity { activity ->
-                    val toggle = findButton(activity, "停止本地桥")
-                    assertNotNull(toggle)
-                    assertTrue(toggle!!.isShown)
-                }
+                assertFalse(BridgeForegroundService.manuallyStopped)
             }
             val port = BridgeForegroundService.port!!
             val connection = (URL("http://127.0.0.1:$port/v1/health").openConnection() as HttpURLConnection).apply {
@@ -82,9 +86,8 @@ class AppUiTest {
                 assertEquals(200, connection.responseCode)
                 val body = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 assertTrue(body.getBoolean("ok"))
-                assertEquals(1, body.getJSONArray("contractVersions").getInt(0))
-                assertEquals(2, body.getJSONArray("contractVersions").getInt(1))
-                assertEquals(3, body.getJSONArray("contractVersions").getInt(2))
+                assertEquals(1, body.getJSONArray("contractVersions").length())
+                assertEquals(4, body.getJSONArray("contractVersions").getInt(0))
                 assertEquals(BuildConfig.VERSION_NAME, body.getString("appVersion"))
             } finally { connection.disconnect() }
         }
@@ -175,6 +178,31 @@ class AppUiTest {
             assertEquals(originalToken, TokenStore(context).token())
             onView(withText("保留原令牌启动")).inRoot(isDialog()).perform(click())
             Thread.sleep(800)
+            assertEquals(originalToken, TokenStore(context).token())
+        }
+    }
+
+    @Test fun tokenlessDeepLinkDoesNotAutoStartManuallyStoppedBridge() {
+        context.startService(Intent(context, BridgeForegroundService::class.java).setAction(BridgeForegroundService.ACTION_STOP))
+        eventually { assertFalse(BridgeForegroundService.running); assertTrue(BridgeForegroundService.manuallyStopped) }
+        ActivityScenario.launch(MainActivity::class.java, null).use { scenario ->
+            var launched: MainActivity? = null
+            scenario.onActivity { launched = it }
+            val activity = launched ?: throw AssertionError("Activity not launched")
+            val beforeSeq = activity.handledIntentSeq
+            val deepLink = Intent(Intent.ACTION_VIEW, Uri.parse("blitzkrieg://generate"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            context.startActivity(deepLink)
+            // Bounded wait until this deep link has been handled (onNewIntent -> handleIntent completed),
+            // rather than a fixed sleep that can read pre-delivery state and pass negative assertions vacuously.
+            val deadline = System.currentTimeMillis() + 5_000
+            while (activity.handledIntentSeq <= beforeSeq && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50)
+            }
+            instrumentation.waitForIdleSync()
+            assertTrue("Timed out waiting for tokenless deep link to be handled by Activity", activity.handledIntentSeq > beforeSeq)
+            assertFalse("Tokenless deep link must not auto-start a stopped bridge", BridgeForegroundService.running)
+            assertTrue(BridgeForegroundService.manuallyStopped)
             assertEquals(originalToken, TokenStore(context).token())
         }
     }

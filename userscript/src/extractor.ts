@@ -2,6 +2,8 @@
 // Copyright (c) 2026 YDW99
 import { rawRequest } from "./bridge";
 import { bestSrcset } from "./image-utils";
+import { buildDefaultEnvelope, finalizeLosses, safeSourceUrl } from "./contract-v4";
+import type { CaptureMode, ContractAttestation, CoverageClass, LossItem, ModeRiskRecord, SnapshotEnvelope } from "./contract-v4";
 
 export interface PendingImage { ref: string; url: string; widthHint: number }
 export interface PrintMeta {
@@ -11,13 +13,29 @@ export interface PrintMeta {
   pageRange: string;
 }
 
+export interface ContractMetaV4 {
+  title: string;
+  sourceUrl: string;
+  createdAt: string;
+  layout?: "structured" | "visual" | "article" | "visual-complete" | "raster";
+  print?: PrintMeta;
+  scriptVersion?: string;
+  captureMode?: CaptureMode;
+  coverageClass?: CoverageClass;
+  envelope?: SnapshotEnvelope;
+  risk?: ModeRiskRecord;
+  trustedSurface?: string;
+}
+
 export interface ExtractionResult {
   contract: {
     contract: "pdf-blitzkrieg/page-content";
-    version: 1 | 2 | 3;
-    meta: { title: string; sourceUrl: string; createdAt: string; layout?: "structured" | "visual" | "article"; print?: PrintMeta; scriptVersion?: string };
+    version: 4;
+    meta: ContractMetaV4;
     pages: { blocks: Record<string, unknown>[] }[];
     resources: Record<string, { mime: string; data: string }>;
+    losses?: LossItem[];
+    attestation?: ContractAttestation;
   };
   images: PendingImage[];
   warnings: string[];
@@ -246,6 +264,10 @@ function base64(bytes: Uint8Array): string {
 function mimeOf(bytes: Uint8Array): string {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 6) {
+    const gif = String.fromCharCode(...bytes.subarray(0, 6));
+    if (gif === "GIF87a" || gif === "GIF89a") return "image/gif";
+  }
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp") {
     const brand = String.fromCharCode(...bytes.subarray(8, 12));
@@ -328,7 +350,7 @@ function validateImage(bytes: Uint8Array, allowBrowserFormats = false): { mime: 
   if (bytes.length > 5 * 1024 * 1024) throw new Error("IMAGE_TOO_LARGE");
   const mime = mimeOf(bytes);
   const supported = ["image/png", "image/jpeg", "image/webp"];
-  if (allowBrowserFormats) supported.push("image/avif");
+  if (allowBrowserFormats) supported.push("image/avif", "image/gif");
   if (!mime || !supported.includes(mime)) throw new Error("UNSUPPORTED_IMAGE");
   return { mime, data: base64(bytes) };
 }
@@ -396,7 +418,25 @@ export async function imageResource(image: PendingImage, options: ImageResourceO
 
 interface RawResponseWithHeaders { responseHeaders?: string }
 
-export function extractDocument(document: Document, sourceUrl = document.location?.href || ""): ExtractionResult {
+/**
+ * Partition discarded article blocks into budget drops and page-cap drops without double counting:
+ * emitted === buffered + droppedByBudget and buffered >= retained, so droppedTotal = emitted - retained.
+ */
+export function computeArticleTruncationCounts(emitted: number, buffered: number, retained: number, droppedByBudget: number): {
+  droppedByBudget: number;
+  droppedByPageLimit: number;
+  droppedTotal: number;
+} {
+  const budgetDrops = Math.max(0, droppedByBudget);
+  const pageDrops = Math.max(0, buffered - retained);
+  // Conservation (when emitted === buffered + droppedByBudget): budgetDrops + pageDrops === emitted - retained.
+  const droppedTotal = budgetDrops + pageDrops;
+  return { droppedByBudget: budgetDrops, droppedByPageLimit: pageDrops, droppedTotal };
+}
+
+export function extractDocument(document: Document, sourceUrlInput?: string, options?: { interactionState?: "visible" | "expand-all" }): ExtractionResult {
+  // S1226: avoid optional chaining in default parameter (esbuild emits _a param reassignment IIFE).
+  const sourceUrl = sourceUrlInput === undefined ? ((document.location ? document.location.href : "") || "") : sourceUrlInput;
   hiddenCache = new WeakMap<Element, boolean>();
   const root = selectArticle(document);
   const blocks: Record<string, unknown>[] = [];
@@ -508,17 +548,55 @@ export function extractDocument(document: Document, sourceUrl = document.locatio
     pages.push({ blocks: blocks.slice(start, start + MAX_ARTICLE_BLOCKS_PER_PAGE) });
   }
   const retained = pages.reduce((sum, page) => sum + page.blocks.length, 0);
-  if (retained < emitted || droppedByBudget > 0) {
+  // Count each discarded block exactly once (emitted === blocks.length + droppedByBudget).
+  const { droppedByBudget: budgetDrops, droppedByPageLimit, droppedTotal } = computeArticleTruncationCounts(emitted, blocks.length, retained, droppedByBudget);
+  if (retained < emitted || droppedTotal > 0) {
     warnings.push(`正文超长已截断：原生页数/块数上限内保留前 ${retained} 个内容块（原提取 ${emitted} 块）`);
   }
   const title = root.querySelector("h1")?.textContent?.trim() || document.title.trim() || "Untitled";
+  const truncated = retained < emitted || droppedTotal > 0;
+  const losses: LossItem[] = [];
+  if (truncated) {
+    losses.push({
+      code: "CONTENT_TRUNCATED", count: Math.max(1, droppedTotal),
+      bbox: null, mechanism: "M5",
+      reason: `Article reflow truncated by native budget: retained ${retained}/${emitted} blocks (${budgetDrops} dropped by total-block budget, ${droppedByPageLimit} by page budget)`,
+      severity: "warn",
+    });
+  }
+  const safeUrl = safeSourceUrl(sourceUrl);
+  if (sourceUrl && !safeUrl) warnings.push("来源 URL 不是可安全导出的 http(s) 地址，已在契约 meta.sourceUrl 中省略（仅保留在本地页面上下文）");
   return {
     contract: {
       contract: "pdf-blitzkrieg/page-content",
-      version: 1,
-      meta: { title: title.slice(0, 300), sourceUrl, createdAt: new Date().toISOString(), layout: "article" },
+      version: 4,
+      meta: {
+        title: title.slice(0, 300), sourceUrl: safeUrl, createdAt: new Date().toISOString(), layout: "article",
+        captureMode: "article", coverageClass: "U_sem",
+        envelope: buildDefaultEnvelope({
+          strategy: "document",
+          stickyMode: "in-flow",
+          fixedMode: "once-ledger",
+          interactionState: options?.interactionState === "expand-all" ? "expand-all" : "visible",
+          finalHeightPx: 0,
+          coverageRatio: emitted > 0 ? Math.min(1, retained / emitted) : 1,
+          stopReason: truncated ? "budget" : "complete",
+          snapshotId: `article-${Math.min(retained, 99999999)}-${truncated ? 1 : 0}`,
+        }),
+      },
       pages: pages.length ? pages : [{ blocks: [] }],
       resources: {},
+      losses: finalizeLosses(losses),
+      attestation: {
+        status: losses.length ? "PARTIAL" : "NOT_RUN",
+        scope: "contract-geometry",
+        referenceRasterizer: "",
+        dpi: 0,
+        mad: null,
+        deltaGt8Ratio: null,
+        blankFallbacksAccepted: 0,
+        notes: ["Article reflow mode intentionally re-flows DOM text/headings/tables/images and does not claim source layout pixels."],
+      },
     },
     images,
     warnings,

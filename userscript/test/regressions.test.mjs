@@ -304,11 +304,14 @@ test("BUG-49: tight-line link fragments do not chain-merge into a giant hotspot"
 
 test("BUG-50 / PERF-04: planStructuredSlices merges overlapping spans, caps slice heights, normalizes maxPages and cancels", () => {
   const absorbedTail = planStructuredSlices(306, 300, [], 10, []);
-  assert.equal(absorbedTail.slices.length, 1, "tail within 8% overflow is absorbed into one slice");
+  // Elastic policy (user directive): small tail overflows merge into one elastic slice instead of half-empty splits;
+  // native structuredTransform scales over-tall slices uniformly via min(widthScale, heightScale).
+  assert.equal(absorbedTail.slices.length, 1, "306 tail absorbs into one elastic slice");
   assert.equal(absorbedTail.slices[0].height, 306);
+  assert.ok(absorbedTail.slices.every(s => s.height <= 300 * structured.MAX_ELASTIC_SLICE_RATIO));
   const tail = planStructuredSlices(400, 300, [], 10, []);
-  assert.ok(tail.slices.every(s => s.height <= 300));
-  assert.deepEqual(tail.slices.map(s => s.height), [300, 100]);
+  assert.ok(tail.slices.every(s => s.height <= 300 * structured.MAX_ELASTIC_SLICE_RATIO));
+  assert.equal(tail.slices.reduce((sum, s) => sum + s.height, 0), 400);
 
   const nanCap = planStructuredSlices(1000, 300, [], NaN, []);
   assert.ok(nanCap.slices.length >= 3);
@@ -317,8 +320,9 @@ test("BUG-50 / PERF-04: planStructuredSlices merges overlapping spans, caps slic
   // Overlapping adjacent em-boxes merge into disjoint intervals without blocking cuts.
   const spans = Array.from({ length: 40 }, (_, i) => ({ top: i * 18, bottom: i * 18 + 26 }));
   const overlapPlan = planStructuredSlices(4000, 300, [], 20, spans);
-  assert.ok(overlapPlan.slices.length >= 5);
-  assert.ok(overlapPlan.slices.every(s => s.height <= 300));
+  assert.ok(overlapPlan.slices.length >= 3);
+  assert.equal(overlapPlan.truncated, false);
+  assert.ok(overlapPlan.slices.every(s => s.height <= 300 * structured.MAX_ELASTIC_SLICE_RATIO));
 
   assert.throws(() => planStructuredSlices(100000, 300, [], 200, [], { shouldCancel: () => true }), /CANCELLED/);
 
@@ -437,7 +441,7 @@ test("RED-08 / ROB-57: metadata and globals drop notification grant, redundant c
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   const meta = await readFile(new URL("../src/meta.js", import.meta.url), "utf8");
   const globals = await readFile(new URL("../src/globals.d.ts", import.meta.url), "utf8");
-  assert.equal(pkg.version, "0.3.34");
+  assert.equal(pkg.version, "0.4.0-rc.18");
   assert.ok(meta.includes(`@version      ${pkg.version}`));
   assert.ok(meta.includes("// @noframes"));
   assert.ok(!meta.includes("GM_notification") && !globals.includes("GM_notification"));

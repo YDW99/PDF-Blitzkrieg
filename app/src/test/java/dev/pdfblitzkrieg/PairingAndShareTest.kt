@@ -38,12 +38,65 @@ class PairingAndShareTest {
         assertEquals(null, same.candidateToken)
 
         val none = decideBridgePairing(current, null)
-        assertEquals(PairingMode.START_ONLY, none.mode)
+        assertEquals(PairingMode.MANUAL_START_REQUIRED, none.mode)
+        assertFalse(none.invalidTokenProvided)
 
         val unicodeInvalid = decideBridgePairing(current, "中".repeat(40))
-        assertEquals(PairingMode.START_ONLY, unicodeInvalid.mode)
+        assertEquals(PairingMode.MANUAL_START_REQUIRED, unicodeInvalid.mode)
         assertEquals(true, unicodeInvalid.invalidTokenProvided)
         assertEquals(null, unicodeInvalid.candidateToken)
+    }
+
+    @Test fun onlyMatchingExplicitTokenStartsFromDeepLink() {
+        val current = "T".repeat(43)
+        for (raw in listOf(null, "", "short-token", "中".repeat(40), "A".repeat(31) + "\n")) {
+            val decision = decideBridgePairing(current, raw)
+            assertEquals("Tokenless or invalid token must never auto-start: $raw", PairingMode.MANUAL_START_REQUIRED, decision.mode)
+            assertEquals(null, decision.candidateToken)
+            assertEquals(raw != null, decision.invalidTokenProvided)
+        }
+        // Blank current token can never match a blank or missing token into START_ONLY either.
+        assertEquals(PairingMode.MANUAL_START_REQUIRED, decideBridgePairing("", null).mode)
+        assertEquals(PairingMode.MANUAL_START_REQUIRED, decideBridgePairing("", "").mode)
+
+        val matching = decideBridgePairing(current, current)
+        assertEquals(PairingMode.START_ONLY, matching.mode)
+        assertEquals(null, matching.candidateToken)
+        assertFalse(matching.invalidTokenProvided)
+
+        val different = decideBridgePairing(current, "U".repeat(43))
+        assertEquals(PairingMode.CONFIRM_REQUIRED, different.mode)
+        assertEquals("U".repeat(43), different.candidateToken)
+    }
+
+    @Test fun nonStartOnlyDeepLinkSuppressesForegroundAutoRestore() {
+        val current = "K".repeat(43)
+        // Non-deep-link foreground entry never suppresses recovery (policy only applies to deep links).
+        for (mode in listOf(PairingMode.START_ONLY, PairingMode.MANUAL_START_REQUIRED, PairingMode.CONFIRM_REQUIRED, null)) {
+            assertFalse(deepLinkSuppressesForegroundAutoRestore(false, mode))
+        }
+        // START_ONLY deep link explicitly starts bridge itself -> no suppression needed.
+        assertFalse(deepLinkSuppressesForegroundAutoRestore(true, PairingMode.START_ONLY))
+        // Tokenless, invalid, confirmation-pending, or undecided generate deep links suppress auto-restore.
+        for (mode in listOf(PairingMode.MANUAL_START_REQUIRED, PairingMode.CONFIRM_REQUIRED, null)) {
+            assertTrue(deepLinkSuppressesForegroundAutoRestore(true, mode))
+        }
+        assertTrue(deepLinkSuppressesForegroundAutoRestore(true, decideBridgePairing(current, null).mode))
+        assertTrue(deepLinkSuppressesForegroundAutoRestore(true, decideBridgePairing(current, "bad").mode))
+        assertFalse(deepLinkSuppressesForegroundAutoRestore(true, decideBridgePairing(current, current).mode))
+
+        // Exact #154 regression scenario: user enabled bridge earlier (manuallyStopped=false), service
+        // reclaimed, then tokenless/invalid deep link brings MainActivity to foreground -> NO auto start.
+        val tokenlessSuppressed = deepLinkSuppressesForegroundAutoRestore(true, PairingMode.MANUAL_START_REQUIRED)
+        assertFalse(
+            "Tokenless deep link must not trigger foreground auto-restore even when manuallyStopped=false",
+            shouldAutoRestoreBridgeOnForeground(bridgeRunning = false, manuallyStopped = false, deepLinkForegroundSuppressed = tokenlessSuppressed),
+        )
+        // Ordinary launcher foreground recovery when user previously enabled bridge is still allowed.
+        assertTrue(shouldAutoRestoreBridgeOnForeground(bridgeRunning = false, manuallyStopped = false, deepLinkForegroundSuppressed = false))
+        // Manual stop or already-running bridge never auto-starts regardless of suppression flag.
+        assertFalse(shouldAutoRestoreBridgeOnForeground(bridgeRunning = false, manuallyStopped = true, deepLinkForegroundSuppressed = false))
+        assertFalse(shouldAutoRestoreBridgeOnForeground(bridgeRunning = true, manuallyStopped = false, deepLinkForegroundSuppressed = false))
     }
 
     @Test fun largeSharedPayloadIsChunkedIntoBoundedPagesAndBlocks() {

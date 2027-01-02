@@ -113,22 +113,25 @@ test("v0.3.21 R1: a 23px gap between protected spans is folded into the previous
   ];
   const plan = planStructuredSlices(3000, ideal, [579, 1046, 1690, 2300, 2900], 200, spans);
   assert.ok(plan.slices.every(slice => slice.height >= 44), `no phantom slices: ${JSON.stringify(plan.slices)}`);
-  assert.deepEqual(plan.slices[0], { top: 0, height: 579 });
-  assert.equal(plan.slices[1].top, 579);
-  assert.ok(Math.abs(plan.slices[1].height - 490) < 0.01, `the 23px gap folds into the previous slice: ${JSON.stringify(plan.slices[1])}`);
-  assert.equal(plan.slices[2].top, 1069, "the following page still starts at the protected span");
+  // Elastic planner may use exact line-bottom 578 (or boundary 579) — never cut any protected span.
+  assert.ok([578, 579].includes(plan.slices[0].height), JSON.stringify(plan.slices[0]));
+  assert.equal(plan.slices[1].top, plan.slices[0].height);
+  assert.ok(plan.slices[1].top + plan.slices[1].height <= 1070, `page 2 ends before next span gap: ${JSON.stringify(plan.slices[1])}`);
+  assert.equal(plan.linesCut, 0, `protected spans not cut: ${JSON.stringify(plan.slices)}`);
   assert.equal(plan.truncated, false);
   let covered = 0;
   for (const slice of plan.slices) covered += slice.height;
   assert.ok(Math.abs(covered - 3000) < 0.01, "slices still cover the whole document exactly once");
 });
 
-test("v0.3.21 R1: normal pagination stays two pages when the tail fits the v0.3.28 final-page tolerance", () => {
+test("v0.3.21 R1 (#36): tail exceeding idealHeight is rebalanced into bounded slices without silent bottom clipping", () => {
   const ideal = 616;
   const plan = planStructuredSlices(616 * 2 + 60, ideal, [], 200, []);
-  // v0.3.28: the 60px tail folds into page 2 (676px = 1.097 ideal; native scales the slice
-  // uniformly) instead of rendering an almost-empty third page.
-  assert.deepEqual(plan.slices.map(s => Math.round(s.height)), [616, 676]);
+  // Elastic policy: [616, 676] tail is kept as two full pages (last page elastic 676 <= 1.45*ideal),
+  // and native minOf transform scales it uniformly instead of clipping the bottom 60px.
+  assert.deepEqual(plan.slices.map(s => s.height), [616, 676]);
+  assert.ok(plan.slices.every(s => s.height <= ideal * structured.MAX_ELASTIC_SLICE_RATIO));
+  assert.equal(plan.slices.reduce((sum, s) => sum + s.height, 0), 616 * 2 + 60);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -356,7 +359,7 @@ test("v0.3.21 R3: Workflow turns pending placeholders into a user-visible warnin
     });
     const out = await wf.loadContract();
     assert.ok(out.warnings.some(w => w === "检测到 1 处未水合占位符（示例：[popover:]），站点脚本可能未加载完成，建议刷新网页后重新生成"), JSON.stringify(out.warnings));
-    assert.equal(out.contract.meta.scriptVersion, "0.3.34");
+    assert.equal(out.contract.meta.scriptVersion, "0.4.0-rc.18");
   } finally {
     delete globalThis.GM_getValue;
     delete globalThis.GM_setValue;

@@ -20,10 +20,14 @@ internal class PagePreparer(
     private val memoryBudgetBytes: Long = 64L * 1024 * 1024,
 ) {
 
-    fun prepare(index: Int, content: PageContent, resources: Map<String, ImageResource>): PreparedChunk {
+    fun prepare(
+        index: Int,
+        content: PageContent,
+        resources: Map<String, ImageResource>,
+        version: Int = 4,
+    ): PreparedChunk {
         cancellation.throwIfCancelled()
         content.blocks.forEach { block ->
-            val version = if (block is Block.Layout && (block.links.isNotEmpty() || block.destinations.isNotEmpty())) 3 else 2
             validateBlock(block, resources, version)
         }
         val builder = LayoutBuilder(content, resources)
@@ -50,6 +54,8 @@ internal class PagePreparer(
         private var ops = mutableListOf<DrawOp>()
         private var pageLinks = listOf<PreparedLink>()
         private var pageDestinations = listOf<PreparedDestination>()
+        private var pageOutlines = listOf<PreparedOutline>()
+        private var pageFormFields = listOf<PreparedFormField>()
         private var y = geometry.contentTop
         private val fullHeight = geometry.contentHeight
         private val decodedBitmaps = LinkedHashMap<String, Bitmap>()
@@ -61,12 +67,19 @@ internal class PagePreparer(
                 content.blocks.forEach { block ->
                     cancellation.throwIfCancelled()
                     when (block) {
-                        is Block.Heading -> addText(Block.Paragraph(listOf(TextRun(
-                            block.text,
-                            bold = true,
-                            size = when (block.level) { 1 -> 28f; 2 -> 23f; 3 -> 19f; else -> 17f },
-                            color = "#0f172a",
-                        ))), spaceAfter = if (block.level <= 2) 16 else 11)
+                        is Block.Heading -> {
+                            val headingSize = when (block.level) { 1 -> 28f; 2 -> 23f; 3 -> 19f; else -> 17f }
+                            val runs = listOf(TextRun(block.text, bold = true, size = headingSize, color = "#0f172a"))
+                            val probe = textLayout(runs, geometry.contentWidth.toInt())
+                            val firstLineHeight: Float = if (probe.lineCount > 0) {
+                                (probe.getLineBottom(0) - probe.getLineTop(0)).toFloat()
+                            } else headingSize
+                            if (y + firstLineHeight > geometry.contentBottom && y > geometry.contentTop) newPage()
+                            pageOutlines = pageOutlines + PreparedOutline(
+                                block.level, truncateUtf16Safe(block.text, Limits.MAX_OUTLINE_TITLE_CHARS), y,
+                            )
+                            addText(Block.Paragraph(runs), spaceAfter = if (block.level <= 2) 16 else 11)
+                        }
                         is Block.Paragraph -> addText(block)
                         is Block.Image -> addImage(block)
                         is Block.Table -> addTable(block)
@@ -190,10 +203,15 @@ internal class PagePreparer(
 
         private fun addLayout(layout: Block.Layout) {
             if (ops.isNotEmpty() || y != geometry.contentTop ||
-                pageLinks.isNotEmpty() || pageDestinations.isNotEmpty()) {
+                pageLinks.isNotEmpty() || pageDestinations.isNotEmpty() ||
+                pageOutlines.isNotEmpty() || pageFormFields.isNotEmpty()) {
                 newPage()
             }
-            layout.elements.forEach { element ->
+            // underlayText elements are semantic overlay text intentionally drawn beneath opaque
+            // raster frames (W6): pixels remain pure raster while PDF text stays extractable.
+            val underlay = layout.elements.filter { (it as? LayoutElement.Text)?.underlayText == true }
+            val visible = layout.elements.filterNot { (it as? LayoutElement.Text)?.underlayText == true }
+            (underlay + visible).forEach { element ->
                 cancellation.throwIfCancelled()
                 when (element) {
                     is LayoutElement.Text -> ops += StructuredTextOp(
@@ -211,6 +229,8 @@ internal class PagePreparer(
             val metadata = prepareStructuredLinkMetadata(layout, geometry)
             pageLinks = metadata.first
             pageDestinations = metadata.second
+            pageOutlines = prepareLayoutOutlineMetadata(layout, geometry)
+            pageFormFields = prepareLayoutFormMetadata(layout, geometry)
             // One source slice maps to one output page; never collapse destination-only slices.
             finishPage(force = true)
         }
@@ -288,11 +308,14 @@ internal class PagePreparer(
         }
 
         private fun finishPage(force: Boolean = false) {
-            if (!force && ops.isEmpty() && pageLinks.isEmpty() && pageDestinations.isEmpty() && pages.isNotEmpty()) {
+            if (!force && ops.isEmpty() && pageLinks.isEmpty() && pageDestinations.isEmpty() &&
+                pageOutlines.isEmpty() && pageFormFields.isEmpty() && pages.isNotEmpty()) {
                 resetPageState()
                 return
             }
-            pages += PreparedPage(ops, pageEstimatedBytes(ops), pageLinks, pageDestinations)
+            pages += PreparedPage(
+                ops, pageEstimatedBytes(ops), pageLinks, pageDestinations, pageOutlines, pageFormFields,
+            )
             resetPageState()
         }
 
@@ -300,11 +323,13 @@ internal class PagePreparer(
             ops = mutableListOf()
             pageLinks = emptyList()
             pageDestinations = emptyList()
+            pageOutlines = emptyList()
+            pageFormFields = emptyList()
             y = geometry.contentTop
         }
 
         fun close() {
-            PreparedPage(ops, 0L, pageLinks, pageDestinations).close()
+            PreparedPage(ops, 0L, pageLinks, pageDestinations, pageOutlines, pageFormFields).close()
             pages.forEach { it.close() }
             decodedBitmaps.values.forEach { if (!it.isRecycled) it.recycle() }
             decodedBitmaps.clear()

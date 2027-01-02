@@ -38,7 +38,8 @@ class ContractParityTest {
                 throw AssertionError("Contract parity fixture failed ContractParser.parse: ${file.name}", error)
             }
             assertTrue("Fixture ${file.name} must have positive page count", contract.pages.isNotEmpty())
-            assertTrue(contract.version in ContractParser.SUPPORTED_VERSIONS)
+            assertEquals(4, contract.version)
+            assertEquals(setOf(4), ContractParser.SUPPORTED_VERSIONS)
 
             // Independently count link/fragment entries in the raw JSON to prove none are dropped.
             val root = JSONObject(text)

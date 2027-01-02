@@ -35,7 +35,14 @@ URI_ALLOWED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 
 
 def find_chromium():
-    for candidate in sorted(glob.glob("/opt/ms-playwright/chromium-*/chrome-linux*/chrome"), reverse=True):
+    env_path = os.environ.get("CHROMIUM_PATH")
+    if env_path and os.path.isfile(env_path) and os.access(env_path, os.X_OK):
+        return env_path
+    candidates = (
+        sorted(glob.glob("/root/.cache/puppeteer/chrome/*/chrome-linux*/chrome"), reverse=True)
+        + sorted(glob.glob("/opt/ms-playwright/chromium-*/chrome-linux*/chrome"), reverse=True)
+    )
+    for candidate in candidates:
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     return "/usr/bin/chromium"
@@ -189,8 +196,8 @@ async ({ kind, html, printSpec, pngUrls }) => {
   const materialize = async (ex) => {
     for (const img of ex.images) {
       try {
-        let res = await api.imageResource(img, { allowBrowserFormats: ex.contract.version >= 2 });
-        if (ex.contract.version >= 2) res = await api.normalizeImageResource(document, res, {});
+        let res = await api.imageResource(img, { allowBrowserFormats: ex.contract.version === 4 });
+        if (ex.contract.version === 4) res = await api.normalizeImageResource(document, res, {});
         if (!["image/png", "image/jpeg", "image/webp"].includes(res.mime)) throw new Error("BAD_MIME");
         ex.contract.resources[img.ref] = { mime: res.mime, data: res.data };
       } catch (error) {
@@ -234,7 +241,10 @@ def validate_contract(contract, name):
     check(isinstance(contract, dict), f"{name}: contract is object")
     check(contract.get("contract") == "pdf-blitzkrieg/page-content", f"{name}: contract name")
     version = contract.get("version")
-    check(version in (1, 2, 3), f"{name}: version {version}")
+    check(version == 4, f"{name}: version {version} must be 4")
+    meta = contract.get("meta") or {}
+    check(bool(meta.get("envelope")) and "captureMode" in meta and "coverageClass" in meta, f"{name}: v4 meta envelope/captureMode/coverageClass required")
+    check(isinstance(contract.get("losses"), list), f"{name}: losses array required")
     resources = contract.get("resources") or {}
     for ref, item in resources.items():
         check(ref.startswith("img://"), f"{name}: bad image ref {ref}")
@@ -312,7 +322,7 @@ def validate_contract(contract, name):
                         check(1 <= e["fontSize"] <= 512 and COLOR_RE.match(e["color"]), f"{name}: layout font/color")
                     elif e["type"] == "image":
                         check(e["ref"] in resources, f"{name}: layout image resource exists")
-                        check(e["role"] in ("image", "icon", "fallback") and e["fit"] in ("fill", "cover", "contain"), f"{name}: image role/fit")
+                        check(e["role"] in ("image", "icon", "fallback", "raster") and e["fit"] in ("fill", "cover", "contain"), f"{name}: image role/fit")
                         check(0 <= e.get("radius", 0) <= 2_000_000, f"{name}: image radius")
                     elif e["type"] == "rect":
                         check(e.get("fill") is not None or e.get("stroke") is not None, f"{name}: rect fill/stroke")
@@ -442,7 +452,7 @@ def main():
     all_uris = []
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(executable_path=find_chromium(), args=["--no-sandbox"])
+            browser = p.chromium.launch(executable_path=find_chromium(), args=["--no-sandbox", "--disable-dev-shm-usage"])
             scenarios = [
                 ("structured-bilibili-like.json", "structured", None, default_print, "fixture.html"),
                 ("structured-rich-landscape.json", "structured", rich_structured_html(png_urls), landscape_a4, None),

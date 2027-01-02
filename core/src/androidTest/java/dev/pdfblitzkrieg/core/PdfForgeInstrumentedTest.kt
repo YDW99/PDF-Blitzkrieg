@@ -110,8 +110,8 @@ class PdfForgeInstrumentedTest {
                 }
             } finally { bitmap.recycle() }
         }
-        val layout = Block.Layout(390f, 800f, listOf(
-            LayoutElement.Rect(0f, 0f, 390f, 800f, fill = "#FFFFFFFF"),
+        val layout = Block.Layout(390f, 560f, listOf(
+            LayoutElement.Rect(0f, 0f, 390f, 560f, fill = "#FFFFFFFF"),
             LayoutElement.Rect(12f, 12f, 180f, 120f, fill = "#FFEEF4FF", stroke = "#FF173D7A", strokeWidth = 2f, radius = 8f),
             LayoutElement.Text("结构化文本可选择", 20f, 24f, 150f, 24f, 16f, bold = true, color = "#FF172033"),
             LayoutElement.Text("Selectable structured English", 20f, 58f, 160f, 22f, 14f, color = "#FF172033"),
@@ -123,7 +123,7 @@ class PdfForgeInstrumentedTest {
             mapOf(
                 "img://structured-photo" to resource(8, 8, Color.RED),
                 "img://structured-icon" to resource(12, 12, Color.GREEN),
-            ), version = 2,
+            ), version = 4,
         )
         val file = File(context.getExternalFilesDir(null), "acceptance/structured-elements.pdf").apply { parentFile?.mkdirs() }
         file.outputStream().use { output ->
@@ -172,7 +172,7 @@ class PdfForgeInstrumentedTest {
             destinations: List<LayoutDestination> = emptyList(),
         ) = PageContent(listOf(Block.Layout(
             sourceWidth = 100f,
-            sourceHeight = 100f,
+            sourceHeight = 60f,
             elements = listOf(LayoutElement.Rect(0f, 0f, 100f, 100f, fill = "#FFFFFFFF"),
                 LayoutElement.Text("Physical page $index", 5f, 5f, 60f, 12f, 10f)),
             links = links,
@@ -197,7 +197,7 @@ class PdfForgeInstrumentedTest {
                 sourcePage(3, links = listOf(removedInternal), destinations = listOf(LayoutDestination("end", 50f))),
             ),
             emptyMap(),
-            version = 3,
+            version = 4,
         )
         val file = File(context.getExternalFilesDir(null), "acceptance/geometry-page-range-links.pdf")
             .apply { parentFile?.mkdirs() }
@@ -304,7 +304,7 @@ class PdfForgeInstrumentedTest {
                 listOf(LayoutElement.Text(text, 10f, 10f, 200f, 24f, 14f)),
             )))),
             emptyMap(),
-            version = 2,
+            version = 4,
         )
         try {
             ByteArrayOutputStream().use { output ->
@@ -321,6 +321,127 @@ class PdfForgeInstrumentedTest {
             assertEquals(1, stats.pages)
             assertTrue(stats.sizeBytes > 100)
         }
+        assertEquals(0, RenderTaskRegistry.size())
+    }
+
+    @Test fun defaultOptionsHeadingsOnlyWritesOutlinesAndCleansWorkDirectory() {
+        val contract = PageContentContract(
+            Meta("Default headings"),
+            listOf(PageContent(listOf(
+                Block.Heading(1, "Default Chapter"),
+                Block.Paragraph(listOf(TextRun("Plain body"))),
+                Block.Heading(2, "Default Section"),
+            ))),
+            emptyMap(),
+        )
+        val before = context.cacheDir.list()?.filter { it.startsWith("pdf-blitzkrieg-work-") }?.toSet().orEmpty()
+        val file = File(context.getExternalFilesDir(null), "acceptance/default-headings.pdf")
+        file.parentFile?.mkdirs()
+        val stats = file.outputStream().use { output ->
+            PdfForge.generate(contract, output, options = GenerationOptions())
+        }
+        assertEquals(1, stats.pages)
+        assertEquals(2, stats.outlines)
+        assertTrue(stats.sizeBytes > 100L)
+
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context)
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(file).use { doc ->
+            assertEquals(1, doc.numberOfPages)
+            val root = doc.documentCatalog.documentOutline
+            assertTrue(root != null && root.hasChildren())
+            val topItems = root!!.children().toList()
+            assertEquals(1, topItems.size)
+            assertEquals("Default Chapter", topItems[0].title)
+            assertEquals("Default Section", topItems[0].children().toList().single().title)
+        }
+        val renderer = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+        assertEquals(1, renderer.pageCount)
+        renderer.close()
+        val after = context.cacheDir.list()?.filter { it.startsWith("pdf-blitzkrieg-work-") }?.toSet().orEmpty()
+        assertEquals(before, after)
+        assertEquals(0, RenderTaskRegistry.size())
+    }
+
+    @Test fun defaultOptionsLinksAndFormsAlsoCompletePostProcess() {
+        val layout = Block.Layout(
+            390f, 560f,
+            listOf(LayoutElement.Text("English link and form", 10f, 10f, 160f, 20f, 14f)),
+            links = listOf(LayoutLink(
+                listOf(SourceRect(10f, 10f, 160f, 20f)), LayoutAction.Uri("https://example.test/default"), "link",
+            )),
+            headings = listOf(LayoutHeading(1, "Default Layout Outline", 10f)),
+            formFields = listOf(LayoutFormField(
+                "user.name", "text", "alice", emptyList(), SourceRect(10f, 60f, 140f, 24f),
+            )),
+        )
+        val contract = PageContentContract(Meta("Default links forms"), listOf(PageContent(listOf(layout))), emptyMap())
+        val file = File(context.getExternalFilesDir(null), "acceptance/default-links-forms.pdf")
+        file.parentFile?.mkdirs()
+        val stats = file.outputStream().use { output ->
+            PdfForge.generate(contract, output)
+        }
+        assertEquals(1, stats.pages)
+        assertEquals(1, stats.linkAnnotations)
+        assertEquals(1, stats.outlines)
+        assertEquals(1, stats.formFields)
+
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context)
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(file).use { doc ->
+            assertEquals(1, doc.numberOfPages)
+            assertEquals(1, doc.getPage(0).annotations.filterIsInstance<
+                com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink>().size)
+            assertEquals("Default Layout Outline", doc.documentCatalog.documentOutline!!.children().toList().single().title)
+            assertEquals("alice", doc.documentCatalog.acroForm!!.fields.single { it.partialName == "user_name" }.getValueAsString())
+        }
+        assertEquals(0, RenderTaskRegistry.size())
+    }
+
+    @Test fun surrogateBoundaryHeadingAndOverTallLayoutGenerateCompletePdf() {
+        val title = "a".repeat(299) + "😀"
+        val tallLayout = Block.Layout(
+            390f, 2000f,
+            listOf(
+                LayoutElement.Rect(0f, 1950f, 200f, 40f, fill = "#FF0000"),
+                LayoutElement.Text("Bottom text", 10f, 1955f, 100f, 20f, 14f),
+            ),
+        )
+        val contract = PageContentContract(
+            Meta("Surrogate and tall slice"),
+            listOf(
+                PageContent(listOf(Block.Heading(1, title))),
+                PageContent(listOf(tallLayout)),
+            ),
+            emptyMap(),
+        )
+        val file = File(context.getExternalFilesDir(null), "acceptance/surrogate-tall.pdf")
+        file.parentFile?.mkdirs()
+        val stats = file.outputStream().use { output -> PdfForge.generate(contract, output) }
+        assertEquals(2, stats.pages)
+        assertEquals(1, stats.outlines)
+
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context)
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(file).use { doc ->
+            assertEquals(2, doc.numberOfPages)
+            assertEquals("a".repeat(299), doc.documentCatalog.documentOutline!!.children().toList().single().title)
+        }
+        val geometry = PageGeometry.from(contract.meta.print)
+        val renderer = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+        try {
+            assertEquals(2, renderer.pageCount)
+            val page = renderer.openPage(1)
+            try {
+                val bitmap = Bitmap.createBitmap(geometry.pageWidth, geometry.pageHeight, Bitmap.Config.ARGB_8888)
+                try {
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    val scale = geometry.contentHeight / 2000f
+                    val left = geometry.contentLeft + (geometry.contentWidth - 390f * scale) / 2f
+                    val probeX = (left + 150f * scale).roundToInt()
+                    val probeY = (geometry.contentTop + 1970f * scale).roundToInt()
+                    assertEquals("Over-tall slice bottom rect must render on PDF page 2",
+                        Color.RED, bitmap.getPixel(probeX, probeY))
+                } finally { bitmap.recycle() }
+            } finally { page.close() }
+        } finally { renderer.close() }
         assertEquals(0, RenderTaskRegistry.size())
     }
 

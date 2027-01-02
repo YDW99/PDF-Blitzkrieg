@@ -3,6 +3,7 @@
 package dev.pdfblitzkrieg.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -57,8 +58,6 @@ class DirectLinkValidationTest {
             "file:///sdcard/a" to "Unsupported",
             "content://downloads/a" to "Unsupported",
             "intent://scan" to "Unsupported",
-            "mailto:test@example.com" to "Unsupported",
-            "tel:+1234567890" to "Unsupported",
         )
         dangerous.forEach { (uri, expected) ->
             val contract = PageContentContract(
@@ -67,9 +66,31 @@ class DirectLinkValidationTest {
                     LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.Uri(uri))
                 ))))),
                 resources = emptyMap(),
-                version = 3,
+                version = 4,
             )
             assertRejects(contract, expected)
+        }
+    }
+
+    @Test fun mailtoAndTelLinkActionsAreAcceptedWhileInjectedFormsAreRejected() {
+        val valid = listOf(
+            "https://www.google.com/maps/place/Bentonville,%20AR",
+            "mailto:hello@example.com",
+            "mailto:hello@example.com?subject=Hello%20World",
+            "tel:+18005550100",
+            "tel:+1-800-555-0100",
+        )
+        valid.forEach { uri -> validateLinkAction(LayoutAction.Uri(uri)) }
+        val invalid = listOf(
+            "mailto:hello@example.com?subject=a%0D%0ABcc:x@y.com",
+            "mailto:not-an-email",
+            "tel:1800%201234",
+            "tel:+123456789012345678901234567890123456789012345",
+            "mailto:test@example.com#frag",
+            "https://",
+        )
+        invalid.forEach { uri ->
+            assertThrows(ContractException::class.java) { validateLinkAction(LayoutAction.Uri(uri)) }
         }
     }
 
@@ -82,7 +103,7 @@ class DirectLinkValidationTest {
                     LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.Uri(uri))
                 ))))),
                 resources = emptyMap(),
-                version = 3,
+                version = 4,
             )
             assertRejects(contract, "Unsupported")
         }
@@ -95,7 +116,7 @@ class DirectLinkValidationTest {
                 LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.Uri("https://example.test/\u0001bad"))
             ))))),
             resources = emptyMap(),
-            version = 3,
+            version = 4,
         )
         assertRejects(contract, "Invalid")
     }
@@ -107,7 +128,7 @@ class DirectLinkValidationTest {
                 LayoutLink(listOf(SourceRect(1f, 1f, 20f, 10f)), LayoutAction.GoTo("missing"))
             ))))),
             resources = emptyMap(),
-            version = 3,
+            version = 4,
         )
         assertRejects(contract, "Missing")
     }
@@ -120,7 +141,7 @@ class DirectLinkValidationTest {
                 PageContent(listOf(layout(destinations = listOf(LayoutDestination("same", 20f))))),
             ),
             resources = emptyMap(),
-            version = 3,
+            version = 4,
         )
         assertRejects(contract, "Duplicate")
     }
@@ -147,7 +168,7 @@ class DirectLinkValidationTest {
                 PageContent(listOf(layout(links = pageLink)))
             },
             resources = emptyMap(),
-            version = 3,
+            version = 4,
         )
         assertRejects(contract, "Too many")
     }
@@ -170,7 +191,7 @@ class DirectLinkValidationTest {
                 PageContent(listOf(layout(destinations = pageDest)))
             },
             resources = emptyMap(),
-            version = 3,
+            version = 4,
         )
         assertRejects(contract, "Too many")
     }
@@ -189,8 +210,8 @@ class DirectLinkValidationTest {
         )
     }
 
-    @Test fun directKotlinCallerRejectsLinksInV1AndV2() {
-        listOf(1, 2).forEach { version ->
+    @Test fun legacyVersionsRejectedBeforeLinkValidation() {
+        listOf(1, 2, 3).forEach { version ->
             val contract = PageContentContract(
                 meta = Meta("Direct"),
                 pages = listOf(PageContent(listOf(layout(links = listOf(
@@ -199,25 +220,31 @@ class DirectLinkValidationTest {
                 resources = emptyMap(),
                 version = version,
             )
-            assertRejects(contract, "require contract v3")
+            try {
+                validateContractLinks(contract)
+                fail("Legacy version $version must be rejected")
+            } catch (error: UnsupportedContractVersion) {
+                assertEquals(version, error.requested)
+                assertTrue(error.message!!.contains("upgrade", ignoreCase = true))
+            }
         }
     }
 
-    @Test fun v2LayoutWithoutLinksPassesValidation() {
+    @Test fun v4LayoutWithoutLinksPassesValidation() {
         val contract = PageContentContract(
             meta = Meta("Direct"),
             pages = listOf(PageContent(listOf(
                 Block.Layout(390f, 800f, listOf(LayoutElement.Text("text", 10f, 10f, 100f, 20f, 14f)))
             ))),
             resources = emptyMap(),
-            version = 2,
+            version = 4,
         )
         // Should not throw
         validateContractLinks(contract)
         validateContract(contract)
     }
 
-    @Test fun v1LayoutIsRejectedEvenWithoutLinks() {
+    @Test fun v1LayoutIsRejectedWithUpgradePrompt() {
         val contract = PageContentContract(
             meta = Meta("Direct"),
             pages = listOf(PageContent(listOf(
@@ -228,16 +255,18 @@ class DirectLinkValidationTest {
         )
         try {
             validateContract(contract)
-            fail("v1 must reject Block.Layout even without links")
-        } catch (_: ContractException) { }
+            fail("v1 must be rejected")
+        } catch (error: UnsupportedContractVersion) {
+            assertTrue(error.message!!.contains("upgrade", ignoreCase = true))
+        }
     }
 
-    @Test fun v3WithEmptyLinksAndDestinationsPasses() {
+    @Test fun v4WithEmptyLinksAndDestinationsPasses() {
         val contract = PageContentContract(
             meta = Meta("Direct"),
             pages = listOf(PageContent(listOf(layout()))),
             resources = emptyMap(),
-            version = 3,
+            version = 4,
         )
         validateContractLinks(contract)
     }
@@ -317,7 +346,7 @@ class DirectLinkValidationTest {
                 PageContent(listOf(destLayout)),
             ),
             resources = emptyMap(),
-            version = 3,
+            version = 4,
         )
         // Should not throw - destination exists on page 2
         validateContractLinks(contract)

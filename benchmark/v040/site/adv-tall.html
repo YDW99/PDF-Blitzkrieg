@@ -1,0 +1,25 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>A7 adv-tall reconstructed</title>
+<style>
+  html, body { margin:0; padding:0; width:390px; height:32016px; }
+  body {
+    /* Continuous non-uniform bands with zero blank gaps so blank-row cuts are impossible. */
+    background: repeating-linear-gradient(90deg, #1d4ed8 0px, #be123c 120px, #7c3aed 240px, #0f766e 360px, #1d4ed8 480px);
+    font:14px/1.4 system-ui,sans-serif; color:#ffffff;
+  }
+  .band-label { position:absolute; left:12px; background:rgba(0,0,0,0.55); padding:2px 8px; border-radius:3px; }
+</style></head>
+<body>
+<script>
+  for (let y = 8; y < 32016; y += 480) {
+    const d = document.createElement("div");
+    d.className = "band-label";
+    d.style.top = y + "px";
+    d.textContent = `Tall marker y=${y} 超长页标记`;
+    document.body.appendChild(d);
+  }
+</script>
+</body></html>

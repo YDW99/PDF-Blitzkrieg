@@ -17,12 +17,15 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import dev.pdfblitzkrieg.bridge.AuditRecordStore
 import dev.pdfblitzkrieg.bridge.BridgeServer
+import dev.pdfblitzkrieg.bridge.JobStore
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 class BridgeForegroundService : Service() {
     private var server: BridgeServer? = null
+    private var auditStore: AuditRecordStore? = null
     private val serviceExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "blitzkrieg-bridge-service").apply { isDaemon = true }
     }
@@ -31,6 +34,8 @@ class BridgeForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        auditStore = runCatching { AuditRecordStore(java.io.File(filesDir, "audit")) }.getOrNull()
+        auditStore?.record("bridge_service_created")
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "本地 PDF 桥", NotificationManager.IMPORTANCE_LOW))
     }
@@ -72,11 +77,20 @@ class BridgeForegroundService : Service() {
                     return@execute
                 }
                 val tokens = TokenStore(applicationContext)
+                val audit = auditStore
                 val bridge = BridgeServer(
                     BuildConfig.VERSION_NAME, tokens::token, OutputStore(applicationContext),
                     visualTextAssets = applicationContext.assets,
                     linkContext = applicationContext,
                     temporaryDirectory = cacheDir,
+                    jobStore = JobStore(
+                        OutputStore(applicationContext),
+                        visualTextAssets = applicationContext.assets,
+                        linkContext = applicationContext,
+                        temporaryDirectory = cacheDir,
+                        auditStore = audit,
+                    ),
+                    auditStore = audit,
                 )
                 try {
                     bridge.start()
@@ -100,15 +114,18 @@ class BridgeForegroundService : Service() {
                     activeServer = bridge
                     lastError = null
                 }
+                auditStore?.record("bridge_service_started", mapOf("port" to (bridge.boundPort ?: 0)))
                 updateNotification("运行中 · 127.0.0.1:${bridge.boundPort}")
             } catch (error: Throwable) {
                 synchronized(stateLock) {
                     startInFlight = false
-                    lastError = error.message ?: error.javaClass.simpleName
+                    // #154: a failed bridge bind/start must never leave manual=false auto-resume armed.
+                    manuallyStopped = true
+                    lastError = "本地桥启动失败（错误类别 ${error.javaClass.simpleName}），请确认无其他实例占用端口"
                     if (activeServer === server) activeServer = null
                     server = null
                 }
-                updateNotification("启动失败：$lastError")
+                updateNotification("本地桥启动失败，请打开 App 重试")
                 Handler(Looper.getMainLooper()).post { if (!isDestroyedCompat) stopSelf() }
             }
         }
@@ -126,8 +143,8 @@ class BridgeForegroundService : Service() {
                 startForeground(ID, notification)
             }
         } catch (error: Exception) {
-            Log.e(TAG, "startForeground failed", error)
-            lastError = error.message ?: error.javaClass.simpleName
+            Log.e(TAG, "startForeground failed code=" + error.javaClass.simpleName)
+            lastError = "前台服务受限（${error.javaClass.simpleName}），请打开 App 后重试"
         }
     }
 
@@ -135,7 +152,7 @@ class BridgeForegroundService : Service() {
         try {
             getSystemService(NotificationManager::class.java).notify(ID, notification(text))
         } catch (error: Throwable) {
-            Log.w(TAG, "notification update failed", error)
+            Log.w(TAG, "notification update failed code=" + error.javaClass.simpleName)
         }
     }
 
@@ -165,6 +182,7 @@ class BridgeForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        auditStore?.record("bridge_service_stopped")
         isDestroyedCompat = true
         generation.incrementAndGet()
         val oldServer: BridgeServer?
@@ -192,7 +210,8 @@ class BridgeForegroundService : Service() {
 
         @Volatile var activeServer: BridgeServer? = null; private set
         @Volatile var lastError: String? = null; private set
-        @Volatile var manuallyStopped: Boolean = false; private set
+        /** W17: local bridge is opt-in and stays off by default until explicitly started by the user. */
+        @Volatile var manuallyStopped: Boolean = true; private set
         @Volatile private var startInFlight: Boolean = false
         val port: Int? get() = activeServer?.boundPort
         val running: Boolean get() = activeServer?.isRunning == true
@@ -202,8 +221,10 @@ class BridgeForegroundService : Service() {
             try {
                 context.startForegroundService(intent)
             } catch (error: Exception) {
+                // #154: rejected foreground-service start resets manuallyStopped to default-off state.
+                manuallyStopped = true
                 lastError = "系统限制了后台启动，请打开 App 后点击「启动本地桥」（${error.javaClass.simpleName}）"
-                Log.w(TAG, "startForegroundService rejected: ${error.javaClass.simpleName}: ${error.message}")
+                Log.w(TAG, "startForegroundService rejected: ${error.javaClass.simpleName}")
                 Handler(Looper.getMainLooper()).post {
                     try {
                         Toast.makeText(context.applicationContext, lastError, Toast.LENGTH_LONG).show()

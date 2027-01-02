@@ -1,0 +1,42 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>A6 adv-infinite reconstructed</title>
+<style>body{margin:0;width:390px;font:14px/1.35 system-ui,sans-serif;background:#fff;color:#111} .item{height:92px;margin:0 8px 6px;padding:6px;border:1px solid #ccd;box-sizing:border-box;background:#f8fbff}</style>
+</head>
+<body>
+<h1 style="margin:6px 8px;font-size:20px">A6 无限滚动（A6 重建）</h1>
+<div id="feed"></div>
+<div id="feedMeta" style="padding:6px">loaded items</div>
+<script>
+  const feed = document.getElementById("feed");
+  let count = 0;
+  let appends = 0;
+  let lastAppendAt = 0;
+  function addBatch(n) {
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < n; i++) {
+      count++;
+      const d = document.createElement("div");
+      d.className = "item";
+      d.textContent = `动态追加条目 #${count} infinite feed item ${count}`;
+      frag.appendChild(d);
+    }
+    feed.appendChild(frag);
+    appends++;
+    document.getElementById("feedMeta").textContent = `items=${count} batches=${appends}`;
+  }
+  addBatch(24); // initial 24 items (v4 baseline signature: 24 -> 84 in baseline)
+  window.__feedStats = () => ({ count, appends, height: document.documentElement.scrollHeight });
+  window.addEventListener("scroll", () => {
+    const now = performance.now();
+    if (count < 1200 && now - lastAppendAt > 15) {
+      lastAppendAt = now;
+      // Append enough content per scroll tick to grow faster than the scroll traversal,
+      // guaranteeing the default H_cap=20000px document envelope is genuinely exercised.
+      addBatch(6);
+    }
+  }, { passive: true });
+</script>
+</body></html>

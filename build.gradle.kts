@@ -62,3 +62,8 @@ tasks.register("licensesCheck") {
     description = "Checks that every resolved dependency license is permitted by .license-policy.yaml"
     dependsOn("checkLicense")
 }
+allprojects {
+    dependencyLocking {
+        lockAllConfigurations()
+    }
+}

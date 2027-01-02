@@ -33,6 +33,9 @@ class GenerationBusyException(message: String) : IllegalStateException(message)
 class OutputStore(
     private val context: Context,
     private val useMediaStore: Boolean = Build.VERSION.SDK_INT >= 29,
+    private val fileUriResolver: (Context, File) -> Uri = { ctx, file ->
+        FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+    },
 ) : OutputProvider {
     override fun create(title: String): OutputTransaction {
         // Throttled, non-blocking orphan scan outside operationLock.
@@ -139,10 +142,22 @@ class OutputStore(
             override fun commit(stats: GenerationStats): OutputResult {
                 if (finished) throw IllegalStateException("Output transaction is already finished")
                 if (!partial.renameTo(file)) throw IllegalStateException("Cannot finalize PDF output")
+                // Resolve the shareable URI BEFORE entering the irreversible finished state: if
+                // FileProvider rejects the file, delete the renamed artifact, unregister it and
+                // release the generation permit so abort()/cleanup cannot leak an untracked PDF.
+                val uri: Uri = try {
+                    fileUriResolver(context, file)
+                } catch (error: Throwable) {
+                    try { outputStream.close() } catch (_: Throwable) { }
+                    try { file.delete() } catch (_: Throwable) { }
+                    finished = true
+                    unregister(id)
+                    releasePermitOnce(released)
+                    throw error
+                }
                 finished = true
                 unregister(id)
                 releasePermitOnce(released)
-                val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 return OutputResult(uri.toString(), stats.sizeBytes, stats.durationMs, stats.pages)
             }
             override fun abort() {

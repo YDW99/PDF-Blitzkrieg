@@ -55,6 +55,8 @@ object PdfWorkRegistry {
 internal data class WrittenPage(
     val links: List<PreparedLink>,
     val destinations: List<PreparedDestination>,
+    val outlines: List<PreparedOutline> = emptyList(),
+    val formFields: List<PreparedFormField> = emptyList(),
 )
 
 internal data class LinkWriteResult(val annotations: Int, val destinations: Int)
@@ -88,14 +90,14 @@ internal object PdfLinkPostProcessor {
         nativePdf: File,
         linkedPdf: File,
         inputPages: List<WrittenPage>,
-        context: Context,
+        context: Context?,
         workDirectory: File,
         cancellation: CancellationToken,
         geometry: PageGeometry = PageGeometry.DEFAULT,
     ): LinkWriteResult {
         val pages = sanitizeLinkPages(inputPages)
         cancellation.throwIfCancelled()
-        PDFBoxResourceLoader.init(context.applicationContext)
+        if (context != null) PDFBoxResourceLoader.init(context.applicationContext ?: context)
         val destinations = HashMap<String, Pair<Int, Float>>()
         pages.forEachIndexed { pageIndex, page ->
             page.destinations.forEach { destination ->

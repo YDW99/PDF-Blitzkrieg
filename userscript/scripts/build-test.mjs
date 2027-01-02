@@ -21,6 +21,9 @@ const nodeTargets = [
   ["structured.ts", "structured.cjs"],
   ["print-options.ts", "print-options.cjs"],
   ["main.ts", "main.cjs"],
+  ["contract-v4.ts", "contract-v4.cjs"],
+  ["mode-policy.ts", "mode-policy.cjs"],
+  ["raster-capture.ts", "raster-capture.cjs"],
 ];
 await Promise.all(nodeTargets.map(([entry, outfile]) => build({
   entryPoints: [path.join(srcDir, entry)],

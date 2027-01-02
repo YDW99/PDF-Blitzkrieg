@@ -1,0 +1,49 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Copyright (c) 2026 YDW99 -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>A2 adv-modern-css reconstructed</title>
+<style>
+  body { margin:0; width:390px; font:15px/1.45 system-ui,sans-serif; background:#fafbff; color:#172033; }
+  .cq { container-type: inline-size; margin:8px; padding:10px; background:#eef4ff; }
+  @container (min-width: 100px) { .cq > p { color:#102a88; font-weight:600; } }
+  .has-demo:has(.inner-dot) { border:2px solid #c81e1e; }
+  @scope (.scope-card) to (.scope-stop) { .scoped-p { background:#fff4d6; } }
+  .conic { width:220px; height:100px; background:conic-gradient(#ff0000, #00ff00, #0000ff, #ff0000); margin:8px; border-radius:8px; }
+  .mix { color:color-mix(in oklab, #ff3300 40%, #0033ff); margin:8px; }
+  .p3 { color:color(display-p3 0.9 0.2 0.1); margin:8px; }
+  .worklet-card { width:240px; height:90px; background-image:paint(simpleBoxes); margin:8px; padding:10px; color:#111; box-sizing:border-box; }
+  .backdrop { margin:8px; padding:12px; backdrop-filter:blur(4px); background:rgba(255,255,255,0.55); }
+</style></head>
+<body>
+<h1>A2 现代 CSS 与复杂绘制（重建）</h1>
+<div class="cq"><p>容器查询子项 container query item</p></div>
+<div class="has-demo" style="margin:8px;padding:8px"><span class="inner-dot" style="display:inline-block;width:8px;height:8px;background:red"></span><span> :has() 父级命中样式文本</span></div>
+<div class="scope-card"><div class="scoped-p" style="margin:8px;padding:6px">@scope 作用域样式文本</div><div class="scope-stop"></div></div>
+<div class="conic">conic 渐变卡片文字</div>
+<p class="mix">color-mix 现代颜色文字</p>
+<p class="p3">display-p3 广色域颜色文字（sRGB 参照）</p>
+<div class="worklet-card">Paint Worklet 绘制背景上的文字</div>
+<div style="margin:8px;background:linear-gradient(90deg,#f00,#00f);padding:6px"><div class="backdrop">backdrop-filter 模糊背景上的文字</div></div>
+<script>
+  window.__cssSupport = {
+    conic: CSS.supports("background-image", "conic-gradient(red, blue)"),
+    container: CSS.supports("container-type", "inline-size"),
+    has: CSS.supports("selector(:has(a))"),
+    scope: typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("at-rule(@scope)"),
+    colorMix: CSS.supports("color", "color-mix(in srgb, red 50%, blue)"),
+    paintWorklet: Boolean(window.CSS && CSS.paintWorklet)
+  };
+  if (window.CSS && CSS.paintWorklet) {
+    const code = `registerPaint('simpleBoxes', class {
+      paint(ctx, size) {
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(0, 0, size.width, size.height);
+        ctx.fillStyle = '#0ea5e9';
+        for (let x = 4; x < size.width; x += 24) ctx.fillRect(x, 6, 10, 10);
+      }
+    });`;
+    CSS.paintWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" }))).catch(e => { window.__workletErr = String(e); });
+  }
+</script>
+</body></html>

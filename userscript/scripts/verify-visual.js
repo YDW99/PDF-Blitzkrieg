@@ -96,7 +96,7 @@ async page => {
       return { contract: result.contract, warnings: result.warnings, images: result.images };
     });
     const contract = captured.contract;
-    if (contract.contract !== "pdf-blitzkrieg/page-content" || contract.version !== 1) throw new Error("contract identity mismatch");
+    if (contract.contract !== "pdf-blitzkrieg/page-content" || contract.version !== 4) throw new Error("contract identity mismatch");
     if (contract.meta.layout !== "visual" || captured.images.length !== 0) throw new Error("visual layout not selected");
     if (contract.pages.length < 2) throw new Error(`expected multiple portal slices, got ${contract.pages.length}`);
     const documentRuns = [];

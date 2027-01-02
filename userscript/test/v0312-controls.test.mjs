@@ -14,7 +14,7 @@ test("v0.3.12: placeholder opacity is applied to the captured text color", async
   ];
   for (const item of cases) {
     const dom = new JSDOM(`<html><body style="margin:0;font-size:14px">
-      <input id="q" placeholder="Search here" style="width:200px;height:30px;font-size:14px;color:#000">
+      <input id="q" disabled placeholder="Search here" style="width:200px;height:30px;font-size:14px;color:#000">
     </body></html>`, { url: "https://example.test/", pretendToBeVisual: true });
     const { document, window: view } = dom.window;
     const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
@@ -44,7 +44,7 @@ test("v0.3.12: placeholder opacity is applied to the captured text color", async
     };
     const result = await captureStructuredDocument(document, {});
     const texts = result.contract.pages.flatMap(p => p.blocks.flatMap(b => b.elements || [])).filter(e => e.type === "text");
-    assert.equal(texts.length, 1);
+    assert.equal(texts.length, 1, "disabled control has no AcroForm field so static text layer retains placeholder (#147)");
     assert.equal(texts[0].color, item.expected);
     dom.window.close();
   }
@@ -52,12 +52,12 @@ test("v0.3.12: placeholder opacity is applied to the captured text color", async
 
 test("v0.3.12: input values, placeholders, textarea lines and select option are captured as text", async () => {
   const dom = new JSDOM(`<html><body style="margin:0;font-size:14px">
-    <input id="search" placeholder="搜索任何旅游相关" style="width:210px;height:14px;font-size:14px;padding:0;border:0;color:#666;text-indent:15px">
-    <input id="dest" value="上海" style="width:227px;height:57px;font-size:16px;font-weight:700;padding:28px 14px 0;border:0;color:#333">
-    <input id="kw" placeholder="机场/火车站/酒店名称..." style="width:155px;height:57px;font-size:14px;padding:26px 14px 0;border:0;color:#333">
-    <textarea id="ta" style="width:200px;height:60px;font-size:14px;padding:4px;border:0">第一行
+    <input id="search" disabled placeholder="搜索任何旅游相关" style="width:210px;height:14px;font-size:14px;padding:0;border:0;color:#666;text-indent:15px">
+    <input id="dest" disabled value="上海" style="width:227px;height:57px;font-size:16px;font-weight:700;padding:28px 14px 0;border:0;color:#333">
+    <input id="kw" disabled placeholder="机场/火车站/酒店名称..." style="width:155px;height:57px;font-size:14px;padding:26px 14px 0;border:0;color:#333">
+    <textarea id="ta" disabled style="width:200px;height:60px;font-size:14px;padding:4px;border:0">第一行
 第二行</textarea>
-    <select id="sel" style="width:100px;height:28px;font-size:14px"><option selected>北京</option></select>
+    <select id="sel" disabled style="width:100px;height:28px;font-size:14px"><option selected>北京</option></select>
     <input id="pw" type="password" value="PASSWORD_SECRET">
     <input id="hid" type="hidden" value="HIDDEN_VALUE">
   </body></html>`, { url: "https://example.test/", pretendToBeVisual: true });
@@ -100,4 +100,5 @@ test("v0.3.12: input values, placeholders, textarea lines and select option are 
   const search = has("搜索任何旅游相关");
   assert.equal(search.x, 271, "header search placeholder honors CSS text-indent 15px");
   assert.ok(search.x + search.width <= 466, "input text stays inside the control");
+  assert.equal(result.contract.pages.flatMap(p => p.blocks.flatMap(b => b.formFields || [])).length, 0, "disabled controls emit static text only (mutual exclusion #147)");
 });
