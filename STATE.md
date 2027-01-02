@@ -1,12 +1,12 @@
 # STATE — PDF-Blitzkrieg v0.4.0-rc.18 接手/交接记录（2027-01-02）
 
-- 当前分支：`feat/v0.4.0`，rc.18 代码+文档提交 `c6980a5`（2027-01-02；本文件哈希回填见紧随的文档提交；若推送前 rebase，哈希以最终 `git log` 为准）；PR #7（`feat/v0.4.0` → `main`）仍 open / 未合并。
+- 当前分支：`feat/v0.4.0`，rc.18 代码+文档提交 `ecc426e`（2027-01-02；本文件哈希回填见紧随的文档提交；若推送前 rebase，哈希以最终 `git log` 为准）；PR #7（`feat/v0.4.0` → `main`）仍 open / 未合并。
 - 远端状态：`main` 仍为 v0.3.34 基线 `3146d21`。最新已发布 prerelease 仍为 `v0.4.0-rc.9`（2026-12-31，prerelease id `505858605`，分发仓 `scriptCommit` `eb29ab36…`）。`rc.10`–`rc.18` 均为本地候选，**未打 tag、未建 Release、未同步分发仓**。
 
 ## 当前候选（rc.18）
 
 - 版本：App `versionName=0.4.0-rc.18` / `versionCode=58`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.18`；脚本 `@version`/`SCRIPT_VERSION`/`package.json` 同步；Contract 仅 v4。
-- rc.18（`c6980a5`）：按《语义保真优化报告》落地 OP-1.1~1.8——代理对安全截断；移除错误 `sortedSet` 排除（与 OP-1.3/1.7 捆绑）；空白页提前记 `BLANK_PAGE`（M6/warn/恒带正宽高 bbox、明细上限 2000、计数守恒），`attStatus` 纳入 `emptyPages===0`；标题先可见过滤再限 2000 且用 `innerText`；滚动续页账本/恢复/克隆测量；链接账本与 pt 阈值对齐、`<base>` 修正、预算分母；`<tr>` 原子软保护；下拉静态文本互斥（不动 value）。本轮无新增测试，TAP 仍 397/397。
+- rc.18（`ecc426e`）：按《语义保真优化报告》落地 OP-1.1~1.8——代理对安全截断；移除错误 `sortedSet` 排除（与 OP-1.3/1.7 捆绑）；空白页提前记 `BLANK_PAGE`（M6/warn/恒带正宽高 bbox、明细上限 2000、计数守恒），`attStatus` 纳入 `emptyPages===0`；标题先可见过滤再限 2000 且用 `innerText`；滚动续页账本/恢复/克隆测量；链接账本与 pt 阈值对齐、`<base>` 修正、预算分母；`<tr>` 原子软保护；下拉静态文本互斥（不动 value）。本轮无新增测试，TAP 仍 397/397。
 - rc.17（历史，`e51ed83`，2027-01-01）：修复 GitHub branches 表头错位——`linearizeHorizontalRailsForCapture` 排除 table 结构，避免横向溢出表格被误当轮播重排。真实 Chromium 900px 复验对齐；新增 JS 回归 1 项（TAP 397/397）。
 - rc.16（`4ed85ad`）：rc.15 残余缺陷报告有效方案落地——行带切分修复 #216/#219 跳行；切片规划 `hardCapHeight`（保持 pCap，超预算仍截断）+ Kotlin 恒定 `widthScale`/左缘；缺字 `hasGlyph` 回退、完整 Paint 复制与 advance 校验、实色底 fallback 判空/不重复叠底、`root-scroll` `position:relative` 包含块、`document.fonts.ready` 有界可取消等待；`mailto:`/`tel:` 安全支持及 Kotlin 注入校验、可见 aria-hidden 跑马灯链接、`pointer-events:none` 可见链接、同页锚点忽略 query、零尺寸 `<a id>` 目标。未采纳 §8 F、§6.2/6.3、§6.4 开关、§9.2/9.3、§7.4 native 统计、§9.4 structured 双保险、qc.py 接入（见 README §1.27）。新增 JS 5 项 + Kotlin 2 项回归（TAP 396/396，Core 142/Bridge 43/App 8）。
 - rc.15（`7c7e4d3`）：五份 PDF 保真度报告修复——#219 BODY 自身滚动壳展开；#189 复杂背景纯色底层矢量 rect；`liga/clig/dlig/hlig` 连字禁用；空值控件 placeholder 保留；href 内部空格归一化 `%20`（Font Awesome 链接 51→60）。新增 JS 4 项 + Kotlin 1 项回归（TAP 391/391，Core 140）。
