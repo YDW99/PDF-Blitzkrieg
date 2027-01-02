@@ -1257,7 +1257,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
         // page 1 (which already has the scroll-0 base collection).
         const pageOverlayTexts: OverlayText[] = [];
         const sliceFrameIndex = strategy === "viewport-sequence" ? sliceFrameMap[i] : null;
-        if (sliceFrameIndex !== null && sliceFrameIndex !== undefined && sliceFrameIndex > 0 && fixedTextsByFrame[sliceFrameIndex]) {
+        if (sliceFrameIndex !== null && sliceFrameIndex > 0 && fixedTextsByFrame[sliceFrameIndex]) {
           const frameFixed = fixedTextsByFrame[sliceFrameIndex];
           for (const t of frameFixed.texts) {
             const localTop = Math.max(0, t.__docTop - frameFixed.scrollY);
@@ -1301,7 +1301,7 @@ export async function captureVisualCompleteDocument(document: Document, options:
           if (pageHeadings.length >= 200) { pageCappedHere++; continue; }
           pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1000) / 1000 });
         }
-        if (sliceFrameIndex !== null && sliceFrameIndex !== undefined && sliceFrameIndex > 0 && fixedHeadingsByFrame[sliceFrameIndex]) {
+        if (sliceFrameIndex !== null && sliceFrameIndex > 0 && fixedHeadingsByFrame[sliceFrameIndex]) {
           const frameHeadings = fixedHeadingsByFrame[sliceFrameIndex];
           for (const h of frameHeadings.headings) {
             const localY = h.docY - frameHeadings.scrollY;

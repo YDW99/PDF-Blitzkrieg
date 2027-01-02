@@ -14,7 +14,7 @@ App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖�
 ## 预发布范围、实测证据与固定结论（v0.4.0-rc.1 起持续累积，当前候选 v0.4.0-rc.18）
 
 > **当前分支状态：`v0.4.0-rc.18` 候选（`feat/v0.4.0`）与首轮发布快照的区别（重要，务必区分）**
-> - **`v0.4.0-rc.18` 当前候选（`feat/v0.4.0`，代码 head 见 §1.29 与 `STATE.md`，仅推分支；未打 tag/未发 prerelease/未同步分发仓）**：按《语义保真优化报告》落地 OP-1.1~1.8（见 §1.29）；`versionCode=58`；脚本 611,031 B / SHA-256 `90b3a112…b3930`；APK 20,597,594 B / SHA-256 `accabd35…e46451` / 证书 `f4454d9c…92ba`（与 rc.16 起相同，可从 rc.16+ 覆盖安装；仅 v2 签名，minSdk 26 可安装）。
+> - **`v0.4.0-rc.18` 当前候选（`feat/v0.4.0`，代码 head 见 §1.29 与 `STATE.md`，仅推分支；未打 tag/未发 prerelease/未同步分发仓）**：按《语义保真优化报告》落地 OP-1.1~1.8（见 §1.29）；并完成 PR #7 的 SonarCloud 质量门修复（8 条 Reliability/Medium，源码修复后重建脚本，见 §1.30，修复提交 `__RC18_SONAR_HEAD__`）；`versionCode=58`；脚本 610,989 B / SHA-256 `922740c8…06c246`；APK 20,597,594 B / SHA-256 `d71feebb…e7445` / 证书 `f4454d9c…92ba`（与 rc.16 起相同，可从 rc.16+ 覆盖安装；仅 v2 签名，minSdk 26 可安装）。
 > - **`v0.4.0-rc.10`–`v0.4.0-rc.17` 迭代快照（本地候选，未发布）**：rc.11（versionCode 51，`5d3b6e2`）Apple iPhone Duo 长页语义保真与纯绝对定位页；rc.12（52，`4a3bef1`）CSS Zen Garden #110 滚动面板展开；rc.13（53，`b25bf6b`）#110 保真与 `overflow:auto` 续页及 PR #7 审查修复（`cc22af8`）；rc.14（54）滚动容器彻底展开开关；rc.15（55，`7c7e4d3`）五份 PDF 保真度报告修复；rc.16（56，`4ed85ad`）残余缺陷有效方案；rc.17（57，`e51ed83`）GitHub branches 表头错位修复。详见 §1.20–§1.28。
 > - **发布状态**：最新已发布 prerelease 仍为 `v0.4.0-rc.9`（2026-12-31）；`rc.10`–`rc.18` 均为本地候选，未创建 tag/Release、未同步分发仓；`verifier/runs` 最新编号仍为 rc.10 的 `423`–`425`，rc.18 发布前须用新编号（≥426）整套重跑。
 > - **首轮已发布 `rc.1` 快照（原样保留）**：tag `v0.4.0-rc.1`（commit `8845f989`）、GitHub prerelease（release id `502092547`，脚本 SHA-256 `d0167b91…`、debug APK SHA-256 `0d417159…`、证书 `b75d14c0…`）以及分发仓旧 `S1` 提交（`64a5a67dfe4d3b0694df6940833560c70a0ef2d2`）本身未改写（分发仓 `main` 最新 HEAD 已因 `rc.3` 同步前移，历史提交均可回溯）。
@@ -395,15 +395,31 @@ App 用重建的 `Blitzkrieg Text` OTF 逐字排版写入 PDF，全程不依赖�
 
 **已知残留（如实披露）**：空白页本体仍输出（OP-2.2 待做）；滚动续页在个别面板可能重复一行（OP-2.3）；`visual.ts` 短高差面板静默洞未处理；原生 `validateAttestation` 目前仅硬拦 `textBboxCrossings>0`，不独立拒绝 `blankPages>0` 或非空 `finalLosses`，原生加固留待后续。本轮无新增测试（TAP 仍 397/397，仅版本串与既有断言同步）；JVM Core 142（1 skip RobolectricPdfSpike）/Bridge 43/App 8。
 
+### 1.30 PR #7 SonarCloud 质量门修复（v0.4.0-rc.18，2027-01-02）
+
+PR #7 的 `SonarCloud Code Analysis` 在 rc.18 推送后为 **failure**，机器人评论指出唯一失败条件为 `C Reliability Rating on New Code`（要求 ≥ A）。Issues 导出（`Issues-6bb19ca0.pdf`，8 条，全部 **Reliability / Medium / Open**，全部位于生成的 `app/src/main/res/raw/blitzkrieg_extractor_user.js`）逐条映射回源码 `userscript/src` 甄别：**8 条均为真实问题（无误报）**，在源码修复后重建 `dist`/`raw`（不手改生成脚本）：
+
+- **`structured.ts`（6 处，bundle L5272–L5883）**
+  - `Prefer Number.parseFloat over parseFloat`（L5272）：表单字号 `parseFloat(cs.fontSize || "")` → `Number.parseFloat(cs.fontSize || "")`，语义等价。
+  - `Simplify this regular expression ... super-linear`（L5379）：`clipPathIsFullRect` 的 `cp.slice(6,-1).split(/\s+round\s+/i)` 潜在回溯 → 先 `replace(/\s+/g," ").trim()` 归一化空白后 `split(" round ")[0].trim()`（`cp` 已小写，语义等价、无回溯）。
+  - `Simplify this regular expression ... super-linear`（L5702）：`parseCssColorRgba` 的 `/^rgba?\(\s*([^)]*)\)$/i` 中 `\s*` 与 `[^)]*` 存在歧义回溯 → 去掉 `\s*`，改 `/^rgba?\(([^)]*)\)$/i`（捕获组仍按空白/逗号切分）。
+  - 同规则（L5802 / L5851）：两处渐变角度 `/^([+-]?(?:\d+\.?\d*|\.\d+))(deg|rad|grad|turn)$/`（后者带 `/i`）中 `\d+\.?\d*` 有歧义回溯 → 改 `\d+(?:\.\d*)?`，同语言且无回溯。
+  - `Remove this assignment of "i"`（L5883）：`rawStops` 插值循环内 `i = j - 1;` 之后 `continue` 本就跳过已消费的 stop，属冗余赋值 → 删除，语义不变。
+- **`raster-capture.ts`（2 处，bundle L10730 / L10774）**
+  - `Remove this "!==" check; it will always be true`：`sliceFrameIndex` 类型为 `number | null`，`sliceFrameIndex !== undefined` 恒真 → 删除该半句，保留 `!== null` 判断。
+- **未改动的旧代码（避免把旧行变成新代码问题）**：`structured.ts` 中另有两条同形 `/^rgba?\(\s*([^)]*)\)$/i`（`parseCssColorRgba` 之外的历史函数，与 `main` 基线 `3146d21` 同文），SonarCloud 未报（非新代码），本轮未改。
+
+**验证（修复后复跑）**：`npm run typecheck` PASS；`npm test` TAP **397/397**（0 fail / 0 cancelled，修复轮无新增用例）；Gradle `:app:assembleDebug` BUILD SUCCESSFUL（删旧输出重打，APK 无增量残留），`:core:testDebugUnitTest :bridge:testDebugUnitTest :app:testDebugUnitTest` BUILD SUCCESSFUL（Core 142 / Bridge 43 / App 8，未改 Kotlin）。重建产物：脚本 **610,989 B**、SHA-256 `922740c810e70997504e7445f7e168de86feace00d7d144bc4a1e73ce106c246`、git blob `a7b0f225670e39f03f26e8afea4881a0b40a6dc3`；APK **20,597,594 B**、SHA-256 `d71feebbd84631587e47d1ee83064ddfa7493244ef0dc20767051d7b239e7445`（证书同 rc.18 `f4454d9c…92ba`，可从 rc.16+ 覆盖安装；内嵌 `res/raw` 与新 `dist` 逐字节一致）。修复前 rc.18 指纹：脚本 611,031 B / `90b3a112…b3930` / blob `803ca5b9…`，APK 20,597,594 B / `accabd35…e46451`。质量门是否转绿以推送后 SonarCloud 重分析结果为准。
+
 ### 2. 最新候选实测与快照证据（rc.18，如实区分“已执行/未重跑”）
 
 | 验收层 | 实测结果 | 证据位置 |
 |---|---|---|
 | 版本同步 | App `versionName=0.4.0-rc.18` / `versionCode=58`；桥 `EXPECTED_SCRIPT_VERSION=0.4.0-rc.18`；脚本 `@version`/`SCRIPT_VERSION` 同步；`package.json`、Gradle 与既有版本断言一致 | `app/build.gradle.kts`、`JobStore.kt`、`userscript/src/meta.js`、`userscript/package.json`、`userscript/src/` 测试断言 |
-| TS / TAP | `tsc --noEmit` PASS；本机 Node 22.24.0 复跑 TAP **397/397**（0 fail / 0 cancelled；本轮无新增用例，仅版本串与既有断言同步，rc.14–rc.17 回归保留） | 本次复跑；无 `verifier/runs` 新编号 |
-| 油猴脚本 | **611,031 B**，SHA-256 **`90b3a112c81df2dbd0873a850831ace019421af578186f51016e2cd8d00b3930`**，git blob `803ca5b97a5f056c84e4446096462853434df249`；`dist`==`raw`==APK 内嵌逐字节一致 | `sha256sum` / `git hash-object` / `cmp` |
-| JVM 构建 | 本机 Gradle BUILD SUCCESSFUL；Core **142**（skip 1 ADR-001）/ Bridge **43** / App **8** | 本次实测 XML；`verifier/releases/v0.4.0-rc.1.json` `unitTests` |
-| APK / 证书 / badging | **20,597,594 B**，SHA-256 `accabd35d0d56c94c31de3677ade2d9392b4fb47cfc4718a49b3550b2e4e6451`；证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`（与 rc.16 起相同，可从 rc.16+ 覆盖安装）；`versionCode='58' versionName='0.4.0-rc.18'`，minSdk 26/targetSdk 35；仅 v2 签名（v1/v3 关闭，minSdk 26 下可安装，非回归） | `verifier/releases/v0.4.0-rc.1.json` (`apk`)；`aapt2`/`apksigner` |
+| TS / TAP | `tsc --noEmit` PASS；本机 Node 22.24.0 复跑 TAP **397/397**（0 fail / 0 cancelled；SonarCloud 修复轮复跑，无新增用例，rc.14–rc.17 回归保留） | 本次复跑；无 `verifier/runs` 新编号 |
+| 油猴脚本 | **610,989 B**，SHA-256 **`922740c810e70997504e7445f7e168de86feace00d7d144bc4a1e73ce106c246`**，git blob `a7b0f225670e39f03f26e8afea4881a0b40a6dc3`（SonarCloud 修复后重建；修复前 611,031 B / `90b3a112…b3930`）；`dist`==`raw`==APK 内嵌逐字节一致 | `sha256sum` / `git hash-object` / `cmp` |
+| JVM 构建 | 本机 Gradle BUILD SUCCESSFUL（修复后复跑，未改 Kotlin）；Core **142**（skip 1 ADR-001）/ Bridge **43** / App **8** | 本次实测 XML；`verifier/releases/v0.4.0-rc.1.json` `unitTests` |
+| APK / 证书 / badging | **20,597,594 B**，SHA-256 `d71feebbd84631587e47d1ee83064ddfa7493244ef0dc20767051d7b239e7445`（SonarCloud 修复后重建；修复前 `accabd35…e46451`）；证书 `f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba`（与 rc.16 起相同，可从 rc.16+ 覆盖安装）；`versionCode='58' versionName='0.4.0-rc.18'`，minSdk 26/targetSdk 35；仅 v2 签名（v1/v3 关闭，minSdk 26 下可安装，非回归） | `verifier/releases/v0.4.0-rc.1.json` (`apk`)；`aapt2`/`apksigner` |
 | 真实 Chromium 复验（rc.18） | **本轮未重跑**（无新浏览器探针/无真实站点复采）；rc.17 的 GitHub branches 900px 复验（表头 y=294.5/425.5 对齐）作为历史证据保留，不冒充 rc.18 实测 | 本地 Chromium（rc.17 历史） |
 | QA 预览（CSS Zen Garden #110，历史 rc.13） | 2 页；第 1 页 993×1316 @ s=0.55086、35 annots；第 2 页 712、10 annots；45 annots 全部合法 URI、0 字符重叠、`matrix[0]=1.0`；像素 MAE 3.16（px>32 2.84%）；移动端 393px 预览 790×1316 + 790×712、45 annots、0 overlap | `verifier/releases/v0.4.0-rc.1.json` `containerRebuildNote`；仓库根预览 PDF |
 | clean_build / verify_release | **rc.18 未重跑**；`verifier/runs` 最新仍为 rc.10 的 `423`/`424`（`localOk=true`、113 输入；verify_release 8/9 PASS、唯一 `protected_117` `changed=0, missing=52`、device `NOT_RUN`、`result="FAIL"`） | `verifier/runs/423-v040-*`、`424-v040-*` |

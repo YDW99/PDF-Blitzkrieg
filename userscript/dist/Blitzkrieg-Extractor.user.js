@@ -5269,7 +5269,7 @@ ${JSON.stringify(items)}`;
       const name = /^[A-Za-z0-9_.:-]{1,128}$/.test(rawName) ? rawName : `field_${index}`;
       const label = cleanSingleLine(el.getAttribute("aria-label") || el.title || "", 200, "");
       const cs = view.getComputedStyle(el);
-      const parsedFs = parseFloat(cs.fontSize || "");
+      const parsedFs = Number.parseFloat(cs.fontSize || "");
       const fsOpt = Number.isFinite(parsedFs) && parsedFs >= 1 && parsedFs <= 512 ? { fontSize: Math.round(parsedFs * 10) / 10 } : {};
       const parsedColor = androidColor(cs.color || "#111111") || "#111111";
       const colorOpt = /^#[0-9a-fA-F]{6}$/.test(parsedColor) ? { color: parsedColor } : {};
@@ -5376,7 +5376,7 @@ ${JSON.stringify(items)}`;
     const cp = (clipPath || "").trim().toLowerCase();
     if (!cp || cp === "none") return false;
     if (cp.startsWith("inset(") && cp.endsWith(")")) {
-      const inner = cp.slice(6, -1).split(/\s+round\s+/i)[0].trim();
+      const inner = cp.slice(6, -1).replace(/\s+/g, " ").trim().split(" round ")[0].trim();
       if (!inner) return true;
       const tokens = inner.split(/\s+/);
       return tokens.length >= 1 && tokens.length <= 4 && tokens.every((token2) => /^[+-]?0(?:\.0+)?(?:px|%|em|rem|vw|vh)?$/.test(token2));
@@ -5699,7 +5699,7 @@ ${JSON.stringify(items)}`;
       }
       return null;
     }
-    const rgb = /^rgba?\(\s*([^)]*)\)$/i.exec(value);
+    const rgb = /^rgba?\(([^)]*)\)$/i.exec(value);
     if (rgb) {
       const parts = rgb[1].split(/[\s,/]+/).filter(Boolean);
       if (parts.length < 3) return null;
@@ -5799,7 +5799,7 @@ ${JSON.stringify(items)}`;
       if (vertical === "bottom" && horizontal === "left") return 180 + corner;
       return 360 - corner;
     }
-    const angle = /^([+-]?(?:\d+\.?\d*|\.\d+))(deg|rad|grad|turn)$/.exec(t);
+    const angle = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(deg|rad|grad|turn)$/.exec(t);
     if (!angle) return null;
     const number = Number.parseFloat(angle[1]);
     let deg = number;
@@ -5848,7 +5848,7 @@ ${JSON.stringify(items)}`;
     let angleDeg = 180;
     let stopArgs = args;
     const first = args[0].trim();
-    if (/^to\s+/i.test(first) || /^[+-]?(?:\d+\.?\d*|\.\d+)(deg|rad|grad|turn)$/i.test(first)) {
+    if (/^to\s+/i.test(first) || /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(deg|rad|grad|turn)$/i.test(first)) {
       const parsed = parseLinearGradientDirection(first, boxWidth, boxHeight);
       if (parsed === null) return null;
       angleDeg = parsed;
@@ -5880,7 +5880,6 @@ ${JSON.stringify(items)}`;
       const right = (_b = (_a = rawStops[j]) == null ? void 0 : _a.pos) != null ? _b : lineLength;
       const count = j - i + 1;
       for (let k = i; k < j; k++) rawStops[k].pos = left + (right - left) * (k - i + 1) / count;
-      i = j - 1;
     }
     const stops = [];
     let previous = Number.NEGATIVE_INFINITY;
@@ -10727,7 +10726,7 @@ ${JSON.stringify(l.fragments)}`;
           const ref = `img://raster-${i}`;
           const pageOverlayTexts = [];
           const sliceFrameIndex = strategy === "viewport-sequence" ? sliceFrameMap[i] : null;
-          if (sliceFrameIndex !== null && sliceFrameIndex !== void 0 && sliceFrameIndex > 0 && fixedTextsByFrame[sliceFrameIndex]) {
+          if (sliceFrameIndex !== null && sliceFrameIndex > 0 && fixedTextsByFrame[sliceFrameIndex]) {
             const frameFixed = fixedTextsByFrame[sliceFrameIndex];
             for (const t of frameFixed.texts) {
               const localTop = Math.max(0, t.__docTop - frameFixed.scrollY);
@@ -10771,7 +10770,7 @@ ${JSON.stringify(l.fragments)}`;
             }
             pageHeadings.push({ level: h.level, text: h.text, y: Math.round(Math.max(0, Math.min(sliceH, h.docY - s.top)) * 1e3) / 1e3 });
           }
-          if (sliceFrameIndex !== null && sliceFrameIndex !== void 0 && sliceFrameIndex > 0 && fixedHeadingsByFrame[sliceFrameIndex]) {
+          if (sliceFrameIndex !== null && sliceFrameIndex > 0 && fixedHeadingsByFrame[sliceFrameIndex]) {
             const frameHeadings = fixedHeadingsByFrame[sliceFrameIndex];
             for (const h of frameHeadings.headings) {
               const localY = h.docY - frameHeadings.scrollY;

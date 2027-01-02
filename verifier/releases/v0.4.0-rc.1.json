@@ -9,9 +9,9 @@
   "deviceInstrumentationRequired": false,
   "script": {
     "version": "0.4.0-rc.18",
-    "sha256": "90b3a112c81df2dbd0873a850831ace019421af578186f51016e2cd8d00b3930",
-    "bytes": 611031,
-    "gitBlob": "803ca5b97a5f056c84e4446096462853434df249",
+    "sha256": "922740c810e70997504e7445f7e168de86feace00d7d144bc4a1e73ce106c246",
+    "bytes": 610989,
+    "gitBlob": "a7b0f225670e39f03f26e8afea4881a0b40a6dc3",
     "requiredGrants": [
       "GM_xmlhttpRequest",
       "GM.xmlHttpRequest",
@@ -29,7 +29,7 @@
     "requireNoFrames": true
   },
   "apk": {
-    "sha256": "accabd35d0d56c94c31de3677ade2d9392b4fb47cfc4718a49b3550b2e4e6451",
+    "sha256": "d71feebbd84631587e47d1ee83064ddfa7493244ef0dc20767051d7b239e7445",
     "bytes": 20597594,
     "certSha256": "f4454d9cb1ae07bb6655613a252ddb868bebfb280f12895c5fc44160c58892ba",
     "packageName": "dev.pdfblitzkrieg",

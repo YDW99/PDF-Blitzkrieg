@@ -1335,7 +1335,7 @@ export function collectLayoutFormFields(
     const label = cleanSingleLine(el.getAttribute("aria-label") || (el as HTMLElement).title || "", 200, "");
     // Record DOM typography for exact initial AcroForm /AP appearance (instead of viewer Helvetica 10pt black).
     const cs = view.getComputedStyle(el);
-    const parsedFs = parseFloat(cs.fontSize || "");
+    const parsedFs = Number.parseFloat(cs.fontSize || "");
     const fsOpt = Number.isFinite(parsedFs) && parsedFs >= 1 && parsedFs <= 512 ? { fontSize: Math.round(parsedFs * 10) / 10 } : {};
     const parsedColor = androidColor(cs.color || "#111111") || "#111111";
     const colorOpt = /^#[0-9a-fA-F]{6}$/.test(parsedColor) ? { color: parsedColor } : {};
@@ -1455,7 +1455,7 @@ export function clipPathIsFullRect(clipPath: string, width: number, height: numb
   const cp = (clipPath || "").trim().toLowerCase();
   if (!cp || cp === "none") return false;
   if (cp.startsWith("inset(") && cp.endsWith(")")) {
-    const inner = cp.slice(6, -1).split(/\s+round\s+/i)[0].trim();
+    const inner = cp.slice(6, -1).replace(/\s+/g, " ").trim().split(" round ")[0].trim();
     if (!inner) return true;
     const tokens = inner.split(/\s+/);
     return tokens.length >= 1 && tokens.length <= 4 &&
@@ -1783,7 +1783,7 @@ function parseCssColorRgba(raw: string): RgbaColor | null {
     }
     return null;
   }
-  const rgb = /^rgba?\(\s*([^)]*)\)$/i.exec(value);
+  const rgb = /^rgba?\(([^)]*)\)$/i.exec(value);
   if (rgb) {
     const parts = rgb[1].split(/[\s,/]+/).filter(Boolean);
     if (parts.length < 3) return null;
@@ -1880,7 +1880,7 @@ function parseLinearGradientDirection(token: string, boxWidth: number, boxHeight
     if (vertical === "bottom" && horizontal === "left") return 180 + corner;
     return 360 - corner;
   }
-  const angle = /^([+-]?(?:\d+\.?\d*|\.\d+))(deg|rad|grad|turn)$/.exec(t);
+  const angle = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(deg|rad|grad|turn)$/.exec(t);
   if (!angle) return null;
   const number = Number.parseFloat(angle[1]);
   let deg = number;
@@ -1927,7 +1927,7 @@ function parseLinearGradientLayer(rawLayer: string, boxWidth: number, boxHeight:
   let angleDeg = 180;
   let stopArgs = args;
   const first = args[0].trim();
-  if (/^to\s+/i.test(first) || /^[+-]?(?:\d+\.?\d*|\.\d+)(deg|rad|grad|turn)$/i.test(first)) {
+  if (/^to\s+/i.test(first) || /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(deg|rad|grad|turn)$/i.test(first)) {
     const parsed = parseLinearGradientDirection(first, boxWidth, boxHeight);
     if (parsed === null) return null;
     angleDeg = parsed;
@@ -1959,7 +1959,6 @@ function parseLinearGradientLayer(rawLayer: string, boxWidth: number, boxHeight:
     const right = rawStops[j]?.pos ?? lineLength;
     const count = j - i + 1;
     for (let k = i; k < j; k++) rawStops[k].pos = left + (right - left) * (k - i + 1) / count;
-    i = j - 1;
   }
   const stops: LinearGradientStop[] = [];
   let previous = Number.NEGATIVE_INFINITY;
