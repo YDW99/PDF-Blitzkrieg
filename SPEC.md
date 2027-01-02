@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <!-- Copyright (c) 2026 YDW99 -->
 
-# PDF Blitzkrieg v0.4.0-rc.13 可验证规格（SPEC）
+# PDF Blitzkrieg v0.4.0-rc.17 可验证规格（SPEC）
 
-适用版本：App `versionName=0.4.0-rc.13`（`versionCode=53`）、油猴脚本 `0.4.0-rc.13`、本地桥期望脚本版本 `0.4.0-rc.13`（四处版本字段同步一致）、**Contract 仅 v4（`supportedVersions=[4]`，v0.4.0-rc.13 新增可选 `fontFamily`/`textDecorationStyle`/`strokeStyle`）**。
+适用版本：App `versionName=0.4.0-rc.17`（`versionCode=57`）、油猴脚本 `0.4.0-rc.17`、本地桥期望脚本版本 `0.4.0-rc.17`（四处版本字段同步一致）、**Contract 仅 v4（`supportedVersions=[4]`，v0.4.0-rc.13 新增可选 `fontFamily`/`textDecorationStyle`/`strokeStyle`，rc.16 起安全支持 `mailto:`/`tel:` 链接 action）**。
 
 > **权威优先级与证据边界（必读）**
 > 1. 决策优先级：用户本轮直接指令与追加规则 > 《执行进度恢复指南（精简版）》§8 Q1–Q8 拍板 > 《规划 v4》正文。恢复指南与 v4 §8.3 冲突处一律按恢复指南执行（本文 §8 给出逐项覆盖对照）。
